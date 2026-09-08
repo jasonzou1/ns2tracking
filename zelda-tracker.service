@@ -1,0 +1,21 @@
+# 安装:
+#   sudo cp zelda-tracker.service /etc/systemd/system/
+#   sudo nano /etc/systemd/system/zelda-tracker.service   # 改 User / WorkingDirectory / ExecStart
+#   sudo systemctl daemon-reload && sudo systemctl enable --now zelda-tracker
+[Unit]
+Description=Nintendo Zelda 预订追踪器
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=CHANGE_ME
+WorkingDirectory=/home/CHANGE_ME/ns2tracking
+ExecStart=/usr/bin/python3 /home/CHANGE_ME/ns2tracking/zelda_tracker.py
+Restart=always
+RestartSec=15
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
