@@ -137,6 +137,50 @@ def env_list(key: str, default: list[str]) -> list[str]:
     return [item.strip() for item in re.split(r"[,\n]", raw) if item.strip()]
 
 
+
+PLACEHOLDER_HINTS = ("在这里填", "填这里", "your", "xxxx", "changeme", "change_me", "app_password", "应用专用密码")
+
+
+def normalize_app_password(password: str) -> str:
+    """Google 展示的应用专用密码形如 "abcd efgh ijkl mnop"，把空格去掉。
+
+    只在「去掉空白后正好是 16 位字母数字」时才动手，避免误伤别的邮箱里真的
+    含空格的密码。
+    """
+    squeezed = re.sub(r"\s+", "", password)
+    if squeezed != password and len(squeezed) == 16 and squeezed.isalnum():
+        return squeezed
+    return password
+
+
+def check_password(password: str) -> list[str]:
+    """把「密码没填对」这类问题在连 SMTP 之前就说清楚。
+
+    smtplib 会把 "\0用户名\0密码" 按 ASCII 编码，密码里只要有一个中文字符就会
+    抛 UnicodeEncodeError，报错信息里只有一个字节偏移量，很难看懂。
+    """
+    problems = []
+    try:
+        password.encode("ascii")
+    except UnicodeEncodeError:
+        bad = "".join(sorted({ch for ch in password if ord(ch) > 127}))[:20]
+        problems.append(
+            f"SMTP_PASSWORD 里有非 ASCII 字符（{bad}）——邮箱密码不可能含中文或全角符号。"
+            "多半是 .env 里那行还是模板占位文字，没换成真正的 16 位应用专用密码。"
+        )
+        return problems
+
+    if len(password) == 16 and password.isalnum():
+        return problems  # 已经是应用专用密码该有的样子
+
+    lowered = password.lower()
+    if any(hint in lowered for hint in PLACEHOLDER_HINTS):
+        problems.append(
+            f"SMTP_PASSWORD 看起来还是占位文字（{password[:24]}），请换成真正的应用专用密码。"
+        )
+    return problems
+
+
 @dataclass
 class Config:
     urls: list[str] = field(default_factory=lambda: [DEFAULT_URL])
@@ -200,6 +244,7 @@ class Config:
             cfg.log_file = Path(env_str("LOG_FILE")).expanduser()
         if cfg.max_interval < cfg.min_interval:
             cfg.max_interval = cfg.min_interval
+        cfg.smtp_password = normalize_app_password(cfg.smtp_password)
         return cfg
 
     def validate_mail(self) -> list[str]:
@@ -210,6 +255,8 @@ class Config:
             problems.append("SMTP_USER 未设置")
         if not self.smtp_password:
             problems.append("SMTP_PASSWORD 未设置（Gmail 需要应用专用密码，不是登录密码）")
+        else:
+            problems.extend(check_password(self.smtp_password))
         if not self.mail_to:
             problems.append("MAIL_TO 未设置")
         return problems
@@ -222,10 +269,24 @@ class Config:
 class Logger:
     def __init__(self, path: Path | None):
         self.path = path
+        self._status_open = False
         if path:
             path.parent.mkdir(parents=True, exist_ok=True)
 
+    def status(self, message: str) -> None:
+        """原地刷新的一行状态，让人一眼看出程序还在跑。
+
+        只输出到屏幕，不写日志文件——每 5 秒一行的话日志一天就几万行了。
+        """
+        stamp = datetime.now().strftime("%H:%M:%S")
+        sys.stdout.write("\r" + f"[{stamp}] {message}".ljust(110)[:110])
+        sys.stdout.flush()
+        self._status_open = True
+
     def __call__(self, message: str) -> None:
+        if self._status_open:
+            sys.stdout.write("\n")
+            self._status_open = False
         stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         line = f"[{stamp}] {message}"
         print(line, flush=True)
@@ -360,6 +421,21 @@ class Mailer:
                     server.send_message(message)
                 self.log(f"✅ 邮件已发送: {subject}")
                 return True
+            except UnicodeEncodeError as exc:
+                # 登录凭据里有非 ASCII 字符，重试多少次都一样，直接停
+                self.log(
+                    "❌ SMTP 用户名或密码里有非 ASCII 字符（通常是 .env 里的 SMTP_PASSWORD "
+                    "还是模板占位文字）。请填入真正的 16 位应用专用密码后重试。"
+                )
+                self.log(f"   原始错误: {exc}")
+                return False
+            except smtplib.SMTPAuthenticationError as exc:
+                self.log(f"❌ SMTP 认证失败: {exc}")
+                self.log(
+                    "   Gmail 必须用应用专用密码（https://myaccount.google.com/apppasswords），"
+                    "不能用登录密码；QQ/163 用授权码。"
+                )
+                return False
             except Exception as exc:  # noqa: BLE001 - 邮件失败不能让进程挂掉
                 last_error = exc
                 self.log(f"⚠️  第 {attempt}/3 次发送邮件失败: {exc}")
@@ -411,6 +487,17 @@ def save_state(path: Path, state: dict[str, Any]) -> None:
 # --------------------------------------------------------------------------- #
 # 主循环
 # --------------------------------------------------------------------------- #
+
+def human_uptime(started_at: float) -> str:
+    seconds = int(time.time() - started_at)
+    hours, remainder = divmod(seconds, 3600)
+    minutes, secs = divmod(remainder, 60)
+    if hours:
+        return f"{hours}h{minutes:02d}m"
+    if minutes:
+        return f"{minutes}m{secs:02d}s"
+    return f"{secs}s"
+
 
 def format_report(results: list[CheckResult]) -> str:
     lines = []
@@ -496,8 +583,10 @@ def main() -> int:
     log(f"  轮询间隔: {cfg.min_interval:.0f}-{cfg.max_interval:.0f} 秒（随机）")
     log(f"  通知邮箱: {', '.join(cfg.mail_to)}")
     log(f"  上次记录的状态: {state.get('verdict')}")
+    log("  程序会一直循环，下面这行会实时刷新；按 Ctrl-C 停止")
     log("=" * 68)
 
+    started_at = time.time()
     backoff = 0.0
     consecutive_failures = 0
     first_failure_ts = 0.0
@@ -533,7 +622,11 @@ def main() -> int:
                     failure_alerted = True
 
                 save_state(cfg.state_file, state)
-                time.sleep(backoff + random.uniform(0, 3))
+                wait = backoff + random.uniform(0, 3)
+                log.status(
+                    f"#{state['checks']} 抓取失败 | 已运行 {human_uptime(started_at)} | {wait:.0f}s 后重试"
+                )
+                time.sleep(wait)
                 continue
 
             # 抓取恢复
@@ -591,7 +684,9 @@ def main() -> int:
 
                 state["verdict"] = "open"
                 save_state(cfg.state_file, state)
-                time.sleep(random.uniform(cfg.min_interval, cfg.max_interval))
+                wait = random.uniform(cfg.min_interval, cfg.max_interval)
+                log.status(f"#{state['checks']} 🎉 已开放 | 已发提醒 {state['alerts_sent']}/{cfg.repeat_alerts} 封")
+                time.sleep(wait)
                 continue
 
             # ---------- 页面有变化但没确认上架 ----------
@@ -613,11 +708,12 @@ def main() -> int:
                         state["alerted_hashes"] = alerted[-50:]
                         state["last_change_alert_ts"] = now
 
+            statuses = ", ".join(str(r.status) for r in results)
             if verdict != previous:
-                log(f"状态变化: {previous} -> {verdict}")
+                log(f"状态变化: {previous} -> {verdict}（HTTP {statuses}）")
             elif state["checks"] % 60 == 0:
-                statuses = ", ".join(f"{r.status}" for r in results)
-                log(f"仍未开放（第 {state['checks']} 次检查，HTTP {statuses}）")
+                # 每 60 次往日志文件里落一条，方便事后回看
+                log(f"仍未开放（第 {state['checks']} 次检查，HTTP {statuses}，已运行 {human_uptime(started_at)}）")
 
             state["verdict"] = verdict
 
@@ -636,7 +732,12 @@ def main() -> int:
                     state["last_heartbeat_ts"] = now
 
             save_state(cfg.state_file, state)
-            time.sleep(random.uniform(cfg.min_interval, cfg.max_interval))
+            wait = random.uniform(cfg.min_interval, cfg.max_interval)
+            log.status(
+                f"#{state['checks']} {verdict} | HTTP {statuses} | 已运行 {human_uptime(started_at)} "
+                f"| {wait:.0f}s 后再查"
+            )
+            time.sleep(wait)
 
     except KeyboardInterrupt:
         log("收到 Ctrl-C，退出。")
