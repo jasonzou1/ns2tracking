@@ -30,7 +30,7 @@ const EL = `(?:${REAL_ELEMENTS.join('|')})`;
 /* ---------- 对象 ---------- */
 
 /** 只对一部分队员有效时写明是谁：属性、武器种类或种族。 */
-const KIND_WORDS = { sabre: 'sword', dagger: 'dagger', spear: 'spear', axe: 'axe', staff: 'staff', gun: 'gun', melee: 'melee', bow: 'bow', harp: 'harp', katana: 'katana' };
+export const KIND_WORDS = { sabre: 'sword', dagger: 'dagger', spear: 'spear', axe: 'axe', staff: 'staff', gun: 'gun', melee: 'melee', bow: 'bow', harp: 'harp', katana: 'katana' };
 function amongOf(words) {
   const element = new RegExp(`\\b(${EL})\\b`, 'i').exec(words)?.[1].toLowerCase();
   const kind = KIND_WORDS[/\b(\w+)-specialty\b/i.exec(words)?.[1].toLowerCase()];
@@ -288,7 +288,9 @@ function recastTarget(words, reader) {
     if (targets) return each(targets.length > 0 ? targets : [{ target: 'self' }], () => compact({ kind: kind && SKILL_KINDS[kind.toLowerCase()] }));
   }
   const skill = ownSkill(text, reader);
-  return skill ? [{ target: 'self', skill }] : null;
+  if (skill) return [{ target: 'self', skill }];
+  const several = text.split(/, (?:and )?| and /).map((name) => ownSkill(name, reader));
+  return several.every(Boolean) ? several.map((each) => ({ target: 'self', skill: each })) : null;
 }
 
 /** @type {[RegExp, (match: string[], groups: string[], reader: Reader) => object[]|null][]} */
@@ -408,7 +410,7 @@ function readActivate(what, groups, reader) {
 
 /* ---------- 句子 → 效果 ---------- */
 
-const CLAUSE = / to (?=(?:gain|deal|activate|inflict) )|,? (?:and|then) (?=(?:also |immediately |instantly )*(?:removes?|gains?|inflicts?|grants?|raises?|lowers?|restores?|ends? cooldown|extends?|instantly|activates?|deals?|performs?|\d+-turn cut|consumes?|resets?)\b)|, (?=(?:removes?|gains?|inflicts?|grants?|raises?|restores?|ends? cooldown|activates?) )/i;
+const CLAUSE = / to (?=(?:gain|deal|activate|inflict|end cooldown|also gain)\b)|,? (?:and|then) (?=(?:also |immediately |instantly )*(?:removes?|gains?|inflicts?|grants?|raises?|lowers?|restores?|ends? cooldown|extends?|instantly|activates?|deals?|performs?|\d+-turn cut|consumes?|resets?)\b)|, (?=(?:removes?|gains?|inflicts?|grants?|raises?|restores?|ends? cooldown|activates?) )/i;
 
 /** 一句话，没有条件。 @returns {object[]} */
 function readStatement(sentence, groups, reader) {
@@ -487,7 +489,6 @@ const REMARKS = [
   [/^only substitutes for a selected ally$/i, '只替选定的队友挡'],
   [/^will be knocked out when effect ends$/i, '效果结束时倒下'],
   [/^ends upon recast$/i, '再次使用时结束'],
-  [/^charge bar cost removed$/i, '不再消耗奥义槽'],
   [/^counter attacks grant (\d+)% charge bar per hit$/i, '每次反击奥义槽 +{1}%'],
   [/^creates? (\d+) (green|blue|red) potions?$/i, '获得 {1} 瓶药水'],
   [/^(?:copy|replicate) (?:caster's or )?an ally's skill$/i, '复制队友的技能'],
@@ -536,7 +537,7 @@ const CHANGES = [
   }],
   [/^(?:(?:De)?buffs? )?(?:further )?(?:is |are )?(?:increased|upgraded|changed) to ((?:\d+%|[A-Z]).+)$/i, ([, items], groups, effects, reader) => replaceStatuses(items, groups, effects, reader)],
   [/^(.+?) (?:is |are )?(?:increased|upgraded|changed|changes) (?:in)?to ((?:\d+%|[A-Z]).+)$/, ([, from, items], groups, effects, reader) => replaceStatuses(items, groups, effects, reader, from)],
-  [/^(?:De)?buffs?(?: effect)? durations?(?: further)? (?:is |are )?(?:increased|extended) to (\d+) turns?|^Duration (?:is )?(?:increased|extended) to (\d+) turns?/i, ([, a, b], groups, effects) => {
+  [/^(?:De)?buffs?(?: effect)? durations?(?: further)? (?:is |are )?(?:increased|extended) to (\d+) turns?|^(?:Extends? effect )?Duration (?:is )?(?:(?:increased|extended) )?to (\d+) turns?/i, ([, a, b], groups, effects) => {
     const lasting = effects.filter(({ type, turns }) => type === 'status' && turns !== null);
     for (const effect of lasting) effect.turns = Number(a ?? b);
     return lasting.length > 0;
@@ -574,6 +575,18 @@ const CHANGES = [
     for (const effect of hits) Object.assign(effect, targets[0]);
     return hits.length > 0;
   }],
+  [/^No longer (?:consumes?|uses?) .*\b(HP|charge bar)$|^Charge bar cost removed$/i, ([, what = 'charge bar'], groups, effects) => {
+    const isCost = /hp/i.test(what) ? ({ type, target }) => type === 'damage' && target === 'self' : ({ type, target, amount }) => type === 'charge' && target === 'self' && amount < 0;
+    const before = effects.length;
+    effects.splice(0, before, ...effects.filter((effect) => !isCost(effect)));
+    return effects.length < before;
+  }],
+  [/^Now only (?:consumes?|uses?) (\d+)% of (?:(?:caster's|the) )?(?:(?:max|current) )?(HP|charge bar)\b/i, ([, percent, what], groups, effects) => {
+    const cost = effects.find(({ type, target, amount }) => target === 'self' && (/hp/i.test(what) ? type === 'damage' : type === 'charge' && amount < 0));
+    if (!cost) return false;
+    cost[cost.type === 'charge' ? 'amount' : cost.maxHp !== undefined ? 'maxHp' : 'currentHp'] = Number(percent) * (cost.type === 'charge' ? -1 : 1);
+    return true;
+  }],
   [/^No longer (?:gains?|inflicts?|grants?) (.+)$/i, ([, items], groups, effects) => {
     const gone = listItems(items).map((item) => asStatus(readName(item).name).status);
     const before = effects.length;
@@ -593,6 +606,18 @@ const CHANGES = [
     const [damage] = readDamage(words, groups, reader) ?? [];
     if (!target || !damage) return false;
     Object.assign(target, damage, { target: / to (?:a|all|random) /.test(words) ? damage.target : target.target });
+    return true;
+  }],
+  [/^(\d+)% boost to (?:CA |skill )?(specs|DMG cap)(?: ⟦\d+⟧)*$/i, ([, percent, what], groups, effects, { role }) => {
+    const target = lastOf(effects, isDamage);
+    if (!target) return false;
+    const isWhole = /specs/i.test(what);
+    if (role === 'ca') Object.assign(target, { caCap: Number(percent), ...(isWhole && { caDamage: Number(percent) }) });
+    else {
+      const up = 1 + percent / 100;
+      if (target.cap) target.cap = Math.round(target.cap * up);
+      if (isWhole && target.multiplier) target.multiplier = Math.round(target.multiplier * up);
+    }
     return true;
   }],
   [/^(?:(\d+)% )?boost to (?:CA )?DMG(?: and (?:(\d+)% )?(?:boost to )?(?:CA )?(?:DMG )?cap)?$/i, ([, damageUp, capUp], groups, effects, { role }) => {
@@ -673,6 +698,11 @@ function readPart(sentence, groups, reader, into) {
     into.push({ type: 'auto', on });
     return;
   }
+  const [, twice, occasion] = /^(activates? (?:twice|\d+ times)) ((?:against|when|while|if) .+)$/i.exec(sentence) ?? [];
+  if (twice) {
+    into.push(...readStatement(twice, groups, reader).map((effect) => ({ ...effect, when: readCondition(occasion, reader) })));
+    return;
+  }
   if (change(sentence, groups, into, reader) || grow(sentence, groups, into, reader)) return;
   const [, body, tail] = /^(?:\d+% )?boost to/i.test(sentence) ? (CONDITION_TAIL.exec(sentence) ?? []) : [];
   if (tail && vary(readCondition(tail, reader), body, groups, into, reader)) return;
@@ -735,7 +765,7 @@ const stageOf = (words) => {
   return step ? 5 + Number(step) : star ? Number(star) : 0;
 };
 /** 名字后面接「:」或「 - 」：「Astro Destruction: 500% …」。 */
-const VERSION_TITLE = /^([A-Z"'][^:%]{2,60}?)(?:: | — | - (?=\d))(?=\S)(.*)$/;
+const VERSION_TITLE = /^([A-Z"'][^:%]{2,60}?)(?:: | — | - (?=\d))(?=\S)(?:[A-Z][\w' ]{2,40} - (?=\d))?(.*)$/;
 /** 整个版本写在括号里：「(5★: Call of Eden: 500% …)」。 */
 const VERSION_ASIDE = /^(?:After )?(?:\d★|Stage \d+ Transcendence): /;
 

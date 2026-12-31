@@ -1,0 +1,156 @@
+/**
+ * 现在的数值和条件：身上的状态、常驻的被动、敌人的计数合起来让各项变了多少，某个条件满不满足。
+ * 这里只查询；附加、消耗状态在 statuses.js。
+ */
+import { BONUSES } from '../../damage/bonuses.js';
+import { belongs } from '../effects.js';
+import { ally, bodyOf, foe, isLucky, specOf, targetFoe } from './fight.js';
+import { isInLevel } from './levels.js';
+
+/** @typedef {import('./fight.js').Who} Who */
+
+const kindOf = ({ setup }, { id }) => setup.statuses[id];
+
+/** 一个状态的数值，叠了几级就是几倍。 @param {import('./fight.js').Status} status */
+export const strengthOf = ({ value = 0, level }) => value * level;
+
+/** 随 HP 变化的状态，按现在的 HP 算：HP 越高（低）越接近 value，另一头是 least，中间按比例。 */
+function strengthNow(fight, who, status) {
+  const { byHp } = kindOf(fight, status);
+  if (!byHp) return strengthOf(status);
+  const share = hpPercentOf(fight, who) / 100;
+  return (status.least + (status.value - status.least) * (byHp === 'high' ? share : 1 - share)) * status.level;
+}
+
+/* ---------- 常驻的被动 ---------- */
+
+const REACHES = { self: (owner, index) => owner === index, others: (owner, index) => owner !== index, party: () => true };
+
+/** 常驻的被动里，现在对这个人有用的：自己的，和站在前排的队友给的。 */
+function traitsOn(fight, who, isWanted) {
+  if (who.side === 'foe') return [];
+  const { setup, state } = fight;
+  return setup.units.flatMap(({ traits }, owner) =>
+    traits.filter(
+      (trait) =>
+        isWanted(trait) &&
+        state.units[owner].hp > 0 &&
+        state.front.includes(owner) &&
+        REACHES[trait.target](owner, who.index) &&
+        belongs(setup.units[who.index], trait.among) &&
+        holds(fight, ally(owner), trait.when),
+    ),
+  );
+}
+
+/** 常驻被动的作用没有次数限制，当作一个不会消失的状态。 */
+const INNATE = Object.freeze({ id: 'innate', level: 1, turns: null, uses: null });
+
+/* ---------- 查询 ---------- */
+
+export const findFlag = (fight, who, flag) => {
+  const hasIt = ({ flags }) => flags?.includes(flag);
+  return bodyOf(fight, who).statuses.find((status) => hasIt(kindOf(fight, status))) ?? (traitsOn(fight, who, hasIt).length > 0 ? INNATE : undefined);
+};
+export const hasFlag = (fight, who, flag) => findFlag(fight, who, flag) !== undefined;
+export const statusesOn = (fight, who, side) => bodyOf(fight, who).statuses.filter((status) => kindOf(fight, status).side === side);
+
+/** 某个状态有几级，没有就是 0。 @param {{status: string, element?: string}} wanted */
+export const levelIn = (fight, who, { status, element }) =>
+  bodyOf(fight, who).statuses.find(({ id, element: own }) => id === status && (!element || own === element))?.level ?? 0;
+
+/** 敌人的计数带来的变化：有的作用在它自己身上，有的作用在我方全队。 */
+function levelChange({ setup, state }, { side, index }, key) {
+  let sum = 0;
+  setup.foes.forEach(({ marks }, i) => {
+    if (side === 'foe' ? i !== index : state.foes[i].hp <= 0) return;
+    for (const { name, on, perLevel, mods } of marks) {
+      if (on !== (side === 'foe' ? 'foe' : 'party')) continue;
+      const level = state.foes[i].levels[name];
+      sum += (perLevel[key] ?? 0) * level + (mods[level]?.[key] ?? 0);
+    }
+  });
+  return sum;
+}
+
+/** 每个状态、每条常驻被动各给这一项加多少。 */
+function sharesOf(fight, who, key, element) {
+  const shares = [];
+  for (const status of bodyOf(fight, who).statuses) {
+    const share = kindOf(fight, status).mods?.[key];
+    if (share && (!status.element || status.element === element)) shares.push(share * strengthNow(fight, who, status));
+  }
+  // 最大 HP 要先知道，才说得出现在是百分之几，所以看 HP 的条件不能影响最大 HP。
+  const isWanted = ({ mods, when }) => mods?.[key] && !(key === 'hp' && (when?.hpBelow ?? when?.hpAbove) !== undefined);
+  for (const { mods } of traitsOn(fight, who, isWanted)) shares.push(mods[key]);
+  return shares;
+}
+
+/**
+ * 某一项合计变化了多少，键见 status-book.js 的 EXTRA_MODS 和 bonuses.js。
+ * @param {string} [element] 写明了属性的状态，只对这种属性有用
+ */
+export const changeOf = (fight, who, key, element) => sharesOf(fight, who, key, element).reduce((sum, share) => sum + share, levelChange(fight, who, key));
+
+/** 减伤一共多少。 @param {boolean} [onlyElemental] 敌人无视全属性减伤时，只有对应属性的减伤有用 */
+export function cutOf(fight, who, element, onlyElemental = false) {
+  if (!onlyElemental) return changeOf(fight, who, 'cut', element);
+  return bodyOf(fight, who).statuses
+    .filter((status) => status.element === element)
+    .reduce((sum, status) => sum + (kindOf(fight, status).mods?.cut ?? 0) * strengthOf(status), 0);
+}
+
+/** 战斗里的状态对伤害公式各项的影响。普通的「攻击 UP」算进通常攻刃那一项，独立乘区之间是相乘的。 */
+export function buffsOf(fight, who, element) {
+  const totals = {};
+  for (const key of Object.keys(BONUSES)) {
+    const change =
+      key === 'others'
+        ? (sharesOf(fight, who, key, element).reduce((product, share) => product * (1 + share / 100), 1 + levelChange(fight, who, key) / 100) - 1) * 100
+        : changeOf(fight, who, key, element) + (key === 'normal' ? changeOf(fight, who, 'attack', element) : 0);
+    if (change !== 0) totals[key] = change;
+  }
+  return totals;
+}
+
+export function hpMaxOf(fight, who) {
+  const fixed = findFlag(fight, who, 'maxHpFixed');
+  if (fixed) return strengthOf(fixed);
+  return Math.max(1, Math.round(specOf(fight, who).hp * (1 + changeOf(fight, who, 'hp') / 100)));
+}
+export const hpPercentOf = (fight, who) => (bodyOf(fight, who).hp / hpMaxOf(fight, who)) * 100;
+
+/* ---------- 条件 ---------- */
+
+/** 不模拟敌人的 OD 槽，只看有没有这种状态。 */
+const MODES = { break: 'broken', od: 'overdrive' };
+const isWithin = (value, { min = 1, max = Infinity } = {}) => value >= min && value <= max;
+
+/**
+ * 条件满不满足，写法见 effects.js 的 When。
+ * @param {Who} by 谁的效果
+ * @param {{cast?: number, charge?: number}} [moment] cast 是第几次用这个技能，charge 是放奥义之前的奥义槽
+ */
+export function holds(fight, by, when = {}, { cast = 1, charge = bodyOf(fight, by).charge } = {}) {
+  const { hpBelow = 100, hpAbove = 0, status, foeStatus, foeLevel, foeMode, foeDebuffs = 0, buffs = 0, chargeAbove = 0, level, spend, every = 1, from = 1, chance = 100 } = when;
+  const enemy = by.side === 'foe' ? by.index : targetFoe(fight);
+  const { turn } = fight.state;
+  const hp = Math.ceil(hpPercentOf(fight, by));
+  return (
+    when.text === undefined &&
+    hp <= hpBelow &&
+    hp >= hpAbove &&
+    (!status || isWithin(levelIn(fight, by, when), level?.name ? undefined : level)) &&
+    (!level?.name || isInLevel(fight, enemy, level)) &&
+    (!foeStatus || isWithin(levelIn(fight, foe(enemy), { status: foeStatus }), foeLevel)) &&
+    (!foeMode || hasFlag(fight, foe(enemy), MODES[foeMode])) &&
+    statusesOn(fight, foe(enemy), 'bad').length >= foeDebuffs &&
+    statusesOn(fight, by, 'good').length >= buffs &&
+    (chargeAbove === 0 || charge >= chargeAbove) &&
+    cast >= (when.cast ?? 1) &&
+    (!spend || levelIn(fight, by, spend) >= spend.count) &&
+    turn >= from &&
+    turn % every === 0 &&
+    (chance >= 100 || isLucky(fight, chance))
+  );
+}

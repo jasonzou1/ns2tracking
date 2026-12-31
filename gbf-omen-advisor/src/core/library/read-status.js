@@ -188,8 +188,7 @@ export function readStatus(item, groups, side) {
   if (!known) {
     const id = ownStatusId(named.name);
     const own = ownStatus(named.name, { ...details, value }, side);
-    const levels = named.count > 1 ? named.count : undefined;
-    return { effect: compact({ status: id, value: own.mods ? value : undefined, levels, stack: details.max > 1 ? details.max : undefined, ...common }), own };
+    return { effect: compact({ status: id, value: own.mods ? value : undefined, levels: named.count || undefined, stack: details.max > 1 ? details.max : undefined, ...common }), own };
   }
 
   const status = known.status === 'atkUp' ? (FRAMES[details.multiplier] ?? 'atkUp') : known.status;

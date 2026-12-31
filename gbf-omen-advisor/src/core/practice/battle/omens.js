@@ -10,7 +10,8 @@ import { phaseAt } from '../foes.js';
 import { notify, notifyFoe } from './events.js';
 import { bodyOf, foe, isLucky, livingFoes, openFrame, pick, pop, specOf } from './fight.js';
 import { changeLevel, isInLevel, levelOf } from './levels.js';
-import { attach, changeOf, drop, hasFlag, hpPercentOf, strengthOf } from './statuses.js';
+import { attach, drop } from './statuses.js';
+import { changeOf, hasFlag, hpPercentOf, strengthOf } from './values.js';
 
 /* ---------- 累计 ---------- */
 

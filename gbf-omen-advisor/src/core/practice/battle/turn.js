@@ -9,8 +9,12 @@ import { ally, backline, bodyOf, foe, frontline, livingFoes, openFrame, pop, spe
 import { chooseOmens, isHolding, raiseCt } from './omens.js';
 import { gainCharge, heal, runEffects } from './run-effects.js';
 import { settle } from './settle.js';
-import { hpMaxOf, strengthOf, tick } from './statuses.js';
+import { tick } from './statuses.js';
 import { knockDown, loseHp } from './suffer.js';
+import { hpMaxOf, strengthOf } from './values.js';
+
+/** 「活性」在 HP 已满时改为增加的奥义槽。 */
+const VIGOR_CHARGE = 10;
 
 /** 前排有空位时由后备补上。 */
 export function fillFront(fight) {
@@ -39,8 +43,11 @@ function perTurn(fight, who) {
       }
     } else if (kind === 'damage') loseHp(fight, who.index, (hpMaxOf(fight, who) * value) / 100, { note: label });
     else if (kind === 'loss') loseHp(fight, who.index, value, { note: label });
-    else if (kind === 'heal') heal(fight, who, value);
-    else gainCharge(fight, who.index, value);
+    // 写明了最大 HP 的百分之几时，数值是上限。
+    else if (kind === 'heal') heal(fight, who, status.percent ? Math.min(value, (hpMaxOf(fight, who) * status.percent) / 100) : value);
+    else if (kind === 'charge') gainCharge(fight, who.index, value);
+    else if (bodyOf(fight, who).hp < hpMaxOf(fight, who)) heal(fight, who, value);
+    else gainCharge(fight, who.index, VIGOR_CHARGE);
   }
 }
 

@@ -6,21 +6,26 @@ import { typicalPotency } from '../damage/infer.js';
 /** 没写百分比的「Unworldly」奥义常见的倍率和上限；「Massive」就是一般的奥义。 */
 const UNWORLDLY = { multiplier: 1250, cap: 2_900_000 };
 
-const middle = ({ multiplier, most = multiplier }) => (multiplier === undefined ? undefined : (multiplier + most) / 2);
+/** 没写倍率、上限时按常见的算。 @param {string} [size] 说明里写的大小 @param {'cas'|'skills'} book */
+export const usualPotency = (size, book, hits) => (size === 'unworldly' ? UNWORLDLY : typicalPotency(book, hits));
+
+/** 写的是一个范围时取中间。 */
+export const middle = ({ multiplier, most = multiplier }) => (multiplier === undefined ? undefined : (multiplier + most) / 2);
 
 /** 一次伤害。固定伤害、按敌人 HP 算的伤害都有上限，敌人 HP 高，基本打满。 */
 function partOf({ size, cap, hits = 1, amount, currentHp, maxHp, plain, ...damage }, book) {
   const fixed = amount ?? (currentHp || maxHp || (plain && damage.multiplier === undefined) ? cap : undefined);
   if (fixed !== undefined) return { flat: fixed * hits };
-  const usual = size === 'unworldly' ? UNWORLDLY : typicalPotency(book, hits);
+  const usual = usualPotency(size, book, hits);
   return { multiplier: middle(damage) ?? usual.multiplier, cap: cap ?? usual.cap, hits };
 }
 
 /** 一定会有的效果。没有条件的 group 是「发动某某」；奥义槽满了才放得出奥义，所以奥义里写着「100% 时」的也一定有。 */
+export const isSure = ({ when }, book) => when === undefined || (book === 'cas' && when.chargeAbove <= 100);
 const alwaysOn = (effects, book) =>
   effects.flatMap((effect) => {
     if (effect.type !== 'group') return effect;
-    return effect.when === undefined || (book === 'cas' && effect.when.chargeAbove <= 100) ? alwaysOn(effect.effects, book) : [];
+    return isSure(effect, book) ? alwaysOn(effect.effects, book) : [];
   });
 
 /**

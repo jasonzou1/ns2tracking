@@ -4,7 +4,9 @@
  * wiki 的角色武器页只写「Big boost to fire allies' ATK」，不写具体数值；数值在另一张效果量表里。
  * 这里用 ../../data/weapon-skills.js 里已有的「大」的数值，其他大小按比例折算，折算的都标上 isGuess。
  */
+import { REAL_ELEMENTS } from '../elements.js';
 import { readBoosts } from './read-boosts.js';
+import { KIND_WORDS } from './read-effects.js';
 import { compact } from './read-status.js';
 import { fold, sentences, tidy, withoutGroups } from './tokens.js';
 
@@ -62,11 +64,21 @@ const MAIN_ONLY = /^When main weapon/i;
  * @property {{key: string, values?: object, stamina?: number, enmity?: object}[]} effects 同 weapon-skills.js
  * @property {boolean} [isGuess]    数值按大小折算，不是实测
  * @property {boolean} [isMainOnly] 只在当主手时有用
- * @property {string} [among]       只对这种属性以外的队员有限制时，例如只给某种武器得意
+ * @property {string[]} [among]     对谁有用，要同时符合这几条，写法见 ../practice/effects.js 的 AMONG；
+ *   空的是全队，没写就是和武器同属性的队员
  */
 
+const EL = REAL_ELEMENTS.join('|');
+/** 对谁有用。 */
+function whoGets(text) {
+  if (/\bMC only\b/i.test(text)) return ['leader'];
+  const [, kind, element] = new RegExp(`\\b(\\w+)-specialty (?:(${EL}) )?allies\\b`, 'i').exec(text) ?? [];
+  if (kind) return [KIND_WORDS[kind.toLowerCase()], element?.toLowerCase()].filter(Boolean);
+  return new RegExp(`\\b(?:${EL}) allies\\b`, 'i').test(text) ? undefined : [];
+}
+
 const listOf = (words) => words.split(/\s*,\s*(?:and\s+)?|\s+and\s+/).map((each) => each.trim()).filter(Boolean);
-const BOOST = /^(small|medium|big|massive|unworldly) boost to (?:(?:all )?(?:[a-z]+-specialty )?(?:[a-z]+ )?allies' )?(.+?)(?: for [a-z]+ allies)?$/i;
+const BOOST = /^(small|medium|big|massive|unworldly) boost to (?:(?:all )?(?:[a-z]+-specialty )?(?:[a-z]+ )?allies' )?(.+?)(?: for [a-z]+ allies)?(?: when superior element)?$/i;
 
 /** @returns {{effects: object[], isGuess: boolean}|null} */
 function readSized(sentence, frame) {
@@ -88,15 +100,18 @@ function readSized(sentence, frame) {
 }
 const scaled = (values, scale) => Object.fromEntries(Object.entries(values).map(([level, value]) => [level, Math.round(value * scale * 10) / 10]));
 
+/** 句首说怎么得到的：「Alternate skill 1 (use Gauph Key of Will): …」「Unlocks at level 110: …」。 */
+const ORIGIN = /^(?:Alternate skill(?: \d+)?(?: \([^()]*\))?|(?:Unlocks|Upgraded) at (?:level|awakening lvl) \d+(?:, when main weapon)?)(?:[.:] |$)/i;
+
 /**
  * @param {{name: string, text: string}} skill
  * @returns {GridSkill}
  */
 export function readWeaponSkill({ name, text }) {
-  const [first] = tidy(text).split(/\bAlternate skills?\b/i);
+  const [first] = tidy(text).replace(ORIGIN, '').split(/\bAlternate skills?\b/i);
   const { line, groups } = fold(first);
   const frame = auraOf(name);
-  const base = { name, text: first.trim(), aura: frame === 'ex' ? null : frame };
+  const base = compact({ name, text: first.trim(), aura: frame === 'ex' ? null : frame, among: whoGets(first) });
   const type = /([A-Z][a-z]+)(?: [IVX]+)?$/.exec(name)?.[1];
   if (EXACT[type] && !/^(?:small|medium|big|massive)/i.test(line)) return { ...base, effects: EXACT[type].map(([key, values]) => ({ key, values })) };
 
@@ -115,7 +130,7 @@ export function readWeaponSkill({ name, text }) {
       continue;
     }
     const exact = readBoosts(body, groups);
-    if (!exact || exact.target === 'self') continue;
+    if (!exact) continue;
     for (const [key, value] of Object.entries(exact.mods)) {
       const into = key === 'attack' ? FRAMES[frame].might : key;
       effects.push({ key: into, values: at(value, value, value) });

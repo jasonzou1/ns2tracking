@@ -3,13 +3,14 @@
  */
 import { describeNeed, formatCount, formatValue } from '../labels.js';
 import { describeCancel, describeMark, describeMoment, describeOutcome, describeRule } from './describe.js';
-import { describeEffects, statusName } from './effects.js';
+import { statusName } from './conditions.js';
+import { describeEffects } from './effects.js';
 import { inRange } from '../guide.js';
 import { ally, foe, openFight } from './battle/fight.js';
 import { refusal } from './battle/index.js';
 import { levelText } from './battle/levels.js';
 import { amountOf, conditionsOf, ctMaxOf } from './battle/omens.js';
-import { hpMaxOf, hpPercentOf, strengthOf } from './battle/statuses.js';
+import { hpMaxOf, hpPercentOf, strengthOf } from './battle/values.js';
 
 /** 只查数值，不推进战斗。 */
 const lookAt = (setup, state) => openFight(setup, state, { record: false, stage: 'command' });

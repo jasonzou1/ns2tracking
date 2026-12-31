@@ -1,11 +1,14 @@
 /**
  * 收尾：一个行动做完之后，推进预兆，再依次处理它引发的事情，直到没有新的事情为止。
  */
+import { typicalPotency } from '../../damage/infer.js';
 import { attackRound, castSkill } from './allies.js';
+import { aimAt, hurtFoe, landSkill } from './deal.js';
 import { takeLimit } from './events.js';
 import { ally, bodyOf, foe, livingFoes, openFrame, pop, specOf } from './fight.js';
 import { credit, hasFailed } from './omens.js';
-import { holds, runEffects } from './run-effects.js';
+import { runEffects } from './run-effects.js';
+import { holds } from './values.js';
 
 /** 被动互相触发停不下来时，处理这么多件就算了。 */
 const MAX_TASKS = 400;
@@ -36,6 +39,16 @@ const TASKS = {
   },
   cast(fight, { unit, skill }) {
     if (isUp(fight, ally(unit))) castSkill(fight, unit, skill);
+  },
+  counter(fight, { unit, foe: enemy, multiplier, hits }) {
+    if (!isUp(fight, ally(unit)) || !isUp(fight, foe(enemy))) return;
+    openFrame(fight, 'passive', '反击', ally(unit));
+    landSkill(fight, aimAt(fight, unit, enemy), { multiplier, hits, cap: typicalPotency('skills', hits).cap }, { source: 'other' });
+  },
+  reflect(fight, { unit, foe: enemy, amount }) {
+    if (!isUp(fight, foe(enemy))) return;
+    openFrame(fight, 'passive', '反射', ally(unit));
+    hurtFoe(fight, enemy, amount, { source: 'other', element: specOf(fight, ally(unit)).element, by: unit });
   },
 };
 

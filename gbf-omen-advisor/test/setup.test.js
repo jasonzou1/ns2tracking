@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { IRRELEVANT } from '../src/core/damage/bonuses.js';
-import { choicesOf, composeSetups, editsFor, listedId } from '../src/core/damage/setup.js';
+import { choicesOf, composeSetups, editsFor } from '../src/core/damage/setup.js';
+import { listedId } from '../src/core/library/listed.js';
 import { createLearned } from '../src/core/learner.js';
 import { readParty } from '../src/core/party.js';
 import { deckResponse } from './fixtures.js';

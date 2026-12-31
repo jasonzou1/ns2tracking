@@ -8,8 +8,9 @@ import { normalStrike, skillStrike } from '../../damage/strikes.js';
 import { ELEMENTS, matchupOf } from '../../elements.js';
 import { phaseAt } from '../foes.js';
 import { ally, bodyOf, foe, pop, specOf } from './fight.js';
-import { buffsOf, changeOf, drop, findFlag, hpPercentOf, strengthOf, useUp } from './statuses.js';
+import { drop, useUp } from './statuses.js';
 import { loseHp } from './suffer.js';
+import { buffsOf, changeOf, findFlag, hpPercentOf, strengthOf } from './values.js';
 
 /** 敌人有的减伤只对一种来源有效。 */
 const SOURCE_CUTS = { attack: 'attackCut', skill: 'skillCut', ca: 'caCut' };
@@ -24,6 +25,7 @@ const SOURCE_CUTS = { attack: 'attackCut', skill: 'skillCut', ca: 'caCut' };
  * @property {string} matchup
  * @property {number} raw 普攻一下、衰减之前的伤害
  * @property {import('../../damage/bonuses.js').Totals} bonuses 武器盘和战斗中的状态合计
+ * @property {number} keen 暴击时另加的伤害
  */
 
 /** @returns {Aim} */
@@ -36,7 +38,7 @@ export function aimAt(fight, unit, index, { element = specOf(fight, ally(unit)).
   const matchup = matchupOf(kind, specOf(fight, enemy).element);
   const { defense } = phaseAt(specOf(fight, enemy), hpPercentOf(fight, enemy));
   const raw = hitBeforeCap({ attack: spec.attack, bonuses, matchup, defense, defenseDown: -changeOf(fight, enemy, 'defense') });
-  return { unit, foe: index, element: kind, matchup, raw, bonuses };
+  return { unit, foe: index, element: kind, matchup, raw, bonuses, keen: changeOf(fight, who, 'critSupplement', kind) };
 }
 
 /* ---------- 打中 ---------- */
@@ -88,21 +90,32 @@ export function hurtFoe(fight, index, amount, { source, element, by, plain = fal
 }
 
 /** 按公式打一下，带浮动和暴击。追击是另外一下。 */
-export function land(fight, { unit, foe: index, element, matchup, bonuses }, strike, hit) {
+export function land(fight, { unit, foe: index, element, matchup, bonuses, keen }, strike, hit) {
   const isCrit = fight.random() < critChanceOf(bonuses, matchup);
   const roll = rollOf(fight.random);
-  const shot = { ...strike, raw: strike.raw * (isCrit ? critFactor(matchup) : 1) };
+  const shot = isCrit ? { ...strike, raw: strike.raw * critFactor(matchup), supplement: strike.supplement + keen } : strike;
   const [main, total] = [strikeDamage({ ...shot, echo: 0 }, roll), strikeDamage(shot, roll)];
   const entry = { ...hit, element, by: unit };
   const dealt = hurtFoe(fight, index, main, { ...entry, isCrit });
   return total > main ? dealt + hurtFoe(fight, index, total - main, entry) : dealt;
 }
 
-/** 普攻一下。 */
-export const landNormal = (fight, aim) => land(fight, aim, normalStrike(aim.raw, aim.bonuses), { source: 'attack' });
+/**
+ * 普攻一下。「乱击」拆成好几段：每段的威力和上限都是几分之一，与伤加算每段都给足。这是假设，说明里没有写明。
+ * @param {number} [parts]
+ */
+export function landNormal(fight, aim, parts = 1) {
+  const strike = normalStrike(aim.raw / parts, aim.bonuses);
+  const share = { ...strike, curve: strike.curve.map(([from, rate]) => [from / parts, rate]) };
+  let dealt = 0;
+  for (let i = 0; i < parts; i += 1) dealt += land(fight, aim, share, { source: 'attack' });
+  return dealt;
+}
 
-/** 技能、召唤打几下。 @param {{multiplier: number, cap: number, hits: number}} potency */
+/** 技能、召唤打几下。 @param {{multiplier: number, cap: number, hits: number}} potency @returns {number} 一共打了多少 */
 export function landSkill(fight, aim, potency, { source, plain }) {
   const strike = skillStrike(aim.raw, potency, aim.bonuses);
-  for (let i = 0; i < potency.hits; i += 1) land(fight, aim, strike, { source, plain });
+  let dealt = 0;
+  for (let i = 0; i < potency.hits; i += 1) dealt += land(fight, aim, strike, { source, plain });
+  return dealt;
 }

@@ -101,6 +101,6 @@ export const sentences = (line) =>
 /** 「A, B, and C」「A; B」拆成几项。 */
 export const listItems = (line) =>
   line
-    .split(/\s*[,;]\s*(?:and\s+(?:also\s+)?|then\s+|or\s+)?|\s+(?:and|or|plus)\s+(?:also\s+)?(?=[A-Z0-9+?"~]|a random |random |one )/)
+    .split(/\s*[,;]\s*(?:and\s+(?:also\s+)?|then\s+|or\s+)?|\s+(?:and|or|plus)\s+(?:also\s+)?(?=[A-Z0-9+?"~]|a random |random |one |additional )/)
     .map((item) => item.trim())
     .filter(Boolean);

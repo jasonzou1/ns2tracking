@@ -50,6 +50,7 @@ export const FLAGS = {
   flurry: '普攻每一下拆成几段',
   attackAll: '普攻打全体',
   caAgain: '奥义连放两次',
+  noAttackCharge: '普攻不涨奥义槽',
   drains: '攻击时吸收 HP',
   spent: '打出伤害时用掉',
   nullify: '伤害无效',
@@ -78,6 +79,7 @@ export const FLAGS = {
   takenFixed: '受到的伤害是固定值',
   maxHpFixed: '最大 HP 是固定值',
   overdrive: '处于 OD',
+  broken: '视为 BREAK',
   sureHit: '攻击不能回避',
   piercing: '无视全属性减伤',
   exploits: '总是打弱点属性',
@@ -94,6 +96,7 @@ export const FLAGS = {
  * @property {string[]} [flags]              见 FLAGS
  * @property {'damage'|'loss'|'heal'|'charge'|'vigor'} [perTurn] 每回合结束时：
  *   按最大 HP 的百分比掉血、掉固定的 HP、回复固定的 HP、增减奥义槽、回复 HP（已经满了就涨奥义槽）
+ * @property {number} [max]    会累加的计数：每次附加都加级，最多这么多级
  * @property {number} [value]  没写数值时用这个
  * @property {number} [amount] 第二个数值：value 是几率时，这里是幅度
  * @property {'high'|'low'} [byHp] 数值随 HP 变化：HP 越高（低）越接近 value，另一头是 least
@@ -251,7 +254,7 @@ export const STATUS_BOOK = {
   /* ---------- 敌人专用 ---------- */
   fear: bad('恐惧', { flags: ['noCt'] }),
   staredStiff: bad('蛇瞪', { ...percent(10, { taken: 1 }), flags: ['noSpecial', 'hesitates'], turns: 2 }),
-  onslaught: bad('视为 BREAK', { turns: 3 }),
+  onslaught: bad('视为 BREAK', { flags: ['broken'], turns: 3 }),
   slow: bad('减速', { value: 1, flags: ['slows'], turns: 1, unit: ' 格 CT' }),
   gravity: bad('最大 CT 增加', { value: 1, flags: ['longCt'], unit: '' }),
   haste: good('高扬', { flags: ['haste'] }),
@@ -267,6 +270,9 @@ export const STATUS_BOOK = {
   piercing: good('无视减伤', { flags: ['piercing'], turns: null }),
   exploits: good('弱点攻击', { flags: ['exploits'], turns: null }),
   strips: good('普攻附带驱散', { flags: ['strips'], turns: null }),
+
+  /** 常驻被动的作用，不会真的附加在谁身上，见 battle/values.js。 */
+  innate: good('被动', { turns: null }),
 };
 
 /** 「随机弱体」从这些里面挑。 */

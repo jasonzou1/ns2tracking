@@ -6,11 +6,12 @@ import { BONUSES } from '../damage/bonuses.js';
 import { typicalPotency } from '../damage/infer.js';
 import { toGuideBoss } from '../../data/library.js';
 import { SKILL_LEVELS, WEAPON_SKILLS } from '../../data/weapon-skills.js';
-import { conditionRule, effectRule, foeWhenRule, levelRule, whenRule } from './effects.js';
+import { conditionRule, foeWhenRule, levelRule, whenRule } from './conditions.js';
+import { effectRule, POWER_FIELDS, UNIT_EVENTS } from './effects.js';
 import { REAL_ELEMENTS } from '../elements.js';
 import { check, flag, list, number, object, oneOf, optional, orNull, record, text } from './schema.js';
 import { readSkillText } from './skill-text.js';
-import { EXTRA_MODS, STATUS_BOOK } from './status-book.js';
+import { EXTRA_MODS, FLAGS, STATUS_BOOK } from './status-book.js';
 
 export const FORMAT = 'gbf-practice-pack';
 const VERSION = 1;
@@ -30,6 +31,13 @@ const mods = record((value, at, report) => {
   if (key !== 'hp' && !BONUSES[key]) report(at, `没有这种加成，可以用：hp、${Object.keys(BONUSES).join('、')}`);
   return number()(value, at, report);
 });
+/** 状态和被动改变哪些数值，键是 EXTRA_MODS 或者 bonuses.js 的加成。 */
+const changes = record((value, at, report) => {
+  const key = /「([^」]+)」$/.exec(at)?.[1];
+  if (!EXTRA_MODS[key] && !BONUSES[key]) report(at, `没有这个项目，可以用：${[...Object.keys(EXTRA_MODS), ...Object.keys(BONUSES)].join('、')}`);
+  return number()(value, at, report);
+});
+const flags = list(oneOf(Object.keys(FLAGS)));
 
 /* ---------- 角色 ---------- */
 
@@ -38,9 +46,16 @@ const chargeAttack = object({
   /** 倍率和上限不知道时按常见的算。 */
   multiplier: optional(positive),
   cap: optional(number({ min: 1 })),
+  hits: optional(number({ min: 1, integer: true })),
+  element: optional(oneOf(REAL_ELEMENTS)),
+  plain: optional(flag),
+  ...POWER_FIELDS,
   text: optional(text),
   effects: optional(list(effectRule)),
 });
+
+/** 技能的一种内容；when 是满足什么条件时变成它，只有 states 用。 */
+const content = object({ name: text, text: optional(text), when: optional(whenRule), effects: optional(list(effectRule)) });
 
 const skill = object({
   name: text,
@@ -53,25 +68,14 @@ const skill = object({
   uses: optional(number({ min: 1, integer: true })),
   /** 不写就按说明文字推测。 */
   effects: optional(list(effectRule)),
+  /** 和其他同样写着 linked 的技能共用间隔。 */
+  linked: optional(flag),
+  /** 会变成哪几种：写了 when 的，满足条件时是它；都没写就是用过之后依次变，最后一种之后回到第一种。 */
+  states: optional(list(content)),
+  /** 按下去之后从里面选一种，和 effects 一起发动。 */
+  choices: optional(list(content)),
   image,
 });
-
-/** 被动什么时候发动。 */
-export const UNIT_EVENTS = {
-  battleStart: '战斗开始',
-  turnStart: '每回合开始',
-  turnEnd: '每回合结束',
-  attack: '自己普攻之后',
-  ta: '自己三连击之后',
-  ca: '自己放奥义之后',
-  allyCa: '队友放奥义之后',
-  chain: '奥义连锁之后',
-  skill: '自己用技能之后',
-  damaged: '自己受到伤害之后',
-  foeSpecial: '敌人放特殊技之后',
-  omenCancelled: '解除预兆之后',
-  down: '有队员倒下之后',
-};
 
 const limit = optional(object({ perTurn: optional(number({ min: 1, integer: true })), total: optional(number({ min: 1, integer: true })) }), {});
 
@@ -84,9 +88,23 @@ const passive = object({
   effects,
 });
 
+/** 常驻的被动：自己或者全队的数值变化、固定的作用。 */
+const trait = object({
+  name: optional(text),
+  when: optional(whenRule),
+  target: optional(oneOf(['self', 'others', 'party']), 'self'),
+  /** 只对这种属性、擅长这种武器、这个种族的队员有效。 */
+  among: optional(text),
+  mods: optional(changes),
+  flags: optional(flags),
+});
+
 const character = object({
   id: text,
   name: text,
+  race: optional(text),
+  /** 擅长的武器，写法见 effects.js 的 AMONG。 */
+  kinds: optional(list(text), []),
   /** any：跟随主手武器的属性，主角就是这样。 */
   element: optional(oneOf([...REAL_ELEMENTS, 'any']), 'any'),
   /** 主角只能放在第一个位置。 */
@@ -99,6 +117,7 @@ const character = object({
   ca: optional(chargeAttack, {}),
   skills: optional(list(skill), []),
   passives: optional(list(passive), []),
+  traits: optional(list(trait), []),
   image,
 });
 
@@ -408,14 +427,16 @@ const pack = object({
         value: optional(number()),
         turns: optional(orNull(number({ min: 1, integer: true })), 3),
         uses: optional(number({ min: 1, integer: true })),
+        /** 会累加的计数，最多几级。 */
+        max: optional(number({ min: 1, integer: true })),
         unit: optional((value) => value),
-        mods: optional(record((value, at, report) => {
-          const key = /「([^」]+)」$/.exec(at)?.[1];
-          if (!EXTRA_MODS[key] && !BONUSES[key]) report(at, `没有这个项目，可以用：${[...Object.keys(EXTRA_MODS), ...Object.keys(BONUSES)].join('、')}`);
-          return number()(value, at, report);
-        })),
-        flags: optional(list(text)),
-        perTurn: optional(oneOf(['damage', 'loss', 'heal', 'charge'])),
+        text: optional(text),
+        mods: optional(changes),
+        flags: optional(flags),
+        amount: optional(number()),
+        byHp: optional(oneOf(['high', 'low'])),
+        least: optional(number()),
+        perTurn: optional(oneOf(['damage', 'loss', 'heal', 'charge', 'vigor'])),
       }),
     ),
     {},
@@ -473,21 +494,28 @@ function crossCheck(value, problems) {
 function fillPotency(effect) {
   if (effect.type !== 'damage' || [effect.amount, effect.maxHp, effect.currentHp].some((value) => value !== undefined)) return effect;
   const typical = typicalPotency('skills', effect.hits);
-  return { ...effect, multiplier: effect.multiplier ?? typical.multiplier, cap: effect.cap ?? typical.cap };
+  return { ...effect, multiplier: effect.multiplier ?? typical.multiplier, cap: effect.cap ?? typical.cap, ...(effect.multiplier === undefined && { isGuess: true }) };
 }
+
+/** 一组效果里的也要补。 */
+const fill = (effect) => (effect.effects ? { ...effect, effects: effect.effects.map(fill) } : fillPotency(effect));
 
 /** 有 effects 就用，没有就按说明文字推测。 */
-const effectsOf = ({ effects: written, text: words }, iconType) => (written ?? (words ? readSkillText(words, iconType) : [])).map(fillPotency);
+const effectsOf = ({ effects: written, text: words }, iconType) => (written ?? (words ? readSkillText(words, iconType) : [])).map(fill);
 
 export function completeSkill(value) {
-  return { ...value, effects: effectsOf(value, SKILL_TYPES[value.type]), isGuessed: !value.effects && Boolean(value.text) };
+  const icon = SKILL_TYPES[value.type];
+  const contents = Object.fromEntries(['states', 'choices'].flatMap((key) => (value[key] ? [[key, value[key].map((each) => ({ ...each, effects: effectsOf(each, icon) }))]] : [])));
+  return { ...value, ...contents, effects: effectsOf(value, icon), isGuessed: !value.effects && Boolean(value.text) };
 }
 
-export function completeCa({ name = '奥义', multiplier, cap, ...rest } = {}) {
+/** 奥义本身的伤害写在 multiplier 这几项里，不写就按常见的算；effects 是伤害以外的效果。 */
+export function completeCa({ name = '奥义', multiplier, cap, hits = 1, element, plain, variants, grow, most, isGuess, ...rest } = {}) {
   const typical = typicalPotency('cas');
   // 奥义的说明里也写着「造成伤害」，那一份已经由倍率表示了。
   const extra = effectsOf(rest, SKILL_TYPES.damage).filter((effect) => rest.effects || effect.type !== 'damage');
-  return { name, multiplier: multiplier ?? typical.multiplier, cap: cap ?? typical.cap, effects: extra, ...(rest.text && { text: rest.text }) };
+  const power = { multiplier: multiplier ?? typical.multiplier, cap: cap ?? typical.cap, hits, element, plain, variants, grow, most, isGuess: isGuess ?? (multiplier === undefined || undefined) };
+  return { name, ...Object.fromEntries(Object.entries(power).filter(([, value]) => value !== undefined)), effects: extra, ...(rest.text && { text: rest.text }) };
 }
 
 export const completeCharacter = ({ ca, skills = [], passives = [], ...rest }) => ({
@@ -496,13 +524,15 @@ export const completeCharacter = ({ ca, skills = [], passives = [], ...rest }) =
   chargeMax: 100,
   leader: false,
   element: 'any',
+  kinds: [],
+  traits: [],
   ...rest,
   ca: completeCa(ca),
   skills: skills.map(completeSkill),
-  passives: passives.map((entry) => ({ ...entry, effects: entry.effects.map(fillPotency) })),
+  passives: passives.map((entry) => ({ ...entry, limit: entry.limit ?? {}, effects: entry.effects.map(fill) })),
 });
 
-function completeSummon({ call, ...rest }) {
+export function completeSummon({ call, ...rest }) {
   const isEmpty = !call.effects && !call.text;
   return {
     ...rest,

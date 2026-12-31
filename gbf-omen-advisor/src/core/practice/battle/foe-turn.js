@@ -8,8 +8,9 @@ import { ally, backline, bodyOf, foe, frontline, openFrame, pop, specOf } from '
 import { isInLevel, levelOf } from './levels.js';
 import { isHolding, resolveOmen } from './omens.js';
 import { runEffects } from './run-effects.js';
-import { changeOf, clear, findFlag, hasFlag, hpMaxOf, hpPercentOf, statusesOn } from './statuses.js';
+import { clear } from './statuses.js';
 import { attackPower, guardianOf, hurtAlly, knockDown, pickTarget, whiffs } from './suffer.js';
+import { changeOf, findFlag, hasFlag, hpMaxOf, hpPercentOf, statusesOn } from './values.js';
 
 /** 随机多段时，一下的倍数是总数除以次数。 */
 const timesPerHit = ({ target, times, count = 1 }) => (target === 'random' ? times / count : times);
@@ -47,7 +48,7 @@ function targetsOf(fight, part, { everyone, aim }) {
 function strikeParty(fight, index, hurt, strike) {
   const struck = new Map();
   const { element } = specOf(fight, foe(index));
-  const power = attackPower(fight, index);
+  const power = attackPower(fight, index) * (strike.isSpecial ? Math.max(0, 1 + changeOf(fight, foe(index), 'special') / 100) : 1);
   for (const part of hurt) {
     if (part.times === 0 || !(part.needs ?? []).every((level) => isInLevel(fight, index, level))) continue;
     for (const chosen of targetsOf(fight, part, strike)) {
@@ -105,7 +106,7 @@ function special(fight, index) {
 /** 发动一个特殊技。开场就发动的那些也从这里走。 */
 export function strike(fight, index, move) {
   openFrame(fight, 'special', move.name, foe(index));
-  const struck = strikeParty(fight, index, move.hurt, move.strike);
+  const struck = strikeParty(fight, index, move.hurt, { ...move.strike, isSpecial: true });
   runEffects(fight, foe(index), move.effects, { struck });
   if (move.strike.alsoAttacks) normalAttack(fight, index);
 }
@@ -120,7 +121,7 @@ export function actFoe(fight, index) {
   }
   const { omen } = bodyOf(fight, who);
   const isPending = omen && !omen.cancelled;
-  if (isPending && !isHolding(fight, omen)) {
+  if (isPending && !isHolding(fight, omen) && !hasFlag(fight, who, 'noSpecial')) {
     special(fight, index);
     return;
   }

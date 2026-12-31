@@ -5,6 +5,7 @@ import { measure } from '../contribution.js';
 import { elementOf } from '../elements.js';
 import { average } from '../learner.js';
 import { fingerprint, LEADER, traitsKey } from '../party.js';
+import { entryIn } from '../library/listed.js';
 import { parseSkill } from '../skill-parser.js';
 import { solveEstimate } from './calculator.js';
 import { readEffects } from './icons.js';
@@ -31,10 +32,6 @@ const BLANK_PARTY = {
     { id: 'slot-4', name: '角色 4' },
   ],
 };
-
-/** 直接从资料库里换上来的角色，编号是这个加上资料库里的编号。 */
-const LISTED = 'lib:';
-export const listedId = (entry) => LISTED + entry;
 
 /** 可以选的队伍，手动填写排在最后。 @param {import('../party.js').Party[]} parties */
 export const choicesOf = (parties) => [...parties, BLANK_PARTY];
@@ -113,13 +110,14 @@ function toListedSkill({ name, potency, recastMax, charge, ta, instantCa, multiA
 }
 
 function toMember(original, replacement, party, known) {
-  const isKnown = replacement && (known.roster[replacement] || (known.library && replacement.startsWith(LISTED)));
+  const isKnown = replacement && (known.roster[replacement] || (known.library && entryIn(replacement)));
   const id = isKnown ? replacement : original.id;
   const character = known.roster[id];
   const key = traitsKey(id, party);
   const isBlank = party === BLANK_PARTY && id === original.id;
-  const listed = id.startsWith(LISTED)
-    ? known.library(id, { name: '' }, { ...known.matches?.[id], entry: id.slice(LISTED.length) })
+  const entry = entryIn(id);
+  const listed = entry
+    ? known.library(id, { name: '' }, { ...known.matches?.[id], entry })
     : isBlank
       ? null
       : listedAs(id, { ...original, ...character }, known);

@@ -6,22 +6,33 @@
 import { arrangeSkills } from './arrange.js';
 import { readCooldown } from './cooldowns.js';
 import { baseName, matchCharacter, nameScore } from './match.js';
-import { bestVersion, readCa, readEffects } from './read-effects.js';
+import { bestVersion, readCa, readCondition, readEffects } from './read-effects.js';
 import { readPassive } from './read-passives.js';
 import { compact } from './read-status.js';
 import { readSummon } from './read-summons.js';
 import { readWeaponSkill } from './read-weapons.js';
 
+/** 会变的技能，名字写成「Close of Dawn / Together as Ever」，或者「Ziggurat (After Lvl 90 and Wasteland Crest 3+: Eunir)」。 */
+function namesOf(name) {
+  const [, first, second] = /^(.+?) \([^()]*: ([^():]+)\)$/.exec(name) ?? [];
+  return second ? [first, second] : name.split(/\s+\/\s+/);
+}
+
 /**
- * 「Close of Dawn / Together as Ever」这样用过之后会变成另一种的技能，拆成几份。
- * @returns {{name: string, text: string}[]} 只有一种时是空的
+ * 会变成另一种的技能，拆成几份。
+ * @returns {{name: string, text: string, occasion?: string}[]} 只有一种时是空的；occasion 是什么时候变成它，没写就是用过之后
  */
 export function splitStates({ name, text }) {
-  const names = name.split(/\s+\/\s+/);
+  const names = namesOf(name);
   const heads = names.map((each) => `${each.replace(/ \(.*\)$/, '')}: `);
-  const starts = heads.map((head) => text.indexOf(head));
+  // 「When charge bar is 120% or above: Skill changes to Y」里的也是名字，后面不接说明。
+  const starts = [];
+  for (const head of heads) starts.push(text.indexOf(head, starts.at(-1) ?? 0));
   if (names.length < 2 || starts.some((at, i) => at < 0 || (i > 0 && at <= starts[i - 1]))) return [];
-  return names.map((each, i) => ({ name: each, text: text.slice(starts[i] + heads[i].length, starts[i + 1]).trim() }));
+  return names.map((each, i) => {
+    const [, occasion] = new RegExp(`((?:When|While|If) [^:.]*): (?:Skill )?changes to ${each.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i').exec(text) ?? [];
+    return compact({ name: each, text: text.slice(starts[i] + heads[i].length, starts[i + 1]).trim(), occasion });
+  });
 }
 
 /**
@@ -30,16 +41,31 @@ export function splitStates({ name, text }) {
  * @typedef {Content & {
  *   lasts: string, learned: string,
  *   cooldown: ReturnType<typeof readCooldown>,
- *   states?: Content[], choices?: Content[],
- * }} SkillReading states：用过之后依次变成哪几种，第一个和技能本身一样；choices：按下去之后从里面选一种
+ *   states?: (Content & {when?: object})[], choices?: Content[],
+ * }} SkillReading states：会变成哪几种，第一个和技能本身一样；写了 when 的满足条件时变，没写的用过之后依次变。
+ *   choices：按下去之后从里面选一种
  *
  * @typedef {ReturnType<typeof readCharacter>} CharacterReading
  */
 
+/** 技能名里的逗号、感叹号会被当成句子断开，换成看起来一样的字。 */
+const SOFT = { ',': '‚', '!': '！', '?': '？', ';': '；' };
+const soften = (name) => name.replace(/[,!?;]/g, (mark) => SOFT[mark]);
+
+/** @param {string[]} names 这个角色的技能名 @returns {(text: string) => string} */
+function softener(names) {
+  const marked = names.flatMap((name) => name.split(/\s+\/\s+/)).filter((name) => /[,!?;]/.test(name)).sort((a, b) => b.length - a.length);
+  // 名字后面接着新的一句时，要补上句号。
+  return (text) => marked.reduce((result, name) => result.replaceAll(name, soften(name)), text).replace(/([！？]) (?=[A-Z][a-z]+ )/g, '$1. ');
+}
+
 /** @returns {SkillReading} */
-function readSkill(skill, index, context) {
-  const read = ({ name, text }) => ({ name, text, ...readEffects(text, { ...context, index }) });
-  const states = splitStates(skill).map(read);
+function readSkill(skill, index, { calm, ...context }) {
+  const read = ({ name, text }) => ({ name, text, ...readEffects(calm(text), { ...context, index }) });
+  const states = splitStates(skill).map(({ occasion, ...state }) => {
+    const reader = { ...context, own: {}, marks: new Set() };
+    return occasion ? { ...read(state), when: readCondition(calm(occasion), reader) } : read(state);
+  });
   const { name, lasts, learned, recast, choices } = skill;
   return compact({
     ...(states[0] ?? read(skill)),
@@ -53,17 +79,18 @@ function readSkill(skill, index, context) {
 }
 
 function readCharacter({ name, ca, skills, passives }) {
-  const context = { name: baseName(name), skills: skills.map((skill) => skill.name) };
-  const versions = readCa(ca.text, context);
+  const calm = softener(skills.map((skill) => skill.name));
+  const context = { name: baseName(name), skills: skills.map((skill) => soften(skill.name)) };
+  const versions = readCa(calm(ca.text), context);
   const forms = arrangeSkills(skills).map((form) => {
-    const own = { ...context, skills: form.skills.map((skill) => skill.name) };
+    const own = { ...context, calm, skills: form.skills.map((skill) => soften(skill.name)) };
     return { label: form.label, skills: form.skills.map((skill, i) => readSkill(skill, i + 1, own)) };
   });
   return {
     ca: { name: ca.name, versions, best: versions.length > 0 ? bestVersion(versions) : null },
     /** 每种形态一套技能，只有一种形态时 label 是空的。 */
     forms,
-    passives: passives.map((passive) => ({ name: passive.name, learned: passive.learned, text: passive.text, ...readPassive(passive, context) })),
+    passives: passives.map((passive) => ({ name: passive.name, learned: passive.learned, text: passive.text, ...readPassive({ text: calm(passive.text) }, context) })),
   };
 }
 

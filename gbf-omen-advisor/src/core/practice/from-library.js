@@ -1,0 +1,280 @@
+/**
+ * 资料库里的角色、武器、召唤石 → 练习场能直接用的样子，格式见 pack.js。
+ *
+ * 英文说明已经由 ../library/ 读成效果；这里补上没写的数值，挑出奥义本身的那一下，
+ * 把常驻的被动、自动发动的技能换成引擎认得的写法，并收好角色自己的状态。
+ */
+import { typicalPotency } from '../damage/infer.js';
+import { compact } from '../library/read-status.js';
+import { isSure, middle, usualPotency } from '../library/potencies.js';
+import { versionLabel } from '../library/source.js';
+import { slotsOf } from '../library/weapon-slots.js';
+import { ALL } from './effects.js';
+import { completeCa, completeCharacter, completeSummon } from './pack.js';
+import { STATUS_BOOK } from './status-book.js';
+
+/* ---------- 效果 ---------- */
+
+const isHit = ({ type, target }) => type === 'damage' && target !== 'self';
+/** 固定伤害，或者按敌人 HP 算的伤害。 */
+const isFixed = ({ amount, maxHp, currentHp, plain, multiplier, cap }) => [amount, maxHp, currentHp].some((value) => value !== undefined) || (plain && multiplier === undefined && cap !== undefined);
+const scale = (value, percent = 0) => Math.round(value * (1 + percent / 100));
+
+/** 条件变化的部分：倍率写的是范围时取中间，「奥义伤害 UP」直接乘进倍率。 */
+function toVariant({ when, size: _, multiplier, most, cap, caDamage, caCap, ...change }, base) {
+  const strength = multiplier === undefined ? undefined : middle({ multiplier, most });
+  return compact({
+    when,
+    ...change,
+    multiplier: strength ?? (caDamage && scale(base.multiplier, caDamage)),
+    most,
+    cap: cap ?? (caCap && scale(base.cap, caCap)),
+  });
+}
+
+/** 一次伤害，没写的倍率和上限按常见的补上。 @param {'cas'|'skills'} book @param {string} [element] 没写属性时用这个 */
+function toDamage({ size, caDamage, caCap, multiplier, most, cap, variants, ...effect }, book, element) {
+  if (isFixed({ ...effect, multiplier, cap })) return compact({ ...effect, ...([effect.maxHp, effect.currentHp].some((value) => value !== undefined) ? { cap } : { amount: effect.amount ?? cap }) });
+  const usual = usualPotency(size, book, effect.hits ?? 1);
+  const known = middle({ multiplier, most });
+  const base = { multiplier: scale(known ?? usual.multiplier, caDamage), cap: scale(cap ?? usual.cap, caCap) };
+  const changed = variants?.map((variant) => toVariant(variant, base)).filter((variant) => Object.keys(variant).length > 1);
+  return compact({ ...effect, ...base, most, element: effect.element ?? (effect.plain ? undefined : element), variants: changed?.length > 0 ? changed : undefined, isGuess: known === undefined || undefined });
+}
+
+/** @param {object[]} effects 读好的效果 @param {'cas'|'skills'} book */
+const toEffects = (effects, book = 'skills', element = undefined) =>
+  effects.map((effect) => {
+    if (effect.effects) return { ...effect, effects: toEffects(effect.effects, book, element) };
+    return isHit(effect) ? toDamage(effect, book, element) : effect;
+  });
+
+/** 连同一组一组的，里面全部的效果。 */
+const flat = (effects) => effects.flatMap((effect) => (effect.effects ? flat(effect.effects) : effect));
+
+/* ---------- 角色自己的状态 ---------- */
+
+const richness = ({ mods, flags, text = '' }) => (mods ? 1000 : 0) + (flags ? 1000 : 0) + text.length;
+
+/** 资料里的几处合在一起：同一个状态留下写得最详细的。 @param {Record<string, object>[]} books */
+export function mergeStatuses(books) {
+  const merged = {};
+  for (const [id, kind] of books.flatMap(Object.entries)) {
+    const known = merged[id];
+    const better = known && richness(known) >= richness(kind) ? known : kind;
+    const max = Math.max(known?.max ?? 0, kind.max ?? 0);
+    merged[id] = { ...better, ...(max > 0 && { max }) };
+  }
+  return merged;
+}
+
+/** 效果、被动里提到状态的每一处：编号，以及当作计数时用到几级。 */
+function* mentions(node) {
+  if (typeof node !== 'object' || node === null) return;
+  if (!Array.isArray(node)) {
+    const { status, foeStatus, stack, levels, level, foeLevel, count, type } = node;
+    if (typeof status === 'string') yield { id: status, stack, isCounted: levels !== undefined || type === 'spend' || count > 1 || level !== undefined };
+    if (typeof foeStatus === 'string') yield { id: foeStatus, isCounted: foeLevel !== undefined };
+  }
+  for (const child of Object.values(node)) yield* mentions(child);
+}
+
+/**
+ * 补全只有英文名的状态：说明里只提到、没有单独解释的也要登记；会累加的写上最多几级。
+ * @param {Record<string, object>[]} books 读说明时登记的
+ * @param {object} used 用到状态的所有效果和被动
+ */
+function ownStatuses(books, used) {
+  const own = mergeStatuses(books);
+  const most = {};
+  for (const { id, stack = 0, isCounted } of mentions(used)) {
+    if (STATUS_BOOK[id]) continue;
+    own[id] ??= { label: id.replace(/^w:/, ''), side: 'good', turns: null };
+    most[id] ??= { stack: 0, isCounted: false };
+    most[id] = { stack: Math.max(most[id].stack, stack), isCounted: most[id].isCounted || Boolean(isCounted) };
+  }
+  for (const [id, { stack, isCounted }] of Object.entries(most)) if (stack > 0 || isCounted) own[id] = { ...own[id], max: stack || ALL };
+  return own;
+}
+
+/* ---------- 奥义 ---------- */
+
+/** 奥义的各个版本，默认的排第一。写明了是哪种形态的，跟着技能的形态走。 */
+function versionsOf({ versions, best }, form) {
+  const isSame = (version) => form && version.form?.toLowerCase() === form.toLowerCase();
+  const first = versions.filter(isSame).at(-1) ?? best;
+  return first ? [first, ...versions.filter((version) => version !== first).reverse()] : [];
+}
+
+/** 一定会有的那几组拆开，方便找出奥义本身的伤害。 */
+const open = (effects) => effects.flatMap((effect) => (effect.type === 'group' && isSure(effect, 'cas') ? open(effect.effects) : effect));
+
+/** 奥义本身是威力最大的那一下，其余的伤害算追加。 */
+function toCa({ name }, version, element) {
+  if (!version) return undefined;
+  const effects = open(version.effects);
+  const strengthOf = (effect) => (isHit(effect) && !isFixed(effect) ? toDamage(effect, 'cas').multiplier : -1);
+  const strengths = effects.map(strengthOf);
+  const main = effects[strengths.indexOf(Math.max(0, ...strengths))];
+  const { type: _, target: __, when, ...power } = main ? toDamage(main, 'cas', element) : { multiplier: 0, cap: typicalPotency('cas').cap };
+  return completeCa({ name: version.title ?? name, ...power, text: version.text, effects: toEffects(effects.filter((effect) => effect !== main), 'skills', element) });
+}
+
+/* ---------- 技能和被动 ---------- */
+
+/** 技能的颜色：红色打伤害，绿色回复，蓝色弱体，其余是黄色。 */
+function kindOf(effects) {
+  const all = flat(effects);
+  if (all.some(isHit)) return 'damage';
+  if (all.some(({ type }) => ['heal', 'cleanse', 'revive'].includes(type))) return 'heal';
+  return all.some(({ type, target = '' }) => ['status', 'dispel', 'ct', 'randomStatus'].includes(type) && target.startsWith('foe')) ? 'debuff' : 'buff';
+}
+
+const contentFrom = ({ name, text, effects, when }) => compact({ name, text, when, effects: toEffects(effects) });
+
+/** @param {import('../library/library.js').SkillReading} reading */
+function toSkill({ name, text, effects, cooldown, marks, states, choices = [] }) {
+  // 「不能再次使用」和「某某时可以再用」都写了的，按能用算。
+  const isOnce = marks.has('once') && !marks.has('again');
+  return compact({
+    name,
+    text,
+    type: kindOf([...effects, ...choices.flatMap((choice) => choice.effects)]),
+    recast: cooldown.recast ?? 0,
+    opening: cooldown.opening,
+    uses: isOnce ? 1 : undefined,
+    linked: marks.has('linked') || undefined,
+    effects: toEffects(effects),
+    states: states?.map(contentFrom),
+    choices: choices.length > 0 ? choices.map(contentFrom) : undefined,
+  });
+}
+
+/** 会自己发动的技能，换成发动它的被动。每回合最多一次，是假设。 */
+const autoPassives = (skills) =>
+  skills.flatMap(({ name, effects }, i) => {
+    const on = flat(effects).find(({ type }) => type === 'auto')?.on;
+    return on ? { name, on, limit: { perTurn: 1 }, effects: [{ type: 'cast', target: 'self', skill: i + 1 }] } : [];
+  });
+
+/** 被动分成三种：某个时刻发动的，常驻的，和没有模拟的。 */
+function splitPassives(passives) {
+  const events = [];
+  const traits = [];
+  const unread = [];
+  for (const { name, text, traits: read, unread: lines } of passives) {
+    // 在后备时才有用的，引擎里没有这个时机。
+    const left = [...lines, ...(read.some(({ sub }) => sub) ? [/When sub ally: .*$/i.exec(text)?.[0] ?? text] : [])];
+    if (left.length > 0) unread.push({ name, lines: left });
+    for (const { on, when, target, among, mods, flags, effects, sub } of read) {
+      if (sub) continue;
+      if (on) events.push(compact({ name, on, when, limit: {}, effects: toEffects(effects) }));
+      else traits.push(compact({ name, when, target, among, mods, flags }));
+    }
+  }
+  return { events, traits, unread };
+}
+
+/* ---------- 角色 ---------- */
+
+/** @param {number[]} options 第几种形态，第几个奥义版本 */
+export function characterFrom(entry, reading, id, [form = 0, version = 0] = []) {
+  const { label, skills } = reading.forms[form] ?? reading.forms[0] ?? { label: '', skills: [] };
+  const versions = versionsOf(reading.ca, label);
+  const chosen = versions[version] ?? versions[0];
+  const { events, traits, unread } = splitPassives(reading.passives);
+  const body = {
+    ca: toCa(reading.ca, chosen, undefined),
+    skills: skills.map(toSkill),
+    passives: [...autoPassives(skills), ...events],
+    traits,
+  };
+  const books = [chosen?.own ?? {}, ...skills.flatMap(({ own, states = [], choices = [] }) => [own, ...[...states, ...choices].map((each) => each.own)]), ...reading.passives.map(({ own }) => own)];
+  return completeCharacter({
+    id,
+    name: entry.name,
+    entry: entry.id,
+    element: entry.element,
+    race: entry.race,
+    kinds: entry.kinds,
+    attack: entry.attack,
+    hp: entry.hp,
+    da: entry.da ?? 7,
+    ta: entry.ta ?? 3,
+    chargeMax: Math.max(100, ...reading.passives.map(({ chargeMax = 0 }) => chargeMax)),
+    ...body,
+    unread,
+    statuses: ownStatuses(books, body),
+  });
+}
+
+/* ---------- 武器 ---------- */
+
+/** @param {number[]} options 每格技能选的是第几种 */
+export function weaponFrom(entry, reading, id, options = []) {
+  const skills = slotsOf(reading.skills).map((slot, i) => slot[options[i]] ?? slot[0]);
+  const version = reading.ca?.best;
+  const ca = version && toCa(reading.ca, version, entry.element);
+  return {
+    id,
+    name: entry.name,
+    entry: entry.id,
+    element: entry.element,
+    kind: entry.kind,
+    attack: entry.attack,
+    hp: entry.hp,
+    skills,
+    ...(ca && { ca, statuses: ownStatuses([version.own], ca) }),
+  };
+}
+
+/* ---------- 召唤石 ---------- */
+
+export function summonFrom(entry, { aura, subAura, call }, id) {
+  const effects = call.text ? toEffects(call.effects, 'skills', entry.element) : [{ type: 'note', text: '资料里没有写召唤效果' }];
+  return completeSummon({
+    id,
+    name: entry.name,
+    entry: entry.id,
+    element: entry.element,
+    attack: entry.attack,
+    hp: entry.hp,
+    aura: aura.lines,
+    subAura: subAura.lines,
+    call: { name: entry.name, text: call.text, effects, recast: call.recast === undefined ? 9 : call.recast, opening: call.opening ?? 0 },
+    unread: [...aura.unread, ...subAura.unread].length > 0 ? [{ name: '加护', lines: [...aura.unread, ...subAura.unread] }] : [],
+    statuses: ownStatuses([call.own], effects),
+  });
+}
+
+/* ---------- 可以选的样子 ---------- */
+
+const FROM = { characters: characterFrom, weapons: weaponFrom, summons: summonFrom };
+
+/**
+ * @param {'characters'|'weapons'|'summons'} kind
+ * @param {ReturnType<typeof import('../library/library.js').createLibrary>} library
+ * @param {string} entryId 资料库里的编号
+ * @param {string} id 在编队里用的编号，见 ../library/listed.js
+ * @param {number[]} options
+ */
+export function itemFrom(kind, library, entryId, id, options) {
+  const entry = library.find(kind, entryId);
+  return entry && FROM[kind](entry, library.read(kind, entryId), id, options);
+}
+
+/**
+ * 同一件东西有几种样子可以选：角色的形态和奥义版本、武器每格技能换成哪一种。
+ * 顺序和 options 一致；只有一种的也在里面，界面上不用显示。
+ * @returns {{label: string, choices: string[]}[]}
+ */
+export function optionsOf(kind, library, entryId, [form = 0] = []) {
+  const reading = library.read(kind, entryId);
+  if (!reading || kind === 'summons') return [];
+  if (kind === 'weapons') return slotsOf(reading.skills).map((slot, i) => ({ label: `技能 ${i + 1}`, choices: slot.map(({ name }) => name.replace(/ \(alternate.*\)$/i, '')) }));
+  const { forms, ca } = reading;
+  return [
+    { label: '形态', choices: forms.map(({ label }) => label) },
+    { label: '奥义', choices: versionsOf(ca, forms[form]?.label).map(versionLabel) },
+  ];
+}

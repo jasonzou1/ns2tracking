@@ -1,77 +1,11 @@
 /**
- * 状态：附加、消耗、到期，以及它们合起来让各项数值变了多少。
+ * 状态的变化：附加、加级、消耗、清除、延长、到期。查询在 values.js。
  */
-import { BONUSES } from '../../damage/bonuses.js';
 import { FOE_DRAIN } from '../effects.js';
 import { bodyOf, isLucky, pop, specOf } from './fight.js';
+import { changeOf, findFlag, hpMaxOf, statusesOn, strengthOf } from './values.js';
 
 /** @typedef {import('./fight.js').Who} Who */
-
-const kindOf = ({ setup }, { id }) => setup.statuses[id];
-export const labelOf = (fight, status) => kindOf(fight, status).label;
-
-/** 一个状态的数值，叠了几级就是几倍。 @param {import('./fight.js').Status} status */
-export const strengthOf = ({ value = 0, level }) => value * level;
-
-/* ---------- 查询 ---------- */
-
-export const findFlag = (fight, who, flag) => bodyOf(fight, who).statuses.find((status) => kindOf(fight, status).flags?.includes(flag));
-export const hasFlag = (fight, who, flag) => findFlag(fight, who, flag) !== undefined;
-export const statusesOn = (fight, who, side) => bodyOf(fight, who).statuses.filter((status) => kindOf(fight, status).side === side);
-
-/** 敌人的计数带来的变化：有的作用在它自己身上，有的作用在我方全队。 */
-function levelChange({ setup, state }, { side, index }, key) {
-  let sum = 0;
-  setup.foes.forEach(({ marks }, i) => {
-    if (side === 'foe' ? i !== index : state.foes[i].hp <= 0) return;
-    for (const { name, on, perLevel, mods } of marks) {
-      if (on !== (side === 'foe' ? 'foe' : 'party')) continue;
-      const level = state.foes[i].levels[name];
-      sum += (perLevel[key] ?? 0) * level + (mods[level]?.[key] ?? 0);
-    }
-  });
-  return sum;
-}
-
-/**
- * 某一项合计变化了多少，键见 status-book.js 的 EXTRA_MODS 和 bonuses.js。
- * @param {string} [element] 写明了属性的状态，只对这种属性有用
- */
-export function changeOf(fight, who, key, element) {
-  let sum = levelChange(fight, who, key);
-  for (const status of bodyOf(fight, who).statuses) {
-    const share = kindOf(fight, status).mods?.[key];
-    if (share && (!status.element || status.element === element)) sum += share * strengthOf(status);
-  }
-  return sum;
-}
-
-/** 减伤一共多少。 @param {boolean} [onlyElemental] 敌人无视全属性减伤时，只有对应属性的减伤有用 */
-export function cutOf(fight, who, element, onlyElemental = false) {
-  if (!onlyElemental) return changeOf(fight, who, 'cut', element);
-  return bodyOf(fight, who).statuses
-    .filter((status) => status.element === element)
-    .reduce((sum, status) => sum + (kindOf(fight, status).mods?.cut ?? 0) * strengthOf(status), 0);
-}
-
-/** 战斗里的状态对伤害公式各项的影响。普通的「攻击 UP」算进通常攻刃那一项。 */
-export function buffsOf(fight, who, element) {
-  const totals = {};
-  for (const key of Object.keys(BONUSES)) {
-    const change = changeOf(fight, who, key, element) + (key === 'normal' ? changeOf(fight, who, 'attack', element) : 0);
-    if (change !== 0) totals[key] = change;
-  }
-  return totals;
-}
-
-export function hpMaxOf(fight, who) {
-  const fixed = findFlag(fight, who, 'maxHpFixed');
-  if (fixed) return strengthOf(fixed);
-  return Math.max(1, Math.round(specOf(fight, who).hp * (1 + changeOf(fight, who, 'hp') / 100)));
-}
-export const hpPercentOf = (fight, who) => (bodyOf(fight, who).hp / hpMaxOf(fight, who)) * 100;
-
-/* ---------- 附加 ---------- */
 
 /** 触发了一次，用完就消失。 */
 export function useUp(fight, who, status) {
@@ -86,6 +20,16 @@ export function drop(fight, who, matches) {
   body.statuses = body.statuses.filter((status) => !matches(status));
   body.hp = Math.min(body.hp, hpMaxOf(fight, who));
 }
+
+/** 消耗几级，用光就消失。 */
+export function lower(fight, who, { status: id, element, count }) {
+  const status = bodyOf(fight, who).statuses.find((other) => other.id === id && (!element || other.element === element));
+  if (!status) return;
+  status.level -= count;
+  if (status.level <= 0) drop(fight, who, (other) => other === status);
+}
+
+/* ---------- 附加 ---------- */
 
 /** 弱体打不打得中：基础成功率 + 使用者的成功率加成 - 对方的耐性。 */
 function resists(fight, who, { rate = 100 }, by) {
@@ -110,8 +54,11 @@ function blockedBy(fight, who, { side }, effect, by) {
   return resists(fight, who, effect, by) ? 'MISS' : null;
 }
 
-/** 敌人回合里附加的状态，这回合结束时马上会减一回合，所以至少给两回合。 */
-const turnsFor = ({ stage }, turns) => (turns !== null && stage === 'foe' ? Math.max(2, turns) : turns);
+/** 持续几回合。按秒算的换成回合；敌人回合里附加的，这回合结束时马上会减一回合，所以至少给两回合。 */
+function turnsFor({ stage, setup }, { turns, seconds }, kind) {
+  const lasts = turns !== undefined ? turns : seconds ? Math.max(1, Math.round(seconds / setup.options.turnSeconds)) : (kind.turns ?? null);
+  return lasts !== null && stage === 'foe' ? Math.max(2, lasts) : lasts;
+}
 
 const amountOf = (who, { value }, kind) => {
   // 敌人的 HP 太多，掉血弱体是固定数值，写成百分比的不适用。
@@ -119,18 +66,29 @@ const amountOf = (who, { value }, kind) => {
   return value ?? kind.value;
 };
 
+/** 数值以外还要记着的：几率的幅度、随 HP 变化的另一头、按最大 HP 回复多少、反击几下。 */
+function detailsOf({ amount, least, percent, hits }, kind, value) {
+  return {
+    ...((amount ?? kind.amount) !== undefined && { amount: amount ?? kind.amount }),
+    ...(kind.byHp && { least: least ?? (value * kind.least) / kind.value }),
+    ...(percent !== undefined && { percent }),
+    ...(hits !== undefined && { hits }),
+  };
+}
+
 /**
- * 附加一个状态。已经有同样的状态时：能叠的加一级，不能叠的留下强的那个。
+ * 附加一个状态。已经有同样的状态时：能叠的加级，不能叠的留下强的那个。
  * @param {Who} who
  * @param {object} effect 见 effects.js 的 status
  * @param {Who} by
  * @returns {boolean} 有没有附加上
  */
 export function attach(fight, who, effect, by) {
-  const { status: id, element, stack, fixed, tied } = effect;
+  const { status: id, element, levels = 1, fixed, tied } = effect;
   const kind = fight.setup.statuses[id];
+  const most = effect.stack ?? kind.max;
   const blocked = blockedBy(fight, who, kind, effect, by);
-  pop(fight, who, { kind: 'status', text: kind.label, side: kind.side, ...(blocked && { blocked }) });
+  pop(fight, who, { kind: 'status', text: levels > 1 ? `${kind.label} +${levels}` : kind.label, side: kind.side, ...(blocked && { blocked }) });
   if (blocked) return false;
 
   if (who.side === 'foe' && kind.side === 'bad' && by.side === 'ally') {
@@ -148,8 +106,9 @@ export function attach(fight, who, effect, by) {
   const added = {
     id,
     ...(value !== undefined && { value }),
-    level: 1,
-    turns: turnsFor(fight, effect.turns === undefined ? kind.turns : effect.turns),
+    ...detailsOf(effect, kind, value),
+    level: Math.min(most ?? Infinity, levels),
+    turns: turnsFor(fight, effect, kind),
     uses: effect.uses ?? kind.uses ?? null,
     ...(element && { element }),
     ...(fixed && { fixed }),
@@ -158,7 +117,7 @@ export function attach(fight, who, effect, by) {
   const current = body.statuses.find((status) => status.id === id && status.element === element);
   const hpMax = hpMaxOf(fight, who);
   if (!current) body.statuses.push(added);
-  else if (stack) Object.assign(current, { level: Math.min(stack, current.level + 1), turns: added.turns, uses: added.uses });
+  else if (most) Object.assign(current, { level: Math.min(most, current.level + levels), turns: added.turns, uses: added.uses });
   else if (Math.abs(strengthOf(added)) >= Math.abs(strengthOf(current))) Object.assign(current, added);
   // 最大 HP 变多时，多出来的部分是满的；变少时，HP 不能超过上限。
   const change = hpMaxOf(fight, who) - hpMax;
@@ -185,11 +144,14 @@ export function clear(fight, who, side, count) {
   return removed.length;
 }
 
-/** 强化缩短几回合。 */
-export function shorten(fight, who, turns) {
-  for (const status of statusesOn(fight, who, 'good')) if (status.turns !== null && !status.fixed) status.turns -= turns;
+/** 剩下的回合增加或减少，减到 0 就消失。 @param {(status: object) => boolean} matches */
+export function extend(fight, who, turns, matches) {
+  for (const status of bodyOf(fight, who).statuses) if (status.turns !== null && matches(status)) status.turns += turns;
   drop(fight, who, (status) => status.turns !== null && status.turns <= 0);
 }
+
+/** 强化缩短几回合。 */
+export const shorten = (fight, who, turns) => extend(fight, who, -turns, (status) => !status.fixed && fight.setup.statuses[status.id].side === 'good');
 
 /** 过了一回合。返回这回合到期的状态。 */
 export function tick(fight, who) {

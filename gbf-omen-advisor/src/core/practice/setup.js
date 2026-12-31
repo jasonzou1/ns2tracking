@@ -41,6 +41,7 @@ const SUPPORT = SUMMON_SLOTS - 1;
  * @property {number} startCharge  开场的奥义槽
  * @property {number} othersDamage 其他玩家每回合打掉敌人最大 HP 的百分之几
  * @property {{green: number, blue: number}} potions
+ * @property {number} turnSeconds 说明按秒写的弱体，多少秒当作一回合
  *
  * @typedef {object} Setup
  * @property {object[]} units
@@ -51,7 +52,7 @@ const SUPPORT = SUMMON_SLOTS - 1;
  */
 
 /** @type {Options} */
-export const DEFAULT_OPTIONS = { foeHpPercent: 100, startCharge: 0, othersDamage: 0, potions: { green: 3, blue: 1 } };
+export const DEFAULT_OPTIONS = { foeHpPercent: 100, startCharge: 0, othersDamage: 0, potions: { green: 3, blue: 1 }, turnSeconds: 20 };
 
 /* ---------- 武器盘 ---------- */
 
@@ -135,6 +136,8 @@ export function composeTeam(team, catalog) {
       slot,
       leader: isLeader,
       element,
+      // 主角擅长什么看职业，这里不知道职业，当作擅长手上拿的主手武器。
+      kinds: isLeader && weapons[0]?.kind ? [...character.kinds, weapons[0].kind] : character.kinds,
       attack: Math.round(typed.attack ?? attack),
       hp: Math.round(typed.hp ?? hp),
       // 主角的奥义由主手武器决定。

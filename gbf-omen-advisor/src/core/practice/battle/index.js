@@ -10,12 +10,12 @@ import { ally, bodyOf, foe, FRONT_SIZE, frontline, livingFoes, openFight, openFr
 import { strike } from './foe-turn.js';
 import { chooseOmens } from './omens.js';
 import { settle } from './settle.js';
-import { findFlag, hpMaxOf } from './statuses.js';
 import { attackTurn, fillFront, judge } from './turn.js';
+import { findFlag, hpMaxOf } from './values.js';
 
 /**
  * @typedef {object} Command 玩家的一个操作
- *   {type: 'skill', unit, skill, to?}  用技能；to 是选择的队员
+ *   {type: 'skill', unit, skill, to?, choice?} 用技能；to 是选择的队员，choice 是从几种效果里选了第几个
  *   {type: 'summon', index, to?}
  *   {type: 'fatalChain'}
  *   {type: 'potion', kind: 'green'|'blue', to?}
@@ -30,7 +30,18 @@ import { attackTurn, fillFront, judge } from './turn.js';
 /* ---------- 开局 ---------- */
 
 function firstUnit({ skills }, hp, charge) {
-  return { hp, charge, recasts: skills.map(({ opening }) => opening), used: skills.map(() => 0), statuses: [], guarding: false, limits: {}, dealt: {} };
+  return {
+    hp,
+    charge,
+    recasts: skills.map(({ opening }) => opening),
+    used: skills.map(() => 0),
+    /** 用过就变的技能，现在轮到第几种。 */
+    stances: skills.map(() => 0),
+    statuses: [],
+    guarding: false,
+    limits: {},
+    dealt: {},
+  };
 }
 
 function firstFoe({ hp, marks, moves, watches }, hpPercent) {
@@ -128,7 +139,7 @@ function reviveAll(fight) {
 }
 
 const COMMANDS = {
-  skill: (fight, { unit, skill, to }) => useSkill(fight, unit, skill, to),
+  skill: (fight, { unit, skill, to, choice }) => useSkill(fight, unit, skill, { to, choice }),
   summon: (fight, { index, to }) => callSummon(fight, index, to),
   fatalChain,
   potion: (fight, { kind, to }) => drinkPotion(fight, kind, to),

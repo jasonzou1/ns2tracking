@@ -4,7 +4,8 @@
 import { BATTLE_BUFFS, BONUSES, GROUPS, IRRELEVANT } from '../../core/damage/bonuses.js';
 import { iconName, recognizeIcon } from '../../core/damage/icons.js';
 import { amountOf, describeBasis, viewCheck } from '../../core/damage/report.js';
-import { listedId, TYPICAL_TRAITS } from '../../core/damage/setup.js';
+import { TYPICAL_TRAITS } from '../../core/damage/setup.js';
+import { listedId } from '../../core/library/listed.js';
 import { ELEMENTS } from '../../core/elements.js';
 import { baseName } from '../../core/library/match.js';
 import { NO_MATCH } from '../../core/library/source.js';

@@ -42,7 +42,8 @@ describe('状态表', () => {
 
   it('每种特殊作用都有状态会带来', () => {
     const used = new Set(Object.values(STATUS_BOOK).flatMap(({ flags = [] }) => flags));
-    assert.deepEqual(Object.keys(FLAGS).filter((flag) => !used.has(flag)), []);
+    // 「普攻不涨奥义槽」只有常驻的被动会带来。
+    assert.deepEqual(Object.keys(FLAGS).filter((flag) => !used.has(flag)), ['noAttackCharge']);
   });
 
   it('随机状态都是对应的那一类', () => {
@@ -88,6 +89,12 @@ describe('效果的写法', () => {
       summonRecast: { amount: 99 },
       level: { name: '灭焰', amount: 1 },
       remove: { status: 'cut' },
+      extend: { turns: 2, side: 'good' },
+      spend: { status: 'crest', element: 'fire', count: 2 },
+      encore: { times: 1 },
+      group: { title: '某技能', when: { status: 'crest', level: { min: 3 } }, effects: [{ type: 'heal', percent: 5 }] },
+      auto: { on: 'ca' },
+      remark: { text: '补充说明' },
       repeat: { turns: 3, effects: [{ type: 'heal', percent: 5 }] },
       note: { text: '某种机制' },
     };
@@ -111,6 +118,29 @@ describe('效果的写法', () => {
         '敌人：灼热（每回合 30,000），3 回合',
         'HP 50% 以下、40% 几率，随机 2 名队员：回复最大 HP 的 30%',
         '「灭焰」3 以上，自身：暗属性减伤 50%，1 回合',
+      ],
+    );
+  });
+
+  it('只对一部分队员有效、按级数和条件变强的，也写清楚', () => {
+    assert.deepEqual(
+      describeAll([
+        { type: 'status', status: 'stamina', target: 'party', among: 'fire', value: 30, seconds: 180 },
+        { type: 'status', status: 'armored', target: 'others', among: 'draph', value: 70, amount: 40, turns: 2 },
+        { type: 'damage', multiplier: 400, cap: 500_000, grow: { status: 'crest', element: 'fire', hits: 5 }, variants: [{ when: { foeStatus: 'burn' }, multiplier: 600 }] },
+        { type: 'spend', status: 'crest', element: 'fire', count: 99 },
+        { type: 'recast', amount: -99, skill: 2, when: { spend: { status: 'crest', element: 'fire', count: 3 } } },
+        { type: 'recast', amount: -1, kind: 'heal', when: { status: 'crest', element: 'fire', level: { min: 0, max: 0 } } },
+        { type: 'encore', times: 1, when: { cast: 3, foeDebuffs: 4 } },
+      ]),
+      [
+        '我方全体（火属性）：浑身 10～30%（HP 越高越强），180 秒',
+        '其他队员（角族）：有几率减伤 70% 几率减少 40%，2 回合',
+        '敌人：造成 400% 伤害（每次上限约 500,000），按「火属性刻印」的级数增加，最多 5 次，敌人有「灼热」时倍率变成 600%',
+        '自身：消耗全部「火属性刻印」',
+        '消耗 3 级「火属性刻印」，自身：第 2 个技能立刻可用',
+        '没有「火属性刻印」时，自身：回复技能间隔 -1 回合',
+        '敌人有 4 个以上弱体时、第 3 次使用起，以上效果再发动 1 次',
       ],
     );
   });
@@ -146,7 +176,7 @@ describe('技能的文字说明 → 效果', () => {
   const read = (words, type) => describeAll(completeSkill({ name: '技能', text: words, type }).effects);
 
   it('日文', () => {
-    assert.deepEqual(read('敵に3回風属性ダメージ/敵の攻撃/防御DOWN', 'damage').map((line) => line.replace(/（每次.*/, '')), [
+    assert.deepEqual(read('敵に3回風属性ダメージ/敵の攻撃/防御DOWN', 'damage').map((line) => line.replace(/（没写倍率.*/, '')), [
       '敌人：造成 3 次 200% 风属性伤害',
       '敌人：攻击下降 25%，6 回合',
       '敌人：防御下降 25%，6 回合',

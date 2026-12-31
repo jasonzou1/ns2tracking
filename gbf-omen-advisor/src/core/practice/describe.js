@@ -3,7 +3,8 @@
  */
 import { BONUSES } from '../damage/bonuses.js';
 import { describeHurt, describeNeed, describeRange, describeTrigger, formatCount } from '../labels.js';
-import { ALL, describeEffects, describeLevel, describeWhen } from './effects.js';
+import { describeLevel, describeWhen } from './conditions.js';
+import { ALL, describeEffects } from './effects.js';
 import { FOE_EVENTS } from './pack.js';
 import { EXTRA_MODS, STATUS_BOOK } from './status-book.js';
 

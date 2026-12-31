@@ -10,7 +10,7 @@ import { potencyIn, skillPotency } from './potencies.js';
 export const NO_MATCH = '';
 
 /** 奥义的版本叫什么：「5★」「超越 5 段」，有几种形态的再写上形态。 */
-function versionLabel({ stage, form }) {
+export function versionLabel({ stage, form }) {
   const uncap = stage === 0 ? '初始' : stage <= 5 ? `${stage}★` : `超越 ${stage - 5} 段`;
   return form ? `${uncap} · ${form}` : uncap;
 }

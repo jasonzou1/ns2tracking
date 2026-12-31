@@ -9,7 +9,8 @@ import { matchupOf } from '../../elements.js';
 import { phaseAt } from '../foes.js';
 import { notify } from './events.js';
 import { ally, bodyOf, foe, frontline, isLucky, pop, specOf } from './fight.js';
-import { changeOf, cutOf, drop, findFlag, hasFlag, hpMaxOf, hpPercentOf, strengthOf, useUp } from './statuses.js';
+import { drop, useUp } from './statuses.js';
+import { changeOf, cutOf, findFlag, hasFlag, hpMaxOf, hpPercentOf, strengthOf } from './values.js';
 
 /** 防御时只受一成伤害。 */
 const GUARD_RATE = 0.1;
@@ -80,14 +81,51 @@ export function loseHp(fight, unit, amount, { noRevive = false, note } = {}) {
 function evades(fight, unit, { isSingle, sureHit, from }) {
   const who = ally(unit);
   const [dodge, mirror] = [findFlag(fight, who, 'dodge'), findFlag(fight, who, 'mirror')];
-  if (dodge && !sureHit && !hasFlag(fight, foe(from), 'sureHit')) {
-    useUp(fight, who, dodge);
-    return true;
+  if (!sureHit && !hasFlag(fight, foe(from), 'sureHit')) {
+    if (dodge) {
+      useUp(fight, who, dodge);
+      return true;
+    }
+    const chance = changeOf(fight, who, 'evade');
+    if (chance > 0 && isLucky(fight, chance)) return true;
   }
   if (!mirror) return false;
   // 幻影只能挡单体攻击，被全体攻击打中也会消失。
   useUp(fight, who, mirror);
   return isSingle;
+}
+
+/** 减伤和防御之外的抵消：有几率减伤、减伤并反射、每下减少固定的数值。 */
+function soften(fight, unit, amount, from) {
+  const who = ally(unit);
+  const [armored, repel, mitigation] = ['armored', 'repels', 'mitigates'].map((flag) => findFlag(fight, who, flag));
+  let left = amount;
+  if (armored && isLucky(fight, strengthOf(armored))) left *= 1 - armored.amount / 100;
+  if (repel) {
+    const thrown = (left * strengthOf(repel)) / 100;
+    left -= thrown;
+    useUp(fight, who, repel);
+    fight.queue.push({ do: 'reflect', unit, foe: from, amount: thrown });
+  }
+  return mitigation ? Math.max(0, left - strengthOf(mitigation)) : left;
+}
+
+/** 挨打或者躲开之后反击。 */
+function strikeBack(fight, unit, from) {
+  const counter = findFlag(fight, ally(unit), 'counters');
+  if (!counter) return;
+  useUp(fight, ally(unit), counter);
+  fight.queue.push({ do: 'counter', unit, foe: from, multiplier: strengthOf(counter), hits: counter.hits ?? 1 });
+}
+
+/** 受到的伤害变成 HP。被这一下打倒了就来不及。 */
+function drink(fight, unit, amount) {
+  const who = ally(unit);
+  const [body, absorb] = [bodyOf(fight, who), findFlag(fight, who, 'absorbs')];
+  if (!absorb || body.hp <= 0 || amount <= 0) return;
+  const value = Math.floor((amount * strengthOf(absorb)) / 100);
+  body.hp = Math.min(hpMaxOf(fight, who), body.hp + value);
+  pop(fight, who, { kind: 'heal', value });
 }
 
 function absorb(fight, unit, amount) {
@@ -115,6 +153,8 @@ export function hurtAlly(fight, unit, hit) {
   const who = ally(unit);
   if (evades(fight, unit, hit)) {
     pop(fight, who, { kind: 'text', text: '回避', tone: 'good' });
+    strikeBack(fight, unit, hit.from);
+    notify(fight, 'dodged', [unit]);
     return false;
   }
   const immune = findFlag(fight, who, 'nullify');
@@ -123,10 +163,12 @@ export function hurtAlly(fight, unit, hit) {
     pop(fight, who, { kind: 'text', text: '伤害无效', tone: 'good' });
     return true;
   }
-  const amount = hit.isFixed ? hit.amount : reduce(fight, unit, hit.amount, hit);
+  const amount = hit.isFixed ? hit.amount : soften(fight, unit, reduce(fight, unit, hit.amount, hit), hit.from);
   const left = absorb(fight, unit, amount);
   bodyOf(fight, foe(hit.from)).hurt += left;
   if (left > 0 || amount <= 0) loseHp(fight, unit, left, hit);
+  drink(fight, unit, left);
+  strikeBack(fight, unit, hit.from);
   drop(fight, who, (status) => fight.setup.statuses[status.id].flags?.includes('asleep'));
   return true;
 }
@@ -136,8 +178,10 @@ export function hurtAlly(fight, unit, hit) {
 const BASE_HOSTILITY = 100;
 const hostilityOf = (fight, unit) => Math.max(1, BASE_HOSTILITY + changeOf(fight, ally(unit), 'hostility'));
 
-/** 按敌对心随机挑一个人。 */
+/** 按敌对心随机挑一个人；有人写明了单体攻击一定打自己时，就是他。 */
 export function pickTarget(fight, units, aim) {
+  const magnet = units.find((unit) => hasFlag(fight, ally(unit), 'taunts'));
+  if (magnet !== undefined) return magnet;
   if (aim) {
     const ratio = (unit) => bodyOf(fight, ally(unit)).hp;
     return units.reduce((best, unit) => ((aim === 'lowestHp' ? ratio(unit) < ratio(best) : ratio(unit) > ratio(best)) ? unit : best));
