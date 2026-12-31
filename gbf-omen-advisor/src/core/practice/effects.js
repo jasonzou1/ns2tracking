@@ -105,20 +105,22 @@ const amountOf = (value) => (value >= ALL ? '全部' : `${value} 个`);
 const lasting = (turns) => (turns === null ? '' : `，${turns} 回合`);
 
 function describeDamage({ multiplier, cap, hits, element, plain, amount, maxHp, currentHp }) {
-  const times = hits > 1 ? `${hits} 次` : '';
+  const times = hits > 1 ? `造成 ${hits} 次` : '造成';
   const kind = `${plain ? '无属性' : element ? `${ELEMENTS[element].label}属性` : ''}伤害`;
-  const parts =
-    (amount !== undefined && ['固定', commas(amount), kind]) ||
-    (maxHp !== undefined && [`最大 HP ${maxHp}% 的${kind}`]) ||
-    (currentHp !== undefined && [`当前 HP ${currentHp}% 的${kind}`]) || [`${multiplier ?? 0}%`, `${kind}${cap ? `（每次上限约 ${commas(cap)}）` : ''}`];
-  return ['造成', times, ...parts].filter(Boolean).join(' ');
+  if (amount !== undefined) return `${times}固定 ${commas(amount)} 的${kind}`;
+  if (maxHp !== undefined) return `${times}最大 HP ${maxHp}% 的${kind}`;
+  if (currentHp !== undefined) return `${times}当前 HP ${currentHp}% 的${kind}`;
+  return `${times} ${multiplier ?? 0}% ${kind}${cap ? `（每次上限约 ${commas(cap)}）` : ''}`;
 }
+
+/** 写明了属性的状态，名字里也写出来，例如「暗属性减伤」。 */
+export const statusName = ({ label }, element) => (element ? label.replace('属性', `${ELEMENTS[element].label}属性`) : label);
 
 /** @param {Record<string, import('./status-book.js').StatusKind>} statuses */
 function describeStatus({ status, target, value, turns, uses, element, stack, rate }, statuses) {
   const kind = statuses[status];
   if (!kind) return `附加「${status}」`;
-  const label = element ? kind.label.replace(/属性/, `${ELEMENTS[element].label}属性`) : kind.label;
+  const label = statusName(kind, element);
   const isFixed = kind.perTurn === 'damage' && (target === 'foe' || target === 'foes');
   const amount = value ?? (isFixed ? FOE_DRAIN : kind.value);
   const strength = kind.unit === undefined || amount === undefined ? '' : isFixed ? `（每回合 ${commas(amount)}）` : ` ${commas(Math.abs(amount))}${kind.unit}`;
@@ -255,7 +257,7 @@ export const EFFECT_TYPES = {
     label: '每回合',
     target: null,
     fields: { turns: orNull(number({ min: 1, integer: true })), effects: (value, at, report) => list(effectRule)(value, at, report) },
-    describe: ({ turns: n, effects }, statuses) => `${n === null ? '之后' : `接下来 ${n} 回合`}每回合结束时，${effects.map((effect) => describeEffect(effect, statuses)).join('；')}`,
+    describe: ({ turns: n, effects }, statuses) => `${n === null ? '之后' : `接下来 ${n} 回合`}每回合结束时，${describeEffects(effects, statuses).join('；')}`,
   },
   cancelOmen: { label: '解除预兆', target: null, fields: {}, describe: () => '直接解除预兆' },
   /** 说明里有、但没有模拟的部分，照原文显示出来。 */
@@ -280,15 +282,30 @@ export const effectRule = (value, at, report) => {
   })(value, at, report);
 };
 
+/** 什么条件下、对谁。和对象无关的效果是空的。 */
+function subjectOf(effect, statuses) {
+  const { target } = EFFECT_TYPES[effect.type];
+  const who = effect.target ?? target;
+  const people = who === 'random' ? `随机 ${effect.people ?? 1} 名队员` : TARGETS[who];
+  const conditions = describeWhen(effect.when, statuses);
+  return [conditions.length > 0 && `${conditions.join('、')}，`, target && `${people}：`].filter(Boolean).join('');
+}
+
 /**
  * 一句话说明一个效果，例如「我方全体：攻击 UP 30%，3 回合」。
  * @param {object} effect
  * @param {Record<string, import('./status-book.js').StatusKind>} [statuses]
  */
-export function describeEffect(effect, statuses = STATUS_BOOK) {
-  const { target, describe } = EFFECT_TYPES[effect.type];
-  const who = effect.target ?? target;
-  const people = who === 'random' ? `随机 ${effect.people ?? 1} 名队员` : TARGETS[who];
-  const conditions = describeWhen(effect.when, statuses);
-  return [conditions.length > 0 && `${conditions.join('、')}，`, target && `${people}：`, describe(effect, statuses)].filter(Boolean).join('');
+export const describeEffect = (effect, statuses = STATUS_BOOK) => subjectOf(effect, statuses) + EFFECT_TYPES[effect.type].describe(effect, statuses);
+
+/** 一串效果，对象相同的连着写在一句里。随机挑人的每次都重新挑，所以分开写。 @returns {string[]} */
+export function describeEffects(effects, statuses = STATUS_BOOK) {
+  const lines = [];
+  for (const effect of effects) {
+    const subject = subjectOf(effect, statuses);
+    const text = EFFECT_TYPES[effect.type].describe(effect, statuses);
+    if (lines.at(-1)?.subject === subject && effect.target !== 'random') lines.at(-1).texts.push(text);
+    else lines.push({ subject, texts: [text] });
+  }
+  return lines.map(({ subject, texts }) => subject + texts.join('；'));
 }

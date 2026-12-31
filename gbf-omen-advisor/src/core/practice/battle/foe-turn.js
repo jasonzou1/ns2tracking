@@ -97,7 +97,8 @@ function special(fight, index) {
   if (omen.isCt) bodyOf(fight, who).missed += 1;
   strike(fight, index, move);
   notifyFoe(fight, index, 'special', omen.move);
-  if (omen.isCt) notifyFoe(fight, index, 'missed', omen.move);
+  // 「没解掉」平时只算 CT 预兆，规则写明了是哪个预兆的，HP 触发的也算。
+  notifyFoe(fight, index, 'missed', omen.move, omen.isCt);
   notify(fight, 'foeSpecial');
 }
 

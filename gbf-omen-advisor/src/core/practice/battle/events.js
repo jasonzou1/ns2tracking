@@ -12,10 +12,14 @@ export function notify(fight, event, units = frontline(fight)) {
   }
 }
 
-/** 敌人的机制。 @param {number} [move] 和哪个预兆有关 */
-export function notifyFoe(fight, index, event, move) {
+/**
+ * 敌人的机制。
+ * @param {number} [move] 和哪个预兆有关
+ * @param {boolean} [isGeneral] 没有写明是哪个预兆的规则，要不要跟着发动
+ */
+export function notifyFoe(fight, index, event, move, isGeneral = true) {
   specOf(fight, foe(index)).rules.forEach((rule, i) => {
-    if (rule.on === event && (!rule.moves || rule.moves.includes(move))) fight.queue.push({ do: 'rule', foe: index, index: i });
+    if (rule.on === event && (rule.moves ? rule.moves.includes(move) : isGeneral)) fight.queue.push({ do: 'rule', foe: index, index: i });
   });
 }
 
