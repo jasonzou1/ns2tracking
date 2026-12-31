@@ -1,7 +1,7 @@
 /**
  * 这回合怎么打：步骤、预计效果、扛的手段。
  */
-import { card, foldable, h } from './dom.js';
+import { card, foldable, h, table } from './dom.js';
 import { renderOutlook } from './render-attack.js';
 
 /** 技能图标的颜色和位置与游戏里一致，方便一眼找到。 */
@@ -23,24 +23,8 @@ const renderSteps = (steps) => steps.length > 0 && h('ol', { className: 'steps' 
 
 function renderForecast(forecast) {
   if (forecast.length === 0) return null;
-  return h(
-    'table',
-    { className: 'forecast' },
-    h('thead', {}, h('tr', {}, ['条件', '还需', '预计'].map((title) => h('th', { scope: 'col' }, title)))),
-    h(
-      'tbody',
-      {},
-      forecast.map(({ label, need, expected, enough }) =>
-        h(
-          'tr',
-          {},
-          h('th', { scope: 'row' }, label),
-          h('td', {}, need),
-          h('td', { className: enough ? 'good' : 'bad' }, expected),
-        ),
-      ),
-    ),
-  );
+  const rows = forecast.map(({ label, need, expected, enough }) => [label, need, h('span', { className: enough ? 'good' : 'bad' }, expected)]);
+  return table(['条件', '还需', '预计'], rows, { className: 'forecast' });
 }
 
 function renderMitigation({ skills, guards }) {

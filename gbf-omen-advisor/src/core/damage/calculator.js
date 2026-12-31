@@ -9,8 +9,8 @@ import { chainDamage, critFactor, hitBeforeCap, MATCHUPS, rollOf, strikeDamage }
 import { simulate, summarize } from './simulate.js';
 
 const FULL_CHARGE = 100;
-/** 给武器技能排序时要算很多遍，每遍少模拟几次；前后用的是同一串随机数，差别仍然准。 */
-const RANKING_RUNS = 150;
+/** 给武器技能排序时，每种技能一共模拟这么多回合。前后用的是同一串随机数，差别误差在 0.5 个百分点以内。 */
+const RANKING_TURNS = 3000;
 /** 编成页的预测伤害按训练木人算。 */
 const DUMMY_DEFENSE = 10;
 
@@ -83,16 +83,21 @@ const throwDice = (random) => ({
   hits: Array.from({ length: MAX_SWINGS }, () => ({ roll: rollOf(random), luck: random() * 100 })),
 });
 
-/** 游戏先判定三连，没中再判定二连。 */
-function countSwings(combo, da, ta) {
-  const triple = ta / 100;
+/** 打两下、三下的机会，0～1。游戏先判定三连，没中再判定二连。 */
+function comboOdds(da, ta) {
+  const triple = Math.min(1, ta / 100);
+  return { triple, double: (1 - triple) * Math.min(1, da / 100) };
+}
+
+function countSwings(combo, { triple, double }) {
   if (combo < triple) return 3;
-  return combo < triple + ((1 - triple) * da) / 100 ? 2 : 1;
+  return combo < triple + double ? 2 : 1;
 }
 
 function toActor(member, setup, bonuses, enemy) {
   const { normal, charged } = strikesOf(setup, member, bonuses, enemy);
   const { da = 0, ta = 0, crit = 0 } = bonuses;
+  const odds = comboOdds(member.da + da, member.ta + ta);
   const strike = (base, { roll, luck }) => strikeDamage(luck < crit ? { ...base, raw: base.raw * critFactor(enemy.matchup) } : base, roll);
   return {
     charge: member.charge,
@@ -101,7 +106,7 @@ function toActor(member, setup, bonuses, enemy) {
     caAllowed: true,
     attack(random, sureTa) {
       const { combo, hits } = throwDice(random);
-      const swings = sureTa ? MAX_SWINGS : countSwings(combo, member.da + da, member.ta + ta);
+      const swings = sureTa ? MAX_SWINGS : countSwings(combo, odds);
       return { swings, damage: hits.slice(0, swings).reduce((sum, hit) => sum + strike(normal, hit), 0) };
     },
     ca: (random) => strike(charged, throwDice(random).hits[0]),
@@ -126,19 +131,26 @@ function runTeam(setup, { matchup, defense, defenseDown, buffs, turns }, runs) {
 export function calculate(setup, conditions) {
   const { matchup, defense, defenseDown, buffs, turns } = conditions;
   const bonuses = combine(setup.weapons, buffs);
-  const canCrit = bonuses.crit > 0 && critFactor(matchup) > 1;
+  const { da = 0, ta = 0, crit = 0 } = bonuses;
+  const critChance = critFactor(matchup) > 1 ? Math.min(1, crit / 100) : 0;
   const result = runTeam(setup, conditions);
   return {
     /** turns 回合的总伤害，八成的情况落在 low～high 之间。 */
     total: summarize(result.cumulative.at(-1)),
     members: setup.members.map((member, i) => {
       const { normal, charged } = strikesOf(setup, member, bonuses, { matchup, defense, defenseDown });
+      const { triple, double } = comboOdds(member.da + da, member.ta + ta);
+      /** 单次的伤害，不算随机浮动，暴击按机会平均。 */
+      const typical = (strike) => {
+        const critical = { ...strike, raw: strike.raw * critFactor(matchup) };
+        return strikeDamage(strike) * (1 - critChance) + strikeDamage(critical) * critChance;
+      };
       return {
-        /** 单次的伤害，不算随机浮动；不会暴击时 critHit 是 null。 */
-        hit: strikeDamage(normal),
-        critHit: canCrit ? strikeDamage({ ...normal, raw: normal.raw * critFactor(matchup) }) : null,
+        hit: typical(normal),
         hitReach: reachOf(normal),
-        caHit: strikeDamage(charged),
+        /** 普攻一轮平均打多少，连击算在内。 */
+        round: typical(normal) * (1 + double + 2 * triple),
+        caHit: typical(charged),
         caReach: reachOf(charged),
         /** turns 回合里平均各打了多少。 */
         ...result.actors[i],
@@ -149,7 +161,8 @@ export function calculate(setup, conditions) {
   };
 }
 
-const averageOf = (setup, conditions) => summarize(runTeam(setup, conditions, RANKING_RUNS).cumulative.at(-1)).average;
+const averageOf = (setup, conditions) =>
+  summarize(runTeam(setup, conditions, Math.ceil(RANKING_TURNS / conditions.turns)).cumulative.at(-1)).average;
 
 /**
  * 每种武器技能再加一个，总伤害能提升百分之几，从高到低排。

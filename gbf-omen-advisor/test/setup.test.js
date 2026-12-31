@@ -39,6 +39,7 @@ describe('拼出计算器的输入', () => {
     assert.equal(changed.next.weapons.normal, 100);
     assert.equal(changed.next.attack, before);
     assert.equal(changed.isChanged, true);
+    assert.equal(compose({ next: { attack: before, weapons: { magna: 300, normal: 0 } } }).isChanged, false, '填的和现在一样，不算改动');
   });
 
   it('玩家填的攻击力优先', () => {
@@ -61,6 +62,7 @@ describe('拼出计算器的输入', () => {
     const skills = [
       { id: '71', name: '斬撃', text: '敵に火属性ダメージ/自分の奥義ゲージUP(20%)', iconType: 1, recastMax: 5 },
       { id: '72', name: '鼓舞', text: '味方全体の攻撃UP', iconType: 3, recastMax: 7 },
+      { id: '73', name: '連撃', text: '敵に5回ダメージ', iconType: 1, recastMax: 3 },
     ];
     const roster = { 9: { name: '新人', pid: '9_01', skills, at: 1 } };
     const { now } = compose({ lineup: { 1: '9', 2: '不存在' } }, { roster, learned, traits: { 9: { da: 40 } } });
@@ -70,8 +72,9 @@ describe('拼出计算器的输入', () => {
     assert.equal(partner.da, 40);
     assert.equal(partner.ta, 3);
     assert.deepEqual(partner.skills, [
-      { name: '斬撃', recastMax: 5, charge: { self: 20, party: 0 }, ta: null, instantCa: null, damage: 2_000_000, isMeasured: true },
-      { name: '鼓舞', recastMax: 7, charge: { self: 0, party: 0 }, ta: null, instantCa: null, damage: 0, isMeasured: false },
+      { name: '斬撃', recastMax: 5, charge: { self: 20, party: 0 }, ta: null, instantCa: null, damage: 2_000_000, isUnknown: false },
+      { name: '鼓舞', recastMax: 7, charge: { self: 0, party: 0 }, ta: null, instantCa: null, damage: 0, isUnknown: false },
+      { name: '連撃', recastMax: 3, charge: { self: 0, party: 0 }, ta: null, instantCa: null, damage: 0, isUnknown: true },
     ]);
   });
 

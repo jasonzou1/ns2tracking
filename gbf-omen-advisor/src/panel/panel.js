@@ -1,6 +1,8 @@
 /**
  * 侧边栏入口：后台算好的内容一更新就重新显示，玩家的设置发回后台。
  */
+import { openCalculator } from './calculator/index.js';
+import { replaceContent } from './dom.js';
 import { renderView } from './render.js';
 
 const root = document.querySelector('#view');
@@ -10,17 +12,26 @@ const actions = {
   openSections: new Set(),
 };
 
-/** 重新显示会换掉所有元素，用键盘操作时把焦点放回同一个控件上。 */
-function show(view = { phase: 'waiting' }) {
-  const { focusKey } = document.activeElement?.dataset ?? {};
-  root.replaceChildren(...renderView(view, actions));
-  if (focusKey) root.querySelector(`[data-focus-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
-}
+const show = (view = { phase: 'waiting' }) => replaceContent(root, ...renderView(view, actions));
 
 chrome.storage.session.onChanged.addListener(({ view }) => {
   if (view) show(view.newValue);
 });
 chrome.storage.session.get('view').then(({ view }) => show(view));
+
+/* ---------- 切换页面 ---------- */
+
+const tabs = [...document.querySelectorAll('nav button')];
+for (const tab of tabs) {
+  tab.addEventListener('click', () => {
+    for (const other of tabs) {
+      const isCurrent = other === tab;
+      other.ariaCurrent = String(isCurrent);
+      document.querySelector(`#${other.dataset.page}`).hidden = !isCurrent;
+    }
+    if (tab.dataset.page === 'calculator') openCalculator(document.querySelector('#calculator'));
+  });
+}
 
 /* ---------- 数据与诊断 ---------- */
 

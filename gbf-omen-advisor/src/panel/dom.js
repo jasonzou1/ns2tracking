@@ -14,10 +14,28 @@ export function h(tag, props, ...children) {
 
 export const card = (className, ...children) => h('section', { className: `card ${className}` }, ...children);
 
-/** 折叠区，重新显示后保持原来的展开状态。 */
-export function foldable({ openSections }, id, title, ...children) {
-  const ontoggle = (event) => openSections[event.target.open ? 'add' : 'delete'](id);
+/** 重新显示会换掉所有元素，用键盘操作时把焦点放回同一个控件上。 */
+export function replaceContent(container, ...nodes) {
+  const { focusKey } = container.contains(document.activeElement) ? document.activeElement.dataset : {};
+  container.replaceChildren(...nodes);
+  if (focusKey) container.querySelector(`[data-focus-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+}
+
+/** 折叠区，重新显示后保持原来的展开状态。玩家展开或收起时会调用 `onToggle`。 */
+export function foldable({ openSections, onToggle }, id, title, ...children) {
+  const ontoggle = ({ target: { open } }) => {
+    // 创建时就是展开的也会触发这个事件，那不是玩家点的。
+    if (open === openSections.has(id)) return;
+    openSections[open ? 'add' : 'delete'](id);
+    onToggle?.(id);
+  };
   return h('details', { open: openSections.has(id), ontoggle }, h('summary', { dataset: { focusKey: id } }, title), ...children);
+}
+
+/** 表格，每行第一格是标题。 */
+export function table(titles, rows, props = {}) {
+  const line = (cells, tag, scope) => h('tr', {}, cells.map((cell, i) => h(i === 0 ? 'th' : tag, i === 0 || scope ? { scope: scope ?? 'row' } : {}, cell)));
+  return h('table', props, h('thead', {}, line(titles, 'th', 'col')), h('tbody', {}, rows.map((cells) => line(cells, 'td'))));
 }
 
 /** 译名后面跟着游戏里显示的原名，方便对上号。中间用空格隔开，换行时不会留下缩进。 */

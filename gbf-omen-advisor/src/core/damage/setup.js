@@ -76,12 +76,12 @@ function readEffects(effects, icons) {
   return { weapons, unknown };
 }
 
-/** 技能的伤害用实战平均；还没用过的先当作 0。 */
+/** 技能的伤害用实战平均；还没用过的先当作 0，是伤害技能的话记下来提醒玩家。 */
 function toTeamSkill({ id, name, text, iconType, recastMax }, learned) {
   const samples = learned.skills[id]?.samples ?? [];
-  const { charge, ta, instantCa } = parseSkill(text, iconType);
+  const { charge, ta, instantCa, hits } = parseSkill(text, iconType);
   const damage = samples.length > 0 ? average(samples, (sample) => measure(DAMAGE, sample)) : 0;
-  return { name, recastMax, charge, ta, instantCa, damage, isMeasured: samples.length > 0 };
+  return { name, recastMax, charge, ta, instantCa, damage, isUnknown: samples.length === 0 && hits > 0 };
 }
 
 function toMember(original, replacement, party, { roster, traits, learned }) {
@@ -109,12 +109,13 @@ export function composeSetups(party, edits, known) {
   const weapons = { ...filled, element: solved.element ?? filled.element ?? 0 };
   const attack = edits.now.attack ?? solved.attack;
   const members = party.members.map((member, slot) => toMember(member, edits.lineup[slot], party, known));
+  const next = { attack: edits.next.attack ?? attack, weapons: { ...weapons, ...edits.next.weapons }, members };
   return {
     /** 现在的队伍和武器盘。 */
     now: { attack, weapons, members },
     /** 改动之后的；没有改动时和 now 一样。 */
-    next: { attack: edits.next.attack ?? attack, weapons: { ...weapons, ...edits.next.weapons }, members },
-    isChanged: edits.next.attack !== undefined || Object.keys(edits.next.weapons).length > 0,
+    next,
+    isChanged: next.attack !== attack || Object.keys(next.weapons).some((key) => next.weapons[key] !== (weapons[key] ?? 0)),
     /** 攻击力是反推出来的，不是玩家填的。 */
     isSolved: edits.now.attack === undefined && solved.attack !== null,
     unknown,

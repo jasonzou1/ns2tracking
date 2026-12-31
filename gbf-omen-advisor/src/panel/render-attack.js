@@ -1,7 +1,7 @@
 /**
  * 这回合能打多少：现在按攻击的预测，以及照方案打完的预测。
  */
-import { card, foldable, h } from './dom.js';
+import { card, foldable, h, table } from './dom.js';
 
 const describeReach = ({ percent, chance }) => (chance === null ? `会打到 HP ${percent}%` : `约 ${chance}% 的机会打到 HP ${percent}%`);
 const describeLeft = (hpAfter) => (hpAfter === 0 ? '应该能打倒敌人' : `敌人剩约 ${hpAfter}%`);
@@ -36,13 +36,9 @@ function renderOther({ caOn, damage, hpAfter, crossed }, isCrossingNow) {
 }
 
 function renderMembers({ members, chain }) {
-  const row = (...cells) => h('tr', {}, cells.map((cell, i) => h(i === 0 ? 'th' : 'td', i === 0 ? { scope: 'row' } : {}, cell)));
-  return h(
-    'table',
-    {},
-    h('thead', {}, h('tr', {}, ['角色', '动作', '平均伤害', '依据'].map((title) => h('th', { scope: 'col' }, title)))),
-    h('tbody', {}, members.map(({ name, move, damage, basis }) => row(name, move, damage, basis)), chain && row('奥义连锁', '', chain, '')),
-  );
+  const rows = members.map(({ name, move, damage, basis }) => [name, move, damage, basis]);
+  if (chain) rows.push(['奥义连锁', '', chain, '']);
+  return table(['角色', '动作', '平均伤害', '依据'], rows);
 }
 
 /** 「现在按攻击」卡片。 */

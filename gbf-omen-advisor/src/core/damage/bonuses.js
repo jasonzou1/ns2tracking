@@ -78,7 +78,9 @@ export function adjust(/** @type {Totals} */ weapons, /** @type {Totals} */ amou
   for (const [key, amount] of Object.entries(amounts)) {
     const current = weapons[key] ?? 0;
     const limit = BONUSES[key].limit ?? Infinity;
-    next[key] = amount < 0 ? Math.max(0, current + amount) : Math.max(current, Math.min(current + amount, limit));
+    const changed = amount < 0 ? Math.max(0, current + amount) : Math.max(current, Math.min(current + amount, limit));
+    // 舍掉浮点误差，加上一个再去掉一个要正好回到原来的数。
+    next[key] = Math.round(changed * 100) / 100;
   }
   return next;
 }

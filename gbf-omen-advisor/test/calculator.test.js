@@ -23,6 +23,7 @@ describe('加成的合并', () => {
     assert.deepEqual(adjust({ cap: 27 }, { cap: 7 }), { cap: 27 });
     assert.deepEqual(adjust({ magna: 300 }, { magna: 68.4 }), { magna: 368.4 });
     assert.deepEqual(adjust({ da: 3 }, { da: -5 }), { da: 0 });
+    assert.deepEqual(adjust(adjust({ magna: 236.1 }, { magna: 68.4 }), { magna: -68.4 }), { magna: 236.1 });
   });
 });
 
@@ -68,7 +69,6 @@ describe('伤害计算', () => {
   it('没有任何加成时，一下就是攻击力除以防御值', () => {
     const { members, total, chain } = run();
     assert.equal(members[0].hit, 1_000);
-    assert.equal(members[0].critHit, null);
     assert.equal(members[0].caHit, 4_500);
     near(total.average, 1_000, 10);
     assert.equal(chain, 0);
@@ -85,14 +85,15 @@ describe('伤害计算', () => {
     near(attacks(0, 100), 3_000, 40);
     // 一半三连，剩下一半里的一半二连：3 × 0.5 + 2 × 0.25 + 1 × 0.25 = 2.25 下。
     near(attacks(50, 50), 2_250, 120);
+    assert.equal(run({ members: [member({ da: 50, ta: 50 })] }).members[0].round, 2_250);
   });
 
   it('暴击只对有利属性或无属性的敌人生效', () => {
     const setup = { weapons: { crit: 100 } };
     near(run(setup, { matchup: 'plain' }).total.average, 1_500, 15);
     near(run(setup).total.average, 1_000, 10);
-    assert.equal(run(setup).members[0].critHit, null);
-    assert.equal(run(setup, { matchup: 'plain' }).members[0].critHit, 1_500);
+    assert.equal(run(setup).members[0].hit, 1_000);
+    assert.equal(run({ weapons: { crit: 40 } }, { matchup: 'plain' }).members[0].hit, 1_200);
   });
 
   it('奥义槽满了就放，两个人一起放有连锁', () => {

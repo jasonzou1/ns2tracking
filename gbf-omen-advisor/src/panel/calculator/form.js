@@ -1,0 +1,305 @@
+/**
+ * 计算器的输入部分：打谁、武器盘、角色、增益。
+ */
+import { BATTLE_BUFFS, BONUSES, GROUPS } from '../../core/damage/bonuses.js';
+import { IRRELEVANT, traitsKey, TYPICAL_TRAITS } from '../../core/damage/setup.js';
+import { viewCheck } from '../../core/damage/report.js';
+import { formatDamage } from '../../core/labels.js';
+import { LEADER } from '../../core/party.js';
+import { LIBRARY } from '../../data/library.js';
+import { card, foldable, h, table } from '../dom.js';
+import { labeled, numberInput, select } from './fields.js';
+import { editsOf, put } from './store.js';
+
+/* ---------- 队伍与敌人 ---------- */
+
+const MATCHUP_OPTIONS = [
+  { value: 'strong', label: '有利' },
+  { value: 'even', label: '普通' },
+  { value: 'weak', label: '不利' },
+  { value: 'plain', label: '敌人无属性' },
+];
+const BOSS_OPTIONS = [{ value: '', label: '自己填' }, ...LIBRARY.map(({ id, zh, hp }) => ({ value: id, label: `${zh}（HP ${formatDamage(hp[0])}）` }))];
+
+const partyLabel = ({ name, estimate }) => (estimate.strong > 0 ? `${name}（预测伤害 ${formatDamage(estimate.strong)}）` : name);
+
+function describeDefense({ boss, defense, conditions }) {
+  if (!boss) return '';
+  if (!defense) return `没查到${boss.zh}的防御值，先按 ${conditions.defense} 算，知道的话可以改。`;
+  return defense.note ? `防御值：${defense.note}。` : '';
+}
+
+export function renderTarget(current, ui) {
+  const { choices, party, boss } = current;
+  const defenseNote = describeDefense(current);
+  const enemyField = (label, key, options) =>
+    labeled(label, numberInput({ write: ({ settings }, value) => put(settings.enemy, key, value), ...options }, ui));
+  return card(
+    'target',
+    h('h2', {}, '队伍与敌人'),
+    choices.length === 1 && h('p', { className: 'detail' }, '在游戏里打开编队页，那支队伍会自动出现在这里。也可以全部自己填。'),
+    h(
+      'div',
+      { className: 'fields' },
+      labeled(
+        '队伍',
+        select(choices.map((choice) => ({ value: choice.id, label: partyLabel(choice) })), {
+          value: party.id,
+          focusKey: 'calc-party',
+          onchange: (id) => ui.rebuild(({ settings }) => (settings.selected = id)),
+        }),
+        { className: 'wide' },
+      ),
+      labeled(
+        '敌人',
+        select(BOSS_OPTIONS, {
+          value: boss?.id ?? '',
+          focusKey: 'calc-boss',
+          onchange: (id) => ui.rebuild(({ settings }) => (settings.enemy = { ...settings.enemy, id, defense: undefined })),
+        }),
+        { className: 'wide' },
+      ),
+      labeled(
+        '属性相性',
+        select(MATCHUP_OPTIONS, {
+          value: current.conditions.matchup,
+          focusKey: 'calc-matchup',
+          onchange: (value) => ui.update(({ settings }) => (settings.enemy.matchup = value)),
+        }),
+      ),
+      enemyField('防御值', 'defense', { read: ({ conditions }) => conditions.defense }),
+      enemyField('防御 DOWN %', 'defenseDown', {
+        read: ({ conditions }) => conditions.defenseDown,
+        write: ({ settings }, value = 0) => (settings.enemy.defenseDown = value),
+        max: 50,
+      }),
+      labeled(
+        '打几回合',
+        numberInput({ read: ({ conditions }) => conditions.turns, write: ({ settings }, value = 1) => (settings.turns = Math.max(1, Math.round(value))), max: 30 }, ui),
+      ),
+    ),
+    defenseNote && h('p', { className: 'note' }, defenseNote),
+  );
+}
+
+/* ---------- 武器盘 ---------- */
+
+const unitOf = ({ isFlat }) => (isFlat ? '' : ' %');
+const nameCell = (bonus) => h('span', { title: [bonus.original, bonus.hint].filter(Boolean).join('。') }, bonus.label, unitOf(bonus));
+
+/** 一行：现在的数值、想改成的数值。 */
+function weaponRow(key, ui) {
+  const bonus = BONUSES[key];
+  return [
+    nameCell(bonus),
+    numberInput(
+      {
+        ariaLabel: `${bonus.label}，现在`,
+        read: ({ setups }) => setups.now.weapons[key],
+        write: (model, value, { party }) => put(editsOf(model, party).now.weapons, key, value),
+      },
+      ui,
+    ),
+    numberInput(
+      {
+        ariaLabel: `${bonus.label}，改成`,
+        hint: () => '不变',
+        read: ({ setups: { now, next } }) => (next.weapons[key] === now.weapons[key] ? undefined : next.weapons[key]),
+        write: (model, value, { party }) => put(editsOf(model, party).next.weapons, key, value),
+      },
+      ui,
+    ),
+  ];
+}
+
+const attackRow = (ui) => [
+  h('span', { title: '编成页上主角的攻击力' }, '主角攻击力'),
+  numberInput(
+    {
+      ariaLabel: '主角攻击力，现在',
+      hint: () => '必填',
+      read: ({ setups }) => setups.now.attack,
+      write: (model, value, { party }) => put(editsOf(model, party).now, 'attack', value),
+    },
+    ui,
+  ),
+  numberInput(
+    {
+      ariaLabel: '主角攻击力，改成',
+      hint: () => '不变',
+      read: ({ setups: { now, next } }) => (next.attack === now.attack ? undefined : next.attack),
+      write: (model, value, { party }) => put(editsOf(model, party).next, 'attack', value),
+    },
+    ui,
+  ),
+];
+
+const COLUMNS = ['', '现在', '改成'];
+
+/** 折叠起来也能看到里面填了什么。 @param {(current: object) => object} read 从哪里取各项加成 */
+function digestTitle(title, keys, read, ui) {
+  const digest = h('span', { className: 'muted' });
+  ui.track((current) => {
+    const totals = read(current);
+    const filled = keys.filter((key) => totals[key] > 0);
+    digest.textContent = filled.map((key) => `${BONUSES[key].label} ${Math.round(totals[key] * 10) / 10}${BONUSES[key].isFlat ? '' : '%'}`).join('、');
+  });
+  return h('span', {}, h('strong', {}, title), ' ', digest);
+}
+
+const ICON_OPTIONS = [
+  { value: '', label: '请指定' },
+  { value: IRRELEVANT, label: '和伤害无关' },
+  ...Object.entries(BONUSES).map(([value, { label, original }]) => ({ value, label: `${label}（${original}）` })),
+];
+const fileName = (icon) => icon.split('/').at(-1).replace(/\.\w+$/, '');
+
+/** 游戏只给了图标和数值，图标是什么意思要玩家对照编成页指定一次。 */
+function renderIcons({ party, setups: { unknown } }, icons, ui) {
+  if (party.effects.length === 0) return null;
+  const rows = party.effects.map(({ icon, value }, i) => [
+    `${i + 1}. ${fileName(icon)}`,
+    String(value),
+    select(ICON_OPTIONS, {
+      value: icons[icon] ?? '',
+      ariaLabel: `第 ${i + 1} 项 ${fileName(icon)} 是什么`,
+      focusKey: `calc-icon:${icon}`,
+      onchange: (key) => ui.rebuild(({ settings }) => put(settings.icons, icon, key || undefined)),
+    }),
+  ]);
+  return h(
+    'div',
+    { className: 'icons' },
+    unknown.length > 0 &&
+      h(
+        'p',
+        { className: 'warn' },
+        `有 ${unknown.length} 项武器技能合计还不知道是什么。对照编成页「スキル効果量」的顺序和数值指定一次，以后就会自动认出来。`,
+      ),
+    foldable(ui, 'calc-icons', `读到的 ${party.effects.length} 项合计`, table(['图标', '数值', '是什么'], rows)),
+  );
+}
+
+export function renderWeapons(current, icons, ui) {
+  const source = h('p', { className: 'note' });
+  ui.track(({ setups, party }) => (source.textContent = describeSource(setups, party)));
+  return card(
+    'weapons',
+    h('h2', {}, '武器盘'),
+    h('p', { className: 'detail' }, '左边填现在的合计，右边填想换成的，就能看到伤害差多少。'),
+    renderIcons(current, icons, ui),
+    table(COLUMNS, [attackRow(ui)]),
+    source,
+    Object.keys(GROUPS).map((group) => {
+      const keys = Object.keys(BONUSES).filter((key) => BONUSES[key].group === group);
+      return foldable(ui, `calc-${group}`, digestTitle(GROUPS[group], keys, ({ setups }) => setups.next.weapons, ui), table(COLUMNS, keys.map((key) => weaponRow(key, ui))));
+    }),
+  );
+}
+
+/** 说明攻击力是怎么来的、填的数值对不对。 */
+function describeSource({ now, isSolved }, { estimate }) {
+  if (isSolved) return '攻击力是从编成页的预测伤害反推的。和页面上显示的不一样，说明有加成没填全：伤害仍然是准的，但「再加一个武器技能」会偏高。';
+  const check = viewCheck(now, estimate);
+  if (check?.isMatch) return '按这些数值算出的预测伤害和编成页对得上。';
+  if (check) return `按这些数值算，编成页对有利属性应该显示 ${check.mine}，实际是 ${check.shown}，可能还有加成没填对。`;
+  return estimate.even > 0 ? '预测伤害已经到上限，反推不出攻击力，请照编成页填上攻击力和各项合计。' : '';
+}
+
+/* ---------- 角色 ---------- */
+
+const CURVE_OPTIONS = [
+  { value: 'ca', label: '一般（168.5 万）' },
+  { value: 'caEternal', label: '十天众最终（202 万）' },
+  { value: 'caTranscended', label: '十天众超限（232 万）' },
+];
+const TRAITS = [
+  { key: 'power', label: '攻击力是主角的 %' },
+  { key: 'charge', label: '开始时奥义槽 %', max: 100 },
+  { key: 'da', label: '自己的二连率 %', max: 100 },
+  { key: 'ta', label: '自己的三连率 %', max: 100 },
+  { key: 'caMultiplier', label: '奥义倍率 %' },
+];
+
+function renderMember(slot, current, roster, ui) {
+  const { party, setups } = current;
+  const member = setups.now.members[slot];
+  const original = party.members[slot];
+  const traitsOf = ({ settings }) => (settings.traits[traitsKey(member.id, party)] ??= {});
+  const digest = h('span', { className: 'muted' });
+  ui.track(({ setups: { now } }) => {
+    const { power, da, ta, caMultiplier } = now.members[slot];
+    digest.textContent = `攻击力 ${power}% · 二连 ${da}% · 三连 ${ta}% · 奥义 ${caMultiplier}%`;
+  });
+  const others = Object.entries(roster).filter(([id]) => id !== LEADER && !setups.now.members.some((used, i) => i !== slot && used.id === id) && id !== original.id);
+  return foldable(
+    ui,
+    `calc-member-${slot}`,
+    h('span', {}, h('strong', {}, member.name), ' ', digest),
+    h(
+      'div',
+      { className: 'fields' },
+      slot > 0 &&
+        others.length > 0 &&
+        labeled(
+          '换成',
+          select([{ value: '', label: original.name }, ...others.map(([value, { name }]) => ({ value, label: name }))], {
+            value: member.id === original.id ? '' : member.id,
+            ariaLabel: `第 ${slot + 1} 个位置，换成`,
+            focusKey: `calc-lineup:${slot}`,
+            onchange: (id) => ui.rebuild((model) => put(editsOf(model, party).lineup, slot, id || undefined)),
+          }),
+          { className: 'wide' },
+        ),
+      TRAITS.map(({ key, label, max }) =>
+        labeled(
+          label,
+          numberInput(
+            {
+              max,
+              ariaLabel: `${member.name}，${label}`,
+              hint: () => String(TYPICAL_TRAITS[key]),
+              read: ({ setups: { now } }) => now.members[slot][key],
+              write: (model, value) => put(traitsOf(model), key, value),
+            },
+            ui,
+          ),
+        ),
+      ),
+      labeled(
+        '奥义上限',
+        select(CURVE_OPTIONS, {
+          value: member.caCurve,
+          ariaLabel: `${member.name}，奥义上限`,
+          focusKey: `calc-curve:${slot}`,
+          onchange: (value) => ui.update((model) => (traitsOf(model).caCurve = value)),
+        }),
+      ),
+    ),
+  );
+}
+
+export function renderLineup(current, roster, ui) {
+  return card(
+    'lineup',
+    h('h2', {}, '角色'),
+    h('p', { className: 'detail' }, '连击率和奥义倍率每个角色不一样，没填的按常见的 SSR 角色算。'),
+    current.party.members.map((_, slot) => renderMember(slot, current, roster, ui)),
+  );
+}
+
+/* ---------- 增益 ---------- */
+
+export function renderBuffs(ui) {
+  const field = (key) => {
+    const { label, hint, isFlat } = BONUSES[key];
+    const text = key === 'normal' ? '攻击 UP %' : `${label}${isFlat ? '' : ' %'}`;
+    return labeled(text, numberInput({ read: ({ conditions }) => conditions.buffs[key], write: ({ settings }, value) => put(settings.buffs, key, value) }, ui), { hint });
+  };
+  return card(
+    'buffs',
+    h('h2', {}, '战斗中的增益'),
+    h('p', { className: 'detail' }, '技能和召唤石给的强化不会自动算进去，基本一直挂着的那些填在这里。'),
+    foldable(ui, 'calc-buffs', digestTitle('增益数值', BATTLE_BUFFS, ({ conditions }) => conditions.buffs, ui), h('div', { className: 'fields' }, BATTLE_BUFFS.map(field))),
+  );
+}

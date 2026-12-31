@@ -3,12 +3,8 @@
  */
 import { chanceOf } from './damage/simulate.js';
 import { forecastDamage } from './damage/forecast.js';
-import { formatValue } from './labels.js';
+import { formatDamage } from './labels.js';
 import { hpPercentOf } from './omen-book.js';
-
-const DAMAGE = { kind: 'damage', source: 'any' };
-/** 预测只留三位有效数字，再细就是假精度了。 */
-const formatDamage = (value) => formatValue(DAMAGE, Number(value.toPrecision(3)));
 
 /** 机会小于前者就不提，大于后者就当作一定会。 */
 const NEGLIGIBLE = 0.05;

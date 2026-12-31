@@ -18,6 +18,9 @@ function formatAmount(value) {
   return String(Math.round(value));
 }
 
+/** 伤害数字只留几位有效数字，再细就是假精度了。 */
+export const formatDamage = (value, digits = 3) => formatAmount(Number(value.toPrecision(digits)));
+
 /** 条件的数值：伤害量带单位，次数直接写数字。 */
 export function formatValue(condition, value) {
   return KINDS[condition.kind].amount ? formatAmount(value) : short(value);
