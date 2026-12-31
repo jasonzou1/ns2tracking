@@ -6,6 +6,7 @@ import { findStatuses } from './statuses.js';
 
 /** 伤害条目的 miss 字段：1 未命中，4 被回避；2、3 是弱体被抵抗 / 无效。 */
 const MISSED = new Set([1, 4]);
+export const isMissed = (raw) => MISSED.has(Number(raw?.miss));
 /** 状态提示的 type：1、7 是强化（金色字），其余按弱体处理。 */
 const BUFF_MESSAGE_TYPES = new Set([1, 7]);
 
@@ -24,12 +25,13 @@ export function nestedHits(entry) {
 }
 
 function toHit(raw, source, commandColor) {
-  if (MISSED.has(Number(raw.miss))) return null;
+  if (isMissed(raw)) return null;
   const value = Number(raw.value ?? raw.split?.join?.(''));
   if (!(value > 0)) return null;
   const element = raw.attr ?? raw.color ?? commandColor;
-  const plain = element !== undefined && element !== null && element !== '' && Number(element) === 0;
-  return plain ? { value, source, plain } : { value, source };
+  if (element === undefined || element === null || element === '') return { value, source };
+  const plain = Number(element) === 0;
+  return { value, source, element: Number(element), ...(plain && { plain }) };
 }
 
 /** 按敌人位置分别累计，返回时再挑出需要的那一个。 */
@@ -108,6 +110,10 @@ export function tallyScenario(scenario, action) {
     if (hitSource === 'chain') chainBurst.addHits(rawHits, hitSource, commandColor);
     else actor?.dealt.addHits(rawHits, hitSource, commandColor);
   };
+  const countActor = (key) => {
+    total.shared[key] += 1;
+    actor.dealt.shared[key] += 1;
+  };
 
   for (const entry of scenario) {
     // 攻击之后轮到敌人行动，预兆在这时结算，后面的伤害不再计入。
@@ -124,10 +130,8 @@ export function tallyScenario(scenario, action) {
         if (swings[0]?.[0] === 0 && !entry.companion_weapon_flag) {
           const count = Number(entry.total_attack_num ?? swings.length);
           actor.swings += count;
-          if (count >= 3) {
-            total.shared.ta += 1;
-            actor.dealt.shared.ta += 1;
-          }
+          countActor('attackAction');
+          if (count >= 3) countActor('ta');
         }
         break;
       }
@@ -138,8 +142,8 @@ export function tallyScenario(scenario, action) {
         source = 'other';
         if (!entry.is_summon) {
           actor.caCount += 1;
-          total.shared.caCount += 1;
-          actor.dealt.shared.caCount += 1;
+          countActor('caCount');
+          countActor('attackAction');
         }
         break;
       case 'chain_cutin':

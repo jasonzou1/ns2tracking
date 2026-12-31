@@ -18,6 +18,18 @@ describe('战斗回放统计', () => {
     assert.equal(actors.get(1).swings, 1);
   });
 
+  it('攻击行动按人数算：普攻一轮、奥义一次都是一次', () => {
+    const { total, actors } = tallyScenario([attack(0, 3), attack(1, 1), chargeAttack(2, 1)], 'attack');
+    assert.equal(measure(count('attackAction'), total.toward(0)), 3);
+    assert.equal(measure(count('attackAction'), actors.get(2).dealt.toward(0)), 1);
+  });
+
+  it('不同属性的伤害按种类算，无属性也是一种，没写属性的不算', () => {
+    const damageOf = (color, ...hits) => ({ cmd: 'damage', to: 'boss', color, list: hits });
+    const scenario = [damageOf('1', hit(1), hit(1)), damageOf('6', hit(1), hit(1, { attr: 0 })), damageOf(undefined, hit(1))];
+    assert.equal(measure(count('elements'), tallyMain(scenario, 'ability')), 3);
+  });
+
   it('连击拆成多条指令时不会重复统计', () => {
     const swing = (index) => ({ cmd: 'attack', from: 'player', pos: 0, damage: { [index]: [hit(1)] }, total_attack_num: 3 });
     const { total, actors } = tallyScenario([swing(0), swing(1), swing(2)], 'attack');

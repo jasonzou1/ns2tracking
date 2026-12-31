@@ -58,6 +58,17 @@ export function omenKey(omen) {
   return `${omen.type}|${omen.name}`;
 }
 
+/** 还没出现、但已经知道条件的预兆，整理成 evaluateOmen 的样子交给求解器估算。 */
+export function expectOmen(conditions) {
+  const goals = conditions.map((condition) => ({
+    known: true,
+    met: false,
+    turnLimit: null,
+    alternatives: [{ condition, total: condition.need, remaining: condition.need }],
+  }));
+  return { mode: 'all', goals, met: false };
+}
+
 /**
  * @param {object} omen battle-state 里的预兆
  * @param {{rules: object, anyModes: Record<string, boolean>}} settings

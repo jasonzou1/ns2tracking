@@ -18,6 +18,14 @@ export function normalizeText(raw) {
     .trim();
 }
 
+/** 名字只留下字母、假名、汉字和数字，用来对上不同的写法（全角、间隔号、`Lv200` 前缀）。 */
+export function nameKey(text) {
+  return normalizeText(text)
+    .toLowerCase()
+    .replace(/^lv\.?\s*\d+/, '')
+    .replace(/[\s\p{P}\p{S}]/gu, '');
+}
+
 const KANJI_DIGITS = { 一: 1, 两: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
 
 /** 把「一つ」「两次」这类量词前的汉字数字换成阿拉伯数字，其余汉字不动。 */

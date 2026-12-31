@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { describeChoice, describeCondition, describeEffect, formatValue } from '../src/core/labels.js';
+import { describeChoice, describeCondition, describeEffect, describeHurt, describeNeed, describeTrigger, formatValue } from '../src/core/labels.js';
 import { MANUAL_CONDITIONS } from '../src/core/omen-parser.js';
 import { parseSkill } from '../src/core/skill-parser.js';
+import * as n from '../src/data/notation.js';
 
 describe('文案', () => {
   it('伤害量带单位，次数直接写数字', () => {
@@ -15,6 +16,43 @@ describe('文案', () => {
     assert.equal(describeCondition({ kind: 'damage', source: 'ca' }), '奥义伤害');
     assert.equal(describeCondition({ kind: 'hits', threshold: 1_000_000 }), '命中（单次 ≥ 100 万）');
     assert.equal(describeCondition({ kind: 'skillUse', skillType: 'debuff' }), '使用弱体技能');
+  });
+
+  it('一句话说清要求、伤害和出现时机', () => {
+    const needs = [n.hits(30), n.hits(9, { threshold: 2_000_000 }), n.damage(20_000_000, 'ca'), n.fatalChain, n.status('burn', 'slow'), n.elements(6), n.skills(3, 'debuff')];
+    assert.deepEqual(needs.map(describeNeed), [
+      '命中 30 次',
+      '命中 9 次（单次 ≥ 200 万）',
+      '奥义伤害 2000 万',
+      'FC',
+      '附加灼热 / 减速',
+      '6 种属性的伤害',
+      '使用弱体技能 3 次',
+    ]);
+    const hurts = [n.toAll(20), n.random(12, 36), n.single(40), n.single(8, 2), n.fixedToAll(30_000), n.fixedRandom(6, 6_000), n.maxHpToAll(50), n.wipe, n.harmless, n.pierce(n.toAll(3))];
+    assert.deepEqual(hurts.map(describeHurt), [
+      '全体 20 倍',
+      '随机 12 次，共 36 倍',
+      '1 人 40 倍',
+      '2 人，每人 8 倍',
+      '全体固定 30,000',
+      '随机 6 次，每次固定 6,000',
+      '全体最大 HP 的 50%',
+      '全灭',
+      '不造成伤害',
+      '全体 3 倍（无视防御）',
+    ]);
+    const triggers = [n.atHp(90, 70), n.ctMax(), n.ctMax(75, 52), n.ctMax(10, 0), n.everyTurns(6), n.atTurn(3), n.special('倒下 3 人时'), { type: 'after', prior: { zh: '轮回' } }];
+    assert.deepEqual(triggers.map(describeTrigger), [
+      'HP 90 / 70%',
+      'CT 满',
+      'HP 75～52% CT 满',
+      'HP 10% 以下 CT 满',
+      '每 6 回合',
+      '第 3 回合',
+      '倒下 3 人时',
+      '「轮回」的下一回合',
+    ]);
   });
 
   it('每个手动选项的文字都不重复', () => {

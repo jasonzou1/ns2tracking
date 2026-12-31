@@ -1,6 +1,7 @@
 /**
  * 按游戏接口的真实字段名拼出来的假数据。角色、技能、Boss 都是虚构的。
  */
+import { toGuideBoss } from '../src/data/library.js';
 
 export function skill(id, name, text, iconType, { recast = 0, max = 6 } = {}) {
   return [
@@ -160,3 +161,14 @@ export function abilityResponse(scenario, { recasts, omens, turn = 5, ...status 
     },
   };
 }
+
+/** 只含指定技能的攻略，配合上面的假 Boss 使用。每条只要写测试关心的部分。 */
+export const guideWith = (omens, hpMax = 1_000_000_000) =>
+  toGuideBoss({
+    id: 'trial-dragon',
+    names: ['試練の竜'],
+    zh: '试炼之龙',
+    hp: [hpMax],
+    tips: [],
+    omens: omens.map((item) => ({ names: [item.zh], hurt: [], effect: '', level: 'should', ...item })),
+  });

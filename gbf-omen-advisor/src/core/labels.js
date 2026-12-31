@@ -23,12 +23,14 @@ export function formatValue(condition, value) {
   return KINDS[condition.kind].amount ? formatAmount(value) : short(value);
 }
 
+const describeThreshold = ({ threshold }) => (threshold ? `（单次 ≥ ${formatAmount(threshold)}）` : '');
+
 /** @param {import('./omen-parser.js').Condition} condition */
 export function describeCondition(condition) {
   const source = SOURCE_LABELS[condition.source] ?? '';
   switch (condition.kind) {
     case 'hits':
-      return `${source}命中${condition.threshold ? `（单次 ≥ ${formatAmount(condition.threshold)}）` : ''}`;
+      return `${source}命中${describeThreshold(condition)}`;
     case 'damage':
       return `${source}伤害`;
     case 'status':
@@ -37,6 +39,70 @@ export function describeCondition(condition) {
       return `使用${SKILL_TYPE_LABELS[condition.skillType] ?? ''}技能`;
     default:
       return KINDS[condition.kind].label;
+  }
+}
+
+/** 一句话说清要求，例如「命中 30 次」「奥义伤害 2000 万」。 */
+export function describeNeed(condition) {
+  const { kind, need } = condition;
+  const label = describeCondition(condition);
+  switch (kind) {
+    case 'hits':
+      return `${SOURCE_LABELS[condition.source] ?? ''}命中 ${need} 次${describeThreshold(condition)}`;
+    case 'fatalChain':
+      return need > 1 ? `FC ${need} 次` : 'FC';
+    case 'status':
+      return label;
+    case 'elements':
+      return `${need} 种属性的伤害`;
+    case 'wait':
+      return `等 ${need} 回合`;
+    default:
+      return `${label} ${formatValue(condition, need)}${KINDS[kind].amount ? '' : ' 次'}`;
+  }
+}
+
+const HURT_TARGETS = {
+  all: () => '全体',
+  random: ({ count }) => `随机 ${count} 次`,
+  single: ({ count }) => (count > 1 ? `${count} 人，每人` : '1 人'),
+};
+
+/** 不解除会受到的伤害，例如「全体 20 倍」「随机 12 次，共 36 倍」。倍数以敌人的一次普攻为 1。 */
+export function describeHurt(part) {
+  const { target, times, amount, maxHp, currentHp, ko, exceptLeader, pierce } = part;
+  if (ko) return exceptLeader ? '除主角外全部倒下' : '全灭';
+  if (times === 0) return '不造成伤害';
+  const who = HURT_TARGETS[target](part);
+  const isRandom = target === 'random';
+  if (times !== undefined) return `${who}${isRandom ? '，共' : ''} ${short(times)} 倍${pierce ? '（无视防御）' : ''}`;
+  if (amount !== undefined) return `${who}${isRandom ? '，每次' : ''}固定 ${formatCount(amount)}`;
+  return maxHp !== undefined ? `${who}最大 HP 的 ${maxHp}%` : `${who}当前 HP 的 ${currentHp}%`;
+}
+
+/** 完整写出的数字，例如 12,345。 */
+export const formatCount = (value) => Math.round(value).toLocaleString('en-US');
+
+function describeRange({ from, to }) {
+  if (from === 100 && to === 0) return '';
+  return to === 0 ? `HP ${from}% 以下 ` : `HP ${from}～${to}% `;
+}
+
+/** 预兆的出现时机，例如「HP 75～52% CT 满」。 */
+export function describeTrigger(trigger) {
+  switch (trigger.type) {
+    case 'hp':
+      return `HP ${trigger.percents.join(' / ')}%`;
+    case 'ct':
+      return `${describeRange(trigger)}CT 满`;
+    case 'every':
+      return `${describeRange(trigger)}每 ${trigger.turns} 回合`;
+    case 'turn':
+      return `第 ${trigger.turn} 回合`;
+    case 'after':
+      return `「${trigger.prior.zh}」的下一回合`;
+    default:
+      return trigger.text;
   }
 }
 

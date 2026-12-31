@@ -8,6 +8,7 @@
  * @property {number} value  单次伤害
  * @property {'skill'|'attack'|'ca'|'chain'|'summon'|'other'} source
  * @property {boolean} [plain] 无属性伤害
+ * @property {number} [element] 伤害的属性编号，0 是无属性
  * @property {number} [n]    次数，预估时可以是小数；省略为 1
  *
  * @typedef {object} Contribution
@@ -19,12 +20,13 @@
  * @property {number} chainBurst
  * @property {number} fatalChain
  * @property {number} ta
+ * @property {number} attackAction 攻击行动：普攻一轮或奥义一次都算
  * @property {number} summon
  * @property {number} heal
  * @property {{total: number, damage: number, heal: number, buff: number, debuff: number}} skillUse
  */
 
-const COUNTERS = ['debuffs', 'dispels', 'caCount', 'chainBurst', 'fatalChain', 'ta', 'summon', 'heal'];
+const COUNTERS = ['debuffs', 'dispels', 'caCount', 'chainBurst', 'fatalChain', 'ta', 'attackAction', 'summon', 'heal'];
 
 /** 技能图标颜色编号对应的技能类型。 */
 const SKILL_TYPE_BY_ICON = { 1: 'damage', 2: 'heal', 3: 'buff', 4: 'debuff' };
@@ -43,7 +45,8 @@ export function createContribution(values = {}) {
 /** 把 added 累加进 target，返回 target。 */
 export function addContribution(target, added) {
   target.hits.push(...added.hits);
-  for (const key of COUNTERS) target[key] += added[key];
+  // 以前存下的数据没有后来新增的计数项。
+  for (const key of COUNTERS) target[key] = (target[key] ?? 0) + (added[key] ?? 0);
   for (const [id, count] of Object.entries(added.statuses)) target.statuses[id] = (target.statuses[id] ?? 0) + count;
   for (const [type, count] of Object.entries(added.skillUse)) target.skillUse[type] += count;
   return target;
@@ -85,6 +88,8 @@ export function measure(condition, contribution) {
       return contribution.debuffs;
     case 'dispel':
       return contribution.dispels;
+    case 'elements':
+      return new Set(contribution.hits.map(({ element }) => element).filter((element) => element !== undefined)).size;
     default:
       return contribution[condition.kind] ?? 0;
   }

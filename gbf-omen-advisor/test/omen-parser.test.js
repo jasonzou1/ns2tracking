@@ -29,6 +29,10 @@ const CASES = {
   '召喚を1回行う': [{ kind: 'summon', need: 1 }],
   '灼熱効果を付与': [{ kind: 'status', need: 1, statuses: ['burn'] }],
   '水属性防御DOWNを付与': [{ kind: 'status', need: 1, statuses: ['elementDefDown'] }],
+  '攻撃行動を6回行う': [{ kind: 'attackAction', need: 6 }],
+  '6種類の属性ダメージを与える': [{ kind: 'elements', need: 6 }],
+  '6ターン経過': [{ kind: 'wait', need: 6 }],
+  '1回200万以上のダメージを10回与える': [hits(10, { threshold: 2_000_000 })],
   // 英文
   'Deal 30 hits': [hits(30)],
   'Deal 20,000,000 DMG': [damage(20_000_000)],

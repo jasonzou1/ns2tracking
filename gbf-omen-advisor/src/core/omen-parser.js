@@ -32,10 +32,14 @@ export const KINDS = {
   caCount: { label: '发动奥义' },
   skillUse: { label: '使用技能' },
   ta: { label: '三连击' },
+  attackAction: { label: '攻击行动' },
+  elements: { label: '不同属性的伤害' },
   chainBurst: { label: '奥义连锁' },
   fatalChain: { label: 'FC' },
   summon: { label: '召唤' },
   heal: { label: '回复' },
+  /** 不用解，等几回合就会结束。 */
+  wait: { label: '经过回合' },
   unknown: { label: '未识别的条件' },
 };
 
@@ -50,6 +54,9 @@ const WORDS = {
   fatalChain: /フェイタルチェイン|フェイテッドチェイン|宿命(?:锁链|连锁)|\bfat(?:al|ed) chains?\b|\bFC\b/i,
   chainBurst: /チェインバースト|奥义(?:连锁|连击)|\bchain bursts?\b/i,
   attack: /通常攻撃|普通攻击|普攻|\bnormal attacks?\b/i,
+  attackAction: /攻撃行動|攻击行动|\battack actions?\b/i,
+  elements: /[種种]類?(?:以上)?(?:の|的)?(?:異なる|不同(?:的)?)?属性|属性[^/]{0,4}[種种]類|\b(?:different|separate|unique) elements?\b|\btypes? of elemental\b/i,
+  wait: /ターン(?:が)?経過|经过[^/]{0,4}回合|回合(?:后|经过)|\bturns? (?:pass|elapse|later)|\bafter \d+ turns?\b/i,
   plain: /無属性|无属性|\bplain\b/i,
   summon: /召喚|召唤|\bsummon/i,
   heal: /回復|回复|恢复|\bheal/i,
@@ -57,7 +64,7 @@ const WORDS = {
 };
 
 const SKILL_TYPES = [
-  { type: 'damage', words: /(?:攻撃|ダメージ|攻击|伤害)(?:系)?(?:アビ|技能)|\b(?:damage|attack) (?:skill|abilit)/i },
+  { type: 'damage', words: /(?:攻撃|ダメ(?:ージ)?|攻击|伤害)(?:系)?(?:アビ|技能)|\b(?:damage|attack) (?:skill|abilit)/i },
   { type: 'heal', words: /(?:回復|回复|恢复)(?:系)?(?:アビ|技能)|\bhealing (?:skill|abilit)/i },
   { type: 'buff', words: /(?:強化|强化)(?:系)?(?:アビ|技能)|\bbuff(?:ing)? (?:skill|abilit)/i },
   { type: 'debuff', words: /(?:弱体|弱化)(?:系)?(?:アビ|技能)|\bdebuff(?:ing)? (?:skill|abilit)/i },
@@ -105,7 +112,9 @@ function countCondition(kind, numbers, extra = {}) {
 function damageCondition(source, numbers) {
   const { counts, amounts, progress } = numbers;
   if (amounts.length > 0 && (counts.length > 0 || (progress && progress.total < MIN_AMOUNT))) {
-    return { kind: 'hits', source, threshold: amounts[0], need: pickNeed(counts, progress, 1) };
+    // 「1回200万以上のダメージを10回」里的「1回」只是说单次，真正的次数是最大的那个。
+    const need = counts.length > 0 ? Math.max(...counts) : progress.total;
+    return { kind: 'hits', source, threshold: amounts[0], need };
   }
   if (amounts.length > 0 || (progress && progress.total >= MIN_AMOUNT)) {
     return { kind: 'damage', source, need: pickNeed(amounts, progress) };
@@ -124,6 +133,8 @@ function classify(text, numbers) {
   if (has('chainBurst') && !hasAmount) return countCondition('chainBurst', numbers);
   if (has('dispel')) return countCondition('dispel', numbers);
   if (has('ta')) return countCondition('ta', numbers);
+  if (has('attackAction')) return countCondition('attackAction', numbers);
+  if (has('elements') && !hasAmount) return countCondition('elements', numbers);
 
   const statuses = findStatuses(text);
   if (statuses.length > 0) return countCondition('status', numbers, { statuses });
@@ -143,6 +154,7 @@ function classify(text, numbers) {
     return damageCondition(source, numbers);
   }
   if (has('heal')) return countCondition('heal', numbers);
+  if (has('wait')) return { kind: 'wait', need: turnsIn(text) };
   return null;
 }
 
@@ -155,6 +167,10 @@ function parseCondition(text) {
   if (PER_TURN.test(text)) condition.perTurn = true;
   if (WORDS.cleared.test(text)) condition.cleared = true;
   return condition;
+}
+
+function turnsIn(text) {
+  return findNumbers(text).find(({ end }) => TURN_AFTER.test(text.slice(end)))?.value ?? 1;
 }
 
 /** 「6ターン以内に」之类的期限；只有一回合的不算，那本来就是当回合要完成的。 */
@@ -189,6 +205,8 @@ export const MANUAL_CONDITIONS = [
   { kind: 'skillUse' },
   { kind: 'caCount' },
   { kind: 'ta' },
+  { kind: 'attackAction' },
+  { kind: 'elements' },
   { kind: 'chainBurst' },
   { kind: 'fatalChain' },
   { kind: 'summon' },
@@ -218,6 +236,6 @@ export function parseRequirement(raw, rules = {}) {
     raw: display,
     key,
     anyOf: anyOf.length > 0 ? anyOf : [{ kind: 'unknown', need: 1 }],
-    turnLimit: turnLimitOf(text),
+    turnLimit: anyOf.some(({ kind }) => kind === 'wait') ? null : turnLimitOf(text),
   };
 }
