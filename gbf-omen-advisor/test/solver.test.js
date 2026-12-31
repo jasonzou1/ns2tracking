@@ -213,12 +213,15 @@ function randomProblem(random) {
     effect: {
       charge: { self: maybe([0, 0, 30]), party: maybe([0, 0, 0, 10]) },
       instantCa: maybe([null, null, null, 'self']),
-      ta: maybe([null, null, null, 'self', 'party']),
+      ta: maybe([null, null, null, 'self', 'party', 'others', 'leader']),
       extraAttack: maybe([null, null, null, null, 'self', 'party']),
+      multiAttack: maybe([null, null, null, null, { reach: 'self', count: 2 }, { reach: 'others', count: 2 }, { reach: 'party', count: 3 }]),
     },
   }));
   const members = Array.from({ length: 1 + random(4) }, (_, pos) => ({
     pos,
+    isLeader: pos === 0,
+    attackCount: 1 + Math.floor(random(5) / 3),
     charge: random(11) * 10,
     chargeMax: 100,
     caCost: 100,

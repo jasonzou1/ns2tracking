@@ -11,7 +11,7 @@ const FRONT_PARTNERS = 3;
 
 /** 主角没有角色编号，用这个代替。 */
 export const LEADER = 'leader';
-const LEADER_NAME = '主角';
+export const LEADER_NAME = '主角';
 
 /**
  * @typedef {object} Party

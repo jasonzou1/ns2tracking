@@ -4,15 +4,16 @@
  */
 import { measure } from './contribution.js';
 
-/** 普攻和奥义多留几次，好从里面挑出和现在局面相近的。上限让数据再怎么积累也装得进浏览器给的本地存储（10 MB）。 */
+/** 普攻和奥义多留几次，好从里面挑出和现在局面相近的；有「再攻击」时一回合就有好几次普攻。 */
 const LIMITS = {
   skills: { samples: 5, entries: 200 },
   summons: { samples: 5, entries: 200 },
-  attacks: { samples: 8, entries: 60 },
+  attacks: { samples: 12, entries: 60 },
   cas: { samples: 8, entries: 60 },
 };
 const MAX_CHAIN_SAMPLES = 8;
-const MAX_HITS_PER_SAMPLE = 60;
+/** 同一种伤害只差随机浮动，相差不到这个比例的几下合成一条来存。 */
+const SAME_VALUE = 0.95;
 
 /** 有一个增减益和当时不一样，记录的参考价值就打一次折；层数不同算半个；换了敌人再打一次折。 */
 const STATUS_DISCOUNT = 0.8;
@@ -28,7 +29,7 @@ const EPSILON = 1e-9;
  * @property {string[]} boss 敌人身上的增减益
  * @property {string[]} self 自己身上的增减益
  *
- * @typedef {Contribution & Situation & {swings: number}} AttackSample swings 是连击次数，奥义是 0
+ * @typedef {Contribution & Situation & {swings: number}} AttackSample 一次出手；swings 是连击次数，奥义是 0
  *
  * @typedef {object} Learned
  * @property {Record<string, {samples: Contribution[], at: number}>} skills    以技能 id 为键
@@ -43,9 +44,27 @@ export function createLearned() {
   return { skills: {}, summons: {}, attacks: {}, cas: {}, chain: { samples: [] } };
 }
 
-/** 是第几击只在反推倍率时有用，不存。 */
-const trimHits = (hits) => hits.slice(0, MAX_HITS_PER_SAMPLE).map(({ swing, ...hit }) => hit);
-const push = (samples, sample, limit) => [...samples, { ...sample, hits: trimHits(sample.hits) }].slice(-limit);
+/** 一次普攻能有七八十下，数值相近的合成一条，`n` 是几下。是第几击、是不是顺带的，只在反推倍率时有用，不存。 */
+function compact(hits) {
+  const groups = [];
+  for (const { value, source, element, plain, n = 1 } of [...hits].sort((a, b) => b.value - a.value)) {
+    const group = groups.find((other) => other.source === source && other.element === element && value >= other.top * SAME_VALUE);
+    if (group) {
+      group.sum += value * n;
+      group.n += n;
+    } else {
+      groups.push({ top: value, sum: value * n, n, source, element, plain });
+    }
+  }
+  return groups.map(({ sum, n, source, element, plain }) => ({
+    value: Math.round(sum / n),
+    source,
+    ...(element !== undefined && { element }),
+    ...(plain && { plain }),
+    ...(n > 1 && { n }),
+  }));
+}
+const push = (samples, sample, limit) => [...samples, { ...sample, hits: compact(sample.hits) }].slice(-limit);
 
 function record(learned, kind, id, sample, at) {
   if (!id) return;
@@ -66,18 +85,35 @@ export function situationOf({ bosses }, member, target = bosses.findIndex(({ ali
   return { enemyId: bosses[target]?.enemyId ?? '', boss: bosses[target]?.statuses ?? [], self: member.statuses };
 }
 
+const baseOf = (status) => status.split('_', 1)[0];
+
+/**
+ * 一回合里第 `nth` 次出手（从 0 数）时的局面。
+ * 第二次以后，「1 回」的增益已经被第一次用掉了，但接口要到回合结束才更新，所以只算回合结束时还在的。
+ * @param {{before: object, after: object}} outcome
+ * @param {number} index 队伍下标
+ */
+export function situationAt({ before, after }, index, target, nth) {
+  const situation = situationOf(before, before.members[index], target);
+  if (nth === 0) return situation;
+  const left = new Set(after.members[index].statuses.map(baseOf));
+  return { ...situation, self: situation.self.filter((status) => left.has(baseOf(status))) };
+}
+
 /** 把一次行动的结果记进 learned（原地修改）。 */
 export function learn(learned, outcome, at) {
   const { action, used, tally, before } = outcome;
   if (used) record(learned, used.type === 'skill' ? 'skills' : 'summons', used.id, tally.total.toward(tally.total.mainTarget()), at);
   if (action !== 'attack') return;
 
-  for (const [pos, { swings, caCount, dealt }] of tally.actors) {
-    const member = before.members[before.formation[pos]];
-    if (!member || caCount + swings === 0) continue;
-    const target = dealt.mainTarget();
-    const sample = { ...dealt.toward(target), ...situationOf(before, member, target), swings: caCount > 0 ? 0 : swings };
-    record(learned, caCount > 0 ? 'cas' : 'attacks', member.pid, sample, at);
+  for (const [pos, { actions }] of tally.actors) {
+    const index = before.formation[pos];
+    if (!before.members[index]) continue;
+    actions.forEach(({ isCharge, swings, dealt }, nth) => {
+      const target = dealt.mainTarget();
+      const sample = { ...dealt.toward(target), ...situationAt(outcome, index, target, nth), swings };
+      record(learned, isCharge ? 'cas' : 'attacks', before.members[index].pid, sample, at);
+    });
   }
   if (tally.chainBurst.shared.chainBurst > 0) {
     const sample = { ...tally.chainBurst.toward(tally.chainBurst.mainTarget()), count: tally.total.shared.caCount };
@@ -102,6 +138,9 @@ function relevance({ enemyId, boss = [], self = [] }, now) {
   return STATUS_DISCOUNT ** (differences(boss, now.boss) + differences(self, now.self)) * (enemyId === now.enemyId ? 1 : ENEMY_DISCOUNT);
 }
 
+/** 0.4.0 把一回合里的几次出手合在一起记，那样的记录会让预测翻倍，不能用。 */
+export const samplesOf = (book, id) => (book[id]?.samples ?? []).filter(({ attackAction = 1 }) => attackAction <= 1);
+
 /**
  * 取出一个角色的普攻或奥义记录，`weight` 是参考价值，局面和现在一模一样时是 1。
  * @param {Learned['attacks']} book
@@ -109,7 +148,7 @@ function relevance({ enemyId, boss = [], self = [] }, now) {
  * @param {Situation} now
  */
 export function recall(book, id, now) {
-  return (book[id]?.samples ?? []).map((sample) => ({ ...sample, weight: relevance(sample, now) }));
+  return samplesOf(book, id).map((sample) => ({ ...sample, weight: relevance(sample, now) }));
 }
 
 /** 加权平均；没有 weight 的都算 1。 */

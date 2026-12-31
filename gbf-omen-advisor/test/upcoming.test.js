@@ -7,13 +7,14 @@ import { conditionsOf } from '../src/core/guide.js';
 import { upcomingOmens } from '../src/core/upcoming.js';
 import { after, atHp, atTurn, ctMax, debuffs, either, everyTurns, hits, special } from '../src/data/notation.js';
 import { abilityResponse, bossTurn, guideWith, omen, startResponse } from './fixtures.js';
+import { rawCt } from './session.js';
 
 const HP_MAX = 1000;
-const bossParam = (hp, extra) => ({ param: [{ ...startResponse().boss.param[0], hpmax: HP_MAX, hp: hp * 10, recast: '0', recastmax: '3', ...extra }] });
+const bossParam = (hp, extra) => ({ param: [{ ...startResponse().boss.param[0], hpmax: HP_MAX, hp: hp * 10, ...extra }] });
 
 /** 从 `hp`% 开始的一场战斗；`omens` 是策略库里的条目，`shown` 是正在显示的预兆。 */
 function battle({ hp = 100, turn = 1, ct = 0, omens = [], shown = [], sameDifficulty = true } = {}) {
-  const response = startResponse({ turn, boss: bossParam(hp, { recast: String(ct) }), special_skill_indicate: shown });
+  const response = startResponse({ turn, boss: bossParam(hp, rawCt(ct, 3)), special_skill_indicate: shown });
   const result = reduceBattle(null, { endpoint: 'start', request: null, response });
   const context = { state: result.state, book: {}, rules: {}, anyModes: {} };
   recordOmens(context.book, result, 1);
@@ -63,7 +64,16 @@ describe('接下来的预兆', () => {
 
   it('CT 预兆正在显示时，下一个要重新攒满', () => {
     const shown = [omen(['敵に30回ダメージを与える'], { special_skill_name: 'A' })];
-    assert.deepEqual(summary(battle({ hp: 80, ct: 3, shown, omens: [entry('A', ctMax())] }).next(5)), [[3, 'A']]);
+    assert.deepEqual(summary(battle({ hp: 80, ct: 3, shown, omens: [entry('A', ctMax())] }).next(5)), [[4, 'A']], '下回合从 0 格开始');
+  });
+
+  it('没有 CT 的敌人不推算，每回合都满的下回合就来', () => {
+    const at = (raw) => {
+      const fight = battle({ omens: [entry('A', ctMax())] });
+      Object.assign(fight.context.state.bosses[0], raw);
+      return summary(fight.next(1));
+    };
+    assert.deepEqual([at({ ct: 0, ctMax: null }), at({ ct: 0, ctMax: 0 })], [[], [[1, 'A']]]);
   });
 
   it('每隔几回合的按回合数算，指定回合的只来一次', () => {

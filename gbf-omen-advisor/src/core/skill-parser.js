@@ -15,12 +15,15 @@ import { findStatuses } from './statuses.js';
  * @property {string[]} statuses 能认出名字的弱体
  * @property {number} dispels    驱散强化的个数，全部驱散记为 ALL_BUFFS
  * @property {{self: number, party: number}} charge 奥义槽增加量（百分点）
- * @property {'self'|'party'|null} instantCa   立即可以放奥义
- * @property {'self'|'party'|null} ta          必定三连击
- * @property {'self'|'party'|null} extraAttack 不消耗回合的普通攻击
+ * @property {Reach|null} instantCa   立即可以放奥义
+ * @property {Reach|null} ta          必定三连击
+ * @property {Reach|null} extraAttack 不消耗回合的普通攻击
+ * @property {{reach: Reach, count: number}|null} multiAttack 「再攻击」：一回合出手几次
  * @property {string[]} defenses 见 DEFENSES
  * @property {boolean} heal
  * @property {boolean} cancelsOmen 直接解除预兆
+ *
+ * @typedef {'self'|'party'|'others'|'leader'} Reach 对谁有效：自己 / 全队 / 除自己以外 / 主角
  */
 
 export const ALL_BUFFS = 99;
@@ -34,10 +37,13 @@ export const DEFENSES = {
   cover: '援护',
 };
 
+/** 位置一样时排在前面的优先，所以「自分以外」要写在「自分」前面。「自分の有利属性」说的是属性，不是对象。 */
 const SIDES = [
   { side: 'enemy', words: /[敵敌](?![対对])|ターゲット|目标|目標|\bfoes?\b|\benem(?:y|ies)\b/i },
-  { side: 'party', words: /味方(?!単体)|参戦者|我方(?!单体|单人)|队友|参战者|\b(?:all )?allies\b|\bparty\b/i },
-  { side: 'self', words: /自分|自身|自己|使用者|味方単体|我方单体|我方单人|\bcaster\b|\bself\b|\ban ally\b/i },
+  { side: 'others', words: /(?:自分|自身)以外|除(?:自己|自身)(?:以)?外|\bother (?:allies|party members)\b/i },
+  { side: 'party', words: /味方(?!単体)|参戦者|[火水土風光闇]属性キャラ|我方(?!单体|单人)|队友|参战者|\b(?:all )?allies\b|\bparty\b/i },
+  { side: 'leader', words: /主人公|主角|\bMC\b|\bmain character\b/i },
+  { side: 'self', words: /(?:自分|自身|自己)(?!の(?:有利|弱点)属性)|使用者|味方単体|我方单体|我方单人|\bcaster\b|\bself\b|\ban ally\b/i },
 ];
 
 /** 出现「伤害」但不是在打敌人的说法：减伤、增伤、受伤、上限等。 */
@@ -54,8 +60,11 @@ const CHARGE_BAR = /(?:奥義ゲージ|奥义值|奥义槽|\bcharge bar\b)[^/]*(
 const CHARGE_LOSS_OR_RATE = /上昇量|上升量|最大値|最大值|消費|消耗|DOWN|減少|减少|\bbar gain\b|\bconsum/i;
 const INSTANT_CA = /即座に奥義|(?:立即|立刻|即时|即刻)发动奥义|\bcharge attack (?:is )?ready\b|\binstantly (?:ready|use)/i;
 const SURE_TA = /必ずトリプルアタック|必定三连|必TA|\bguaranteed (?:triple attack|TA)\b/i;
-const EXTRA_ATTACK = /ターン(?:経過|進行)なし[^/]*攻撃|不经过回合[^/]*攻击|\battack[^/]*without using (?:up )?a turn/i;
-const HEAL = /HP(?:を)?(?:大幅)?回復|(?:恢复|回复)[^/]{0,6}HP|HP[^/]{0,4}(?:恢复|回复)|\bheal|\brestor\w* [^/]*HP/i;
+const EXTRA_ATTACK = /ターン(?:経過|進行)(?:なし|無し|せず)[^/]*攻撃|不经过回合[^/]*攻击|\battack[^/]*without using (?:up )?a turn/i;
+/** 「再攻击」。写了次数的取次数，没写的（「攻撃行動が増加」）按 2 次。 */
+const MULTI_ATTACK =
+  /(?:攻撃行動|攻击行动)(?:を|进行)?(\d)[回次]|(\d)[回次](?:的)?(?:攻撃行動|攻击行动)|(?:攻撃行動|攻击行动)(?:が|的?次数)?(?:増加|增加)|再(?:次)?(?:攻撃|攻击)|(\d)[回次](?:攻撃|攻击)(?:効果|效果|状態|状态)|\bstrikes? (?:twice|(\d) times)|\bdouble strike\b/i;
+const HEAL = /HP(?:を)?(?:大幅)?回復|HPが最大値|(?:恢复|回复)[^/]{0,6}HP|HP[^/]{0,4}(?:恢复|回复)|\bheal|\brestor\w* [^/]*HP/i;
 const CANCEL_OMEN = /予兆[^/]{0,4}(?:解除|無効)|预兆解除|解除预兆|\bcancel\w* [^/]*omen/i;
 
 const DEFENSE_WORDS = {
@@ -89,15 +98,17 @@ export function countHits(clause) {
 
 export function countDispels(clause) {
   const match = DISPEL_JA.exec(clause) ?? DISPEL_ZH.exec(clause) ?? DISPEL_EN.exec(clause);
-  if (!match) return /ディスペル|\bdispel\b/i.test(clause) ? 1 : 0;
+  // 「ディスペルガード」是防驱散，不是驱散。
+  if (!match) return /ディスペル(?!ガード)|\bdispel\b/i.test(clause) ? 1 : 0;
   if (/全て|すべて|全部|所有|all/i.test(match[1] ?? '')) return ALL_BUFFS;
   return Number(match[1]) || 1;
 }
 
-/** 叫不出名字的弱体也算一个：指向敌人的「××DOWN」或「××効果」。 */
+/** 叫不出名字的弱体也算一个：指向敌人的「××DOWN」「××効果」「××Lv 上昇」。连击率下降是二连、三连各一个。 */
 function countDebuffs(clause, statuses) {
   if (statuses.length > 0) return statuses.length;
-  return /DOWN|(?:効果|效果|状態|状态)(?:を付与)?(?:\(.*\))?$|\binflict/i.test(clause) ? 1 : 0;
+  if (/連続攻撃確率[^/]*DOWN|连(?:续攻)?击(?:概)?率[^/]*(?:DOWN|下降|降低)|\bmultiattack (?:rate )?down/i.test(clause)) return 2;
+  return /DOWN|(?:効果|效果|状態|状态)(?:を付与)?(?:\(.*\))?$|Lv[^/]*上[昇升]|\binflict/i.test(clause) ? 1 : 0;
 }
 
 const CLAUSE_SEPARATOR = /[\n/。;]|(?<=\S)、(?=\S)|\.\s/;
@@ -117,7 +128,7 @@ function splitClauses(rawText) {
 
 /**
  * 每个分句说的是谁：没提到的沿用上一句的，一开始看技能的颜色。
- * @returns {{clause: string, side: 'enemy'|'party'|'self', mentioned: 'enemy'|'party'|'self'|null}[]}
+ * @returns {{clause: string, side: 'enemy'|Reach, mentioned: 'enemy'|Reach|null}[]}
  */
 export function clausesOf(rawText, iconType) {
   let side = iconType === 1 || iconType === 4 ? 'enemy' : 'self';
@@ -135,12 +146,29 @@ export const mentionsHeal = (clause) => HEAL.test(clause);
 export const mentionsSureTa = (clause) => SURE_TA.test(clause);
 export const mentionsInstantCa = (clause) => INSTANT_CA.test(clause);
 export const mentionsExtraAttack = (clause) => EXTRA_ATTACK.test(clause);
+/** 「再攻击」一共出手几次，没提到是 0。 */
+export function multiAttackIn(clause) {
+  const match = MULTI_ATTACK.exec(clause);
+  return match ? Math.max(2, firstNumber(match) ?? 2) : 0;
+}
 export const mentionsOmenCancel = (clause) => CANCEL_OMEN.test(clause);
 export const isPlain = (clause) => /無属性|无属性|\bplain\b/i.test(clause);
 /** 「2回発動」：整个技能重复几次，没写是 1。 */
 export const repeatIn = (clause) => (/\btwice\b/i.test(clause) ? 2 : (firstNumber(REPEAT.exec(clause)) ?? 1));
 /** 提到的防守手段，见 DEFENSES。 */
 export const defensesIn = (clause) => Object.keys(DEFENSE_WORDS).filter((defense) => DEFENSE_WORDS[defense].test(clause));
+
+/** 「除自己以外」当作全队都加、自己再扣掉。只给主角的当作给自己，技能多半就是主角的。 */
+function addCharge(charge, reach, amount) {
+  if (reach === 'party' || reach === 'others') charge.party += amount;
+  if (reach === 'others') charge.self -= amount;
+  if (reach === 'self' || reach === 'leader') charge.self += amount;
+}
+
+/** 某个效果管不管得到这个人。 @param {Reach|null} reach @param {{isUser: boolean, isLeader: boolean}} who */
+export function reaches(reach, { isUser, isLeader }) {
+  return reach === 'party' || (reach === 'self' && isUser) || (reach === 'others' && !isUser) || (reach === 'leader' && isLeader);
+}
 
 /**
  * @param {string} rawText 技能说明原文
@@ -158,6 +186,7 @@ export function parseSkill(rawText, iconType) {
     instantCa: null,
     ta: null,
     extraAttack: null,
+    multiAttack: null,
     defenses: [],
     heal: iconType === 2,
     cancelsOmen: false,
@@ -165,12 +194,17 @@ export function parseSkill(rawText, iconType) {
 
   let repeat = 1;
   for (const { clause, side, mentioned } of clausesOf(rawText, iconType)) {
-    const ownSide = side === 'party' ? 'party' : 'self';
+    const reach = side === 'enemy' ? 'self' : side;
 
     repeat = Math.max(repeat, repeatIn(clause));
     if (mentionsOmenCancel(clause)) effect.cancelsOmen = true;
     if (mentionsExtraAttack(clause)) {
-      effect.extraAttack = ownSide;
+      effect.extraAttack = reach;
+      continue;
+    }
+    const strikes = multiAttackIn(clause);
+    if (strikes > 0) {
+      effect.multiAttack = { reach, count: strikes };
       continue;
     }
 
@@ -189,10 +223,10 @@ export function parseSkill(rawText, iconType) {
       effect.statuses.push(...statuses);
       effect.debuffs += countDebuffs(clause, statuses);
     } else {
-      effect.charge[ownSide] += chargeIn(clause);
+      addCharge(effect.charge, reach, chargeIn(clause));
       if (mentionsHeal(clause)) effect.heal = true;
-      if (mentionsInstantCa(clause)) effect.instantCa = ownSide;
-      if (mentionsSureTa(clause)) effect.ta = ownSide;
+      if (mentionsInstantCa(clause)) effect.instantCa = reach;
+      if (mentionsSureTa(clause)) effect.ta = reach;
     }
   }
 

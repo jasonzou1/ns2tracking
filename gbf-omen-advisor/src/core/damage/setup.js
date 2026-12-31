@@ -74,8 +74,8 @@ function potencyOf(book, key, hits, { potencies, inferred }) {
 }
 
 function toTeamSkill({ id, name, text, iconType, recastMax }, known) {
-  const { charge, ta, instantCa, hits } = parseSkill(text, iconType);
-  const skill = { id, name, recastMax, charge, ta, instantCa, damage: 0 };
+  const { charge, ta, instantCa, multiAttack, hits } = parseSkill(text, iconType);
+  const skill = { id, name, recastMax, charge, ta, instantCa, multiAttack, damage: 0 };
   const strength = potencyOf('skills', id, Math.max(1, hits), known);
   if (strength.basis !== 'typical') return { ...skill, ...strength };
   const samples = known.learned.skills[id]?.samples ?? [];

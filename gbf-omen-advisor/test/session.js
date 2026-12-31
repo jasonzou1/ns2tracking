@@ -37,10 +37,13 @@ export function createSession(settings = {}) {
   };
 }
 
+/** 接口里的 CT 是倒着数的：一共 `ctMax` 格，亮了 `ct` 格。 */
+export const rawCt = (ct, ctMax) => ({ recast: String(ctMax + 1 - ct), recastmax: String(ctMax + 1) });
+
 /** 换成指定的敌人；hp 是百分比。 */
 export function bossWith({ names, hpMax, hp = 100, ct = 0, ctMax = 3, enemyId = names[0] }) {
   const { boss } = startResponse();
   const [ja, en = ja] = names;
-  const param = { ...boss.param[0], name: { ja, en }, enemy_id: enemyId, hpmax: hpMax, hp: (hpMax * hp) / 100, recast: String(ct), recastmax: String(ctMax) };
+  const param = { ...boss.param[0], name: { ja, en }, enemy_id: enemyId, hpmax: hpMax, hp: (hpMax * hp) / 100, ...rawCt(ct, ctMax) };
   return { boss: { ...boss, param: [param] } };
 }

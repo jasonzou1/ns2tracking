@@ -67,8 +67,9 @@ function createClock(state, boss, shown, ownLoss) {
       }
       case 'ct': {
         const enter = untilRange(trigger);
-        if (enter === null || boss.ctMax <= 0) return null;
-        const untilFull = isCtShown ? boss.ctMax : Math.max(1, boss.ctMax - boss.ct);
+        if (enter === null || boss.ctMax === null) return null;
+        // 这回合放完就清空，下回合从 0 格重新攒。
+        const untilFull = isCtShown ? boss.ctMax + 1 : Math.max(1, boss.ctMax - boss.ct);
         const turns = whileInRange(trigger, Math.max(enter, untilFull));
         return turns && { turns, trigger };
       }

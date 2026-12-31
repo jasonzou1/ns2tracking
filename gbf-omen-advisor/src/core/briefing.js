@@ -16,6 +16,8 @@ const LEVEL_SOURCES = {
   guide: '按攻略',
   danger: '现在的 HP 防御也扛不住',
   record: '按以前挨打的记录',
+  comment: '按说明里写的伤害',
+  effect: '附带的效果很麻烦',
   text: '说明里写着会直接倒下',
   default: '没有资料，先当作要解',
 };
@@ -34,8 +36,9 @@ const OUTCOME_LABELS = { safe: '扛得住', guard: '要防御', down: '会倒下
 const THREAT_BASIS = {
   record: '按以前没解掉时受到的伤害估计',
   fixed: '固定伤害，防御挡不住',
-  estimate: '按敌人普攻的实际伤害 × 倍数估计，没算减伤',
+  estimate: '按敌人普攻的实际伤害 × 倍数估计',
 };
+const SHIELDED = '身上的无敌、回避、减伤已经算进去了；没认出来的状态没有算';
 
 /** 一句话结论。 */
 function summarizeThreat({ basis, picksSome, members }) {
@@ -46,22 +49,25 @@ function summarizeThreat({ basis, picksSome, members }) {
   if (guard) return `${guard}${whom}要防御才扛得住`;
   if (basis === 'unknown') return '没有这一招的伤害资料，挨过一次就会记下来';
   if (basis === 'unmeasured') return '还没挨过敌人的普攻，换算不出具体伤害';
-  return `都扛得住，最多受到 ${formatCount(Math.max(...members.map(({ worst }) => worst)))}`;
+  const most = Math.max(...members.map(({ worst }) => worst));
+  return most > 0 ? `都扛得住，最多受到 ${formatCount(most)}` : '身上的状态能全部挡掉，不会受到伤害';
 }
 
 /** @param {import('./incoming.js').Threat} threat */
 export function viewThreat(threat) {
   const { basis, members, outcome } = threat;
-  if (members.length === 0 || members.every(({ worst }) => worst === 0)) return null;
+  const isShielded = members.some(({ shields }) => shields.length > 0);
+  if (members.length === 0 || (!isShielded && members.every(({ worst }) => worst === 0))) return null;
   // 差得不多就不写范围。
   const range = ({ expected, worst }) =>
     worst > expected * 1.05 ? `${formatCount(expected)}～${formatCount(worst)}` : formatCount(expected);
   return {
     outcome,
     summary: summarizeThreat(threat),
-    basis: THREAT_BASIS[basis] ?? '',
+    basis: [THREAT_BASIS[basis], isShielded && SHIELDED].filter(Boolean).join('。'),
     members: members.filter(({ expected }) => expected !== null).map((member) => ({
       name: member.name,
+      shields: member.shields,
       hp: formatCount(member.hp),
       damage: range(member),
       guarded: formatCount(member.guarded),
@@ -111,12 +117,12 @@ function describeKeep(state, { key, pos, item }) {
 }
 
 function viewUpcomingOmen(state, omen) {
-  const { guide, entry, variants, verdict, keep, needsCharge } = omen;
+  const { guide, entry, variants, verdict, keep, needsCharge, hurt } = omen;
   return {
     names: [{ name: guide?.zh ?? entry.name, original: guide ? (entry?.name ?? guide.names[0]) : '' }],
     level: verdict === 'uncancellable' ? null : viewLevel(omen),
     needs: verdict === 'uncancellable' ? '不能解除' : describeVariants(variants.map(conditionsOf)) || entry.texts.join(' / '),
-    hurt: guide?.hurt.map(describeHurt) ?? [],
+    hurt: hurt.map(describeHurt),
     record: entry && entry.cancelled + entry.fired > 0 ? { cancelled: entry.cancelled, fired: entry.fired } : null,
     readiness: describeReadiness(omen),
     keep: [...keep.map((candidate) => describeKeep(state, candidate)), ...(needsCharge ? ['奥义槽'] : [])],

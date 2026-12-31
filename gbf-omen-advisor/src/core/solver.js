@@ -10,7 +10,7 @@ import { FATAL_CHAIN_ID, FATAL_CHAIN_KEY, isFatalChainReady, isSkillReady, ready
 import { createContribution, measure, skillUseOf } from './contribution.js';
 import { CHAIN_CHARGE } from './damage/simulate.js';
 import { average as averageOf, estimate, recall, situationOf } from './learner.js';
-import { parseSkill } from './skill-parser.js';
+import { parseSkill, reaches } from './skill-parser.js';
 
 /**
  * @typedef {'safe'|'average'} Mode safe 用偏低的估计值，average 用平均值
@@ -198,11 +198,13 @@ function buildMember(member, pos, { state, learned }, { conditions, needs, mode 
   });
   return {
     pos,
+    isLeader: member.index === 0,
     charge: member.charge,
     chargeMax: member.chargeMax,
     caCost: member.caCost,
     caAllowed: member.caAllowed && !member.caSealed,
     sureTa: member.sureTaTurn === state.turn,
+    attackCount: member.attackCount,
     attackGain,
     taGain,
     caGain,
@@ -245,36 +247,45 @@ function buildProblem(context, conditions, needs, targets, mode) {
 
 const addInto = (target, added) => added.forEach((value, i) => (target[i] += value));
 const zeros = (length) => new Array(length).fill(0);
-const reaches = (side, candidate, member) => side === 'party' || (side === 'self' && candidate.pos === member.pos);
+const isFor = (reach, candidate, member) => reaches(reach, { isUser: candidate.pos === member.pos, isLeader: member.isLeader });
+/** 这回合出手几次。几个「再攻击」不会叠加，取次数最多的。 */
+const attackCountOf = (member, chosen) =>
+  chosen.reduce((most, candidate) => {
+    const { multiAttack } = candidate.effect;
+    return multiAttack && isFor(multiAttack.reach, candidate, member) ? Math.max(most, multiAttack.count) : most;
+  }, member.attackCount);
 
 /**
  * 模拟按下攻击之后前排依次行动的结果。
  * @param {object} problem
  * @param {Candidate[]} chosen 攻击前使用的行动
  * @param {boolean} caOn 奥义开关
+ * @returns {{gain: number[], moves: {pos: number, move: 'ca'|'ta'|'attack', count: number}[]}} move 是第一次出手的动作，count 是一共出手几次
  */
 function simulateAttack(problem, chosen, caOn) {
   const gain = zeros(problem.needs.length);
   const moves = [];
   let chain = 0;
   for (const member of problem.members) {
-    const sureTa = member.sureTa || chosen.some((candidate) => reaches(candidate.effect.ta, candidate, member));
+    const sureTa = member.sureTa || chosen.some((candidate) => isFor(candidate.effect.ta, candidate, member));
     const attackGain = sureTa ? member.taGain : member.attackGain;
-    for (const candidate of chosen) if (reaches(candidate.effect.extraAttack, candidate, member)) addInto(gain, attackGain);
+    for (const candidate of chosen) if (isFor(candidate.effect.extraAttack, candidate, member)) addInto(gain, attackGain);
 
     const boost = chosen.reduce(
       (sum, { effect, pos }) => sum + effect.charge.party + (pos === member.pos ? effect.charge.self : 0),
       chain * CHAIN_CHARGE,
     );
-    const charged = chosen.some((candidate) => reaches(candidate.effect.instantCa, candidate, member));
-    const isReady = charged || Math.min(member.chargeMax, member.charge + boost) >= member.caCost;
-    if (caOn && member.caAllowed && isReady) {
-      addInto(gain, member.caGain);
-      chain += 1;
-      moves.push({ pos: member.pos, move: 'ca' });
-    } else {
-      addInto(gain, attackGain);
-      moves.push({ pos: member.pos, move: sureTa ? 'ta' : 'attack' });
+    let isCharged = chosen.some((candidate) => isFor(candidate.effect.instantCa, candidate, member));
+    let charge = Math.min(member.chargeMax, member.charge + boost);
+    const count = attackCountOf(member, chosen);
+    for (let i = 0; i < count; i += 1) {
+      const isRelease = caOn && member.caAllowed && (isCharged || charge >= member.caCost);
+      if (i === 0) moves.push({ pos: member.pos, move: isRelease ? 'ca' : sureTa ? 'ta' : 'attack', count });
+      addInto(gain, isRelease ? member.caGain : attackGain);
+      if (!isRelease) continue;
+      if (i === 0) chain += 1;
+      charge = Math.max(0, charge - member.caCost);
+      isCharged = false;
     }
   }
   if (chain >= 2) addInto(gain, problem.chainGain);
@@ -285,10 +296,11 @@ function simulateAttack(problem, chosen, caOn) {
 function attackCeiling(problem, caOn) {
   const ceiling = zeros(problem.needs.length);
   for (const member of problem.members) {
-    const extras = problem.candidates.filter((candidate) => reaches(candidate.effect.extraAttack, candidate, member)).length;
+    const extras = problem.candidates.filter((candidate) => isFor(candidate.effect.extraAttack, candidate, member)).length;
+    const count = attackCountOf(member, problem.candidates);
     const bestSwing = member.attackGain.map((value, i) => Math.max(value, member.taGain[i]));
     ceiling.forEach((_, i) => {
-      ceiling[i] += Math.max(bestSwing[i], caOn && member.caAllowed ? member.caGain[i] : 0) + extras * bestSwing[i];
+      ceiling[i] += count * Math.max(bestSwing[i], caOn && member.caAllowed ? member.caGain[i] : 0) + extras * bestSwing[i];
     });
   }
   if (caOn) addInto(ceiling, problem.chainGain);
@@ -315,7 +327,7 @@ export function isSatisfied({ needs, targets }, gain) {
 }
 
 const isBooster = ({ effect }) =>
-  effect.charge.self + effect.charge.party > 0 || Boolean(effect.instantCa ?? effect.ta ?? effect.extraAttack);
+  effect.charge.self + effect.charge.party > 0 || Boolean(effect.instantCa ?? effect.ta ?? effect.extraAttack ?? effect.multiAttack);
 
 /** 单位代价推进得越多排得越前，搜索能更早找到好方案。 */
 function byEfficiency(needs) {

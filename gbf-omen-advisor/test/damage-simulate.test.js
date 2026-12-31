@@ -62,9 +62,22 @@ describe('模拟引擎', () => {
     assert.deepEqual(totalsOf([actor({ sureTa: true })], { turns: 2 }), [300, 400]);
   });
 
+  it('「再攻击」这回合出手几次：先放奥义再普攻，攒满了又能放', () => {
+    assert.deepEqual(totalsOf([actor({ attackCount: 3 })], { turns: 2 }), [300, 400], '已经有的只管第一回合');
+    const again = (reach, count = 2) => skill({ multiAttack: { reach, count } });
+    assert.deepEqual(totalsOf([actor({ skills: [again('self')] }), actor()]), [300]);
+    assert.deepEqual(totalsOf([actor({ skills: [again('others')] }), actor(), actor()]), [500]);
+    assert.deepEqual(totalsOf([actor({ isLeader: true }), actor({ skills: [again('leader', 3), again('party')] })]), [500], '不叠加，取次数多的');
+    assert.deepEqual(totalsOf([actor({ charge: 100, attackCount: 2 })], { turns: 1 }), [1_100]);
+    assert.deepEqual(totalsOf([actor({ charge: 200, chargeMax: 200, attackCount: 3 })], { turns: 1 }), [2_100]);
+    assert.deepEqual(totalsOf([actor({ charge: 90, attackCount: 2 })], { turns: 1 }), [1_100], '第一次普攻攒满，第二次放奥义');
+    const { moves } = simulate({ actors: [actor({ charge: 100, attackCount: 2 }), actor()], chain }, { runs: 1 });
+    assert.deepEqual(moves, [{ move: 'ca', count: 2 }, { move: 'attack', count: 1 }]);
+  });
+
   it('记下每个人打了多少、第一回合各做了什么', () => {
     const result = simulate({ actors: [actor({ charge: 100 }), actor({ sureTa: true }), actor()], chain }, { runs: 10 });
-    assert.deepEqual(result.moves, ['ca', 'ta', 'attack']);
+    assert.deepEqual(result.moves, ['ca', 'ta', 'attack'].map((move) => ({ move, count: 1 })));
     assert.deepEqual(result.actors, [
       { attack: 0, ca: 1_000, skill: 0 },
       { attack: 300, ca: 0, skill: 0 },

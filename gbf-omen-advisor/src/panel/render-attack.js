@@ -4,7 +4,12 @@
 import { card, foldable, h, table } from './dom.js';
 
 const describeReach = ({ percent, chance }) => (chance === null ? `会打到 HP ${percent}%` : `约 ${chance}% 的机会打到 HP ${percent}%`);
-const describeLeft = (hpAfter) => (hpAfter === 0 ? '应该能打倒敌人' : `敌人剩约 ${hpAfter}%`);
+
+function describeLeft({ hpAfter, winChance }) {
+  if (winChance === 100) return '应该能打倒敌人';
+  if (winChance !== null) return `约 ${winChance}% 的机会打倒敌人`;
+  return `敌人剩约 ${hpAfter}%`;
+}
 
 const renderCrossed = (crossed) =>
   crossed.map(({ percent, chance, names, isDangerous }) =>
@@ -23,16 +28,17 @@ export function renderOutlook(outlook) {
   return h(
     'div',
     { className: 'outlook' },
-    h('p', {}, '照这样打预计造成 ', h('strong', {}, damage), ' 伤害', range && `（${range}）`, hpAfter !== null && `，${describeLeft(hpAfter)}`),
+    h('p', {}, '照这样打预计造成 ', h('strong', {}, damage), ' 伤害', range && `（${range}）`, hpAfter !== null && `，${describeLeft(outlook)}`),
     renderCrossed(crossed),
   );
 }
 
 /** 开关奥义之后的另一种结果。 */
-function renderOther({ caOn, damage, hpAfter, crossed }, isCrossingNow) {
+function renderOther(other, isCrossingNow) {
+  const { caOn, damage, hpAfter, winChance, crossed } = other;
   const [line] = crossed;
-  const reach = line ? `，${describeReach(line)}` : isCrossingNow ? '，不会过线' : '';
-  return h('p', { className: 'muted' }, `${caOn ? '打开' : '关掉'}奥义的话：${damage}`, hpAfter !== null && `，${describeLeft(hpAfter)}`, reach);
+  const reach = line ? `，${describeReach(line)}` : isCrossingNow && winChance !== 100 ? '，不会过线' : '';
+  return h('p', { className: 'muted' }, `${caOn ? '打开' : '关掉'}奥义的话：${damage}`, hpAfter !== null && `，${describeLeft(other)}`, reach);
 }
 
 function renderMembers({ members, chain }) {
@@ -50,7 +56,7 @@ export function renderAttack(attack, actions) {
   return card(
     'attack',
     h('h2', {}, '现在按攻击'),
-    h('p', { className: 'total' }, h('strong', {}, damage), hpAfter !== null && h('span', {}, describeLeft(hpAfter))),
+    h('p', { className: 'total' }, h('strong', {}, damage), hpAfter !== null && h('span', {}, describeLeft(attack))),
     range && h('p', { className: 'detail' }, `八成的情况落在 ${range}，只算你自己打的`),
     renderCrossed(crossed),
     other && renderOther(other, crossed.length > 0),

@@ -4,6 +4,8 @@ import { attack, bossTurn, chargeAttack, hit, member, omen } from './fixtures.js
 import { bossWith, createSession } from './session.js';
 
 const NAMES = ['剣士', '術士', '歌姫', '盾騎士'];
+/** 主角在面板上不写昵称。 */
+const SHOWN = ['主角', ...NAMES.slice(1)];
 const party = (charges, extra = {}) => ({
   player: { param: NAMES.map((name, i) => member(name, { recast: String(charges[i]), leader: i === 0 ? 1 : 0, ...extra })) },
 });
@@ -30,7 +32,7 @@ describe('现在按攻击能打多少', () => {
     const { attack: view } = session.attack([...everyone(2, 1_000_000), bossTurn], { turn: 6 });
     assert.deepEqual([view.damage, view.hpAfter, view.chain, view.doubt], ['800 万', HALF, '', '']);
     assert.match(view.range, /^7\d\d 万～8\d\d 万$/);
-    assert.deepEqual(view.members.map(({ name, move, basis }) => [name, move, basis]), NAMES.map((name) => [name, '普攻', '实测 1 次']));
+    assert.deepEqual(view.members.map(({ name, move, basis }) => [name, move, basis]), SHOWN.map((name) => [name, '普攻', '实测 1 次']));
     assert.equal(view.other, null, '没有人能放奥义，开关奥义没有区别');
   });
 
@@ -57,7 +59,7 @@ describe('现在按攻击能打多少', () => {
     session.attack([...everyone(1, 1_000_000), bossTurn], { turn: 6 });
     const charged = session.start(null, { ...party([100, 90, 0, 0]), turn: 7 }).attack;
     assert.deepEqual(charged.members.map(({ move }) => move), ['奥义', '奥义', '普攻', '普攻']);
-    assert.equal(charged.doubt, '还没见过剣士的奥义、術士的奥义，先按大概的水平估计，打过一次就准了。');
+    assert.equal(charged.doubt, '还没见过主角的奥义、術士的奥义，先按大概的水平估计，打过一次就准了。');
     assert.deepEqual([charged.members[0].damage, charged.members[0].basis], ['400 万', '粗估'], '一次奥义约顶四击普攻');
     assert.deepEqual([charged.other.caOn, charged.other.damage], [false, '400 万']);
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { FATAL_CHAIN_KEY, isFatalChainReady, isReady, isSkillReady, projectState, readySummons, reduceBattle } from '../src/core/battle-state.js';
 import { measure } from '../src/core/contribution.js';
-import { attack, abilityResponse, bossTurn, hit, member, omen, startResponse } from './fixtures.js';
+import { abilities, attack, abilityResponse, bossTurn, hit, member, omen, startResponse } from './fixtures.js';
 
 const start = (overrides) => reduceBattle(null, { endpoint: 'start', request: null, response: startResponse(overrides) });
 const useSkill = (state, id, scenario, status) =>
@@ -16,14 +16,20 @@ describe('战斗状态', () => {
     const { state } = start();
     assert.equal(state.turn, 5);
     assert.deepEqual(
-      state.bosses.map(({ name, hp, ct, ctMax }) => ({ name, hp, ct, ctMax })),
-      [{ name: '試練の竜', hp: 600_000_000, ct: 3, ctMax: 3 }],
+      state.bosses.map(({ name, hp, element, ct, ctMax }) => ({ name, hp, element, ct, ctMax })),
+      [{ name: '試練の竜', hp: 600_000_000, element: 6, ct: 2, ctMax: 2 }],
     );
     assert.deepEqual(state.formation, [0, 1, 2, 3]);
     assert.equal(state.skills.length, 10);
     assert.equal(state.skills[0].member, 0);
     assert.equal(state.summons.length, 3);
     assert.deepEqual(state.omens, []);
+  });
+
+  it('主角不记玩家的昵称', () => {
+    const { state } = start({ player: { param: [member('玩家的昵称', { leader: 1 }), member('術士')] } });
+    assert.deepEqual(state.members.map(({ name }) => name), ['主角', '術士']);
+    assert.ok(!JSON.stringify(state).includes('"玩家的昵称"'));
   });
 
   it('开场预兆在 status 里时也能读到', () => {
@@ -87,7 +93,7 @@ describe('战斗状态', () => {
     const { state } = start();
     const scenario = [
       { cmd: 'recast', to: 'player', pos: 1, value: 100, max: 100 },
-      { cmd: 'recast', to: 'boss', pos: 0, value: 1, max: 3 },
+      { cmd: 'recast', to: 'boss', pos: 0, value: 2, max: 3 },
       { cmd: 'die', to: 'player', pos: 3 },
       { cmd: 'replace', to: 'player', pos: 3, npc: 4 },
       { cmd: 'recast', to: 'player', pos: 3, value: 55, max: 100 },
@@ -101,6 +107,37 @@ describe('战斗状态', () => {
     assert.deepEqual(after.formation, [0, 1, 2, 4]);
     assert.equal(after.members[4].charge, 55);
     assert.equal(after.members[2].alive, true);
+  });
+
+  it('CT 在接口里是倒着数的：刚放完特殊技是最大值，减到 1 就满了', () => {
+    const { param } = startResponse().boss;
+    const ctOf = (raw) => {
+      const [{ ct, ctMax }] = start({ boss: { param: [{ ...param[0], ...raw }] } }).state.bosses;
+      return [ct, ctMax];
+    };
+    assert.deepEqual(['3', '2', '1', '0'].map((recast) => ctOf({ recast, recastmax: '3' })), [[0, 2], [1, 2], [2, 2], [2, 2]]);
+    assert.deepEqual(ctOf({ recast: '1', recastmax: '1' }), [0, 0], '每回合都放');
+    assert.deepEqual(ctOf({ recast: undefined, recastmax: undefined }), [0, null], '没有 CT');
+
+    const step = (entry) => attackWith(start().state, [entry]).state.bosses[0];
+    assert.equal(step({ cmd: 'boss_gauge', pos: 0, hp: 1, recast: 3, recastmax: 3 }).ct, 0);
+    assert.deepEqual([step({ cmd: 'boss_gauge', pos: 0, hp: 1 }).ct, step({ cmd: 'recast', to: 'boss', pos: 0, value: 3 }).ct], [2, 0], '没写的不变');
+    assert.deepEqual(step({ cmd: 'recast', to: 'boss', pos: 0, value: 4, max: '6' }), { ...step({ cmd: 'x' }), ct: 2, ctMax: 5 }, '上限也会变');
+  });
+
+  it('「再攻击」记下要出手几次，状态没了就恢复', () => {
+    const { state } = start();
+    const say = (texts) => ({ cmd: 'message', data: { player: Object.fromEntries(texts.map((text, pos) => [pos, text ? [{ pos, type: 1, text, status: '6107' }] : []])) } });
+    const has = (pos, ...ids) => ({ cmd: 'condition', to: 'player', pos, condition: { buff: ids.map((status) => ({ status })) } });
+    const counts = ({ members }) => members.slice(0, 4).map(({ attackCount }) => attackCount);
+    const both = [say(['再攻撃', '三回攻撃', '', 'Triple Strike']), has(1), has(0, '6107'), has(1, '1019', '6107'), has(2, '6107_1')];
+    const strong = useSkill(state, 201, both).state;
+    assert.deepEqual(counts(strong), [2, 3, 2, 1], '没看到提示按 2 次；有提示却没有这个状态不算');
+
+    const reloaded = reduceBattle(strong, { endpoint: 'start', request: null, response: startResponse({ player: { param: [['6107'], ['6107'], [], []].map((ids, i) => member(`队员${i}`, { condition: { buff: ids.map((status) => ({ status })) } })) } }) }).state;
+    assert.deepEqual(counts(reloaded), [2, 3, 1, 1], '刷新页面后还记得是几次');
+    assert.deepEqual(counts(projectState(strong, 1)), [1, 1, 1, 1], '只管这一回合');
+    assert.deepEqual(counts(attackWith(strong, [bossTurn, has(0), has(1), has(2)], { turn: 6 }).state), [1, 1, 1, 1]);
   });
 
   it('奥义开关与防御按玩家的操作更新', () => {
@@ -178,6 +215,22 @@ describe('我方受到的伤害', () => {
     assert.deepEqual([after.members[0].normalHits, after.members[1].normalHits, after.members[0].hp], [[], [5_000], 29_900]);
   });
 
+  it('身上有减伤时，记的是减伤之前的伤害；被封顶的看不出来，不记', () => {
+    const names = { 71: { name: '闇属性ダメージカット(50%)' }, 72: { detail: '闇属性ダメージの最大値を3,000に固定' } };
+    const wearing = (status) => ({ condition: { buff: [{ status }], debuff: [], num: 0 } });
+    const response = startResponse({
+      special_skill_indicate: [omen(['敵に30回ダメージ'])],
+      player: { param: [member('剣士', wearing('71')), member('術士', wearing('72')), member('歌姫')] },
+      formation: ['0', '1', '2'],
+    });
+    const { state } = reduceBattle(null, { endpoint: 'start', request: null, response }, names);
+    const hits = [[0, 2_000, 1], [1, 3_000, 1], [2, 4_000, 1]];
+    const event = { endpoint: 'normal_attack_result', request: {}, response: abilityResponse([bossAttack(...hits), bossSuper(...hits)], { turn: 6 }) };
+    const { state: after, outcome } = reduceBattle(state, event, names);
+    assert.deepEqual(after.members.map(({ normalHits }) => normalHits), [[4_000], [], [4_000]]);
+    assert.deepEqual(outcome.fired[0].taken, { average: 4_000, max: 4_000 });
+  });
+
   it('没解掉的预兆记下实际打了多少，多段和附带的固定伤害算在一起', () => {
     const { state } = start({ special_skill_indicate: [omen(['敵に30回ダメージ'])] });
     const extra = { cmd: 'damage', to: 'player', list: [{ pos: 1, value: 6_000, hp: 0 }] };
@@ -207,6 +260,14 @@ describe('这场战斗的经过', () => {
     const reload = (overrides) => reduceBattle(next, { endpoint: 'start', request: null, response: startResponse({ turn: 6, ...overrides }) }).state;
     assert.deepEqual([reload().trail.length, reload().members[0].normalHits], [2, [3_000]]);
     assert.deepEqual([reload({ raid_id: 90002 }).trail.length, reload({ raid_id: 90002 }).members[0].normalHits], [1, []]);
+  });
+
+  it('记住上状态时跳出来的名字，刷新页面不丢', () => {
+    const message = { cmd: 'message', data: { player: [[{ status: '10281', text: '無敵', type: 1 }]], boss: [[{ status: '7001', text: '防御DOWN', type: 2 }]] } };
+    const { state } = useSkill(start().state, 101, [message]);
+    assert.deepEqual([state.members[0].labels, state.bosses[0].labels], [{ 10281: '無敵' }, { 7001: '防御DOWN' }]);
+    const reloaded = reduceBattle(state, { endpoint: 'start', request: null, response: startResponse() }).state;
+    assert.deepEqual([reloaded.members[0].labels, reloaded.bosses[0].labels], [{ 10281: '無敵' }, { 7001: '防御DOWN' }]);
   });
 
   it('变换形态后名字跟着换', () => {
@@ -263,6 +324,16 @@ describe('可用判断', () => {
     });
     const ready = state.skills.filter((skill) => isSkillReady(state, skill)).map(({ id }) => id);
     assert.deepEqual(ready, ['102', '103', '301', '302']);
+  });
+
+  it('要先攒够什么才能用的技能，没攒够时不可用', () => {
+    const ability = abilities();
+    const [{ ...locked }] = ability[1].list[1];
+    ability[1].list[1] = [{ ...locked, requirement_result_flag: false }];
+    ability[1].list[2] = [{ ...ability[1].list[2][0], requirement_result_flag: true }];
+    const { state } = start({ ability });
+    const readyOf = (wanted) => isSkillReady(state, state.skills.find(({ id }) => id === wanted));
+    assert.deepEqual(['101', '102', '103'].map(readyOf), [false, true, true]);
   });
 
   it('召唤看 CD、每回合次数和主角状态，用过的支援石不可用', () => {

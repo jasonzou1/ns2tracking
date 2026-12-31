@@ -28,6 +28,16 @@ describe('技能说明解析', () => {
   check('味方全体のHPを回復/弱体効果を1つ回復', GREEN, { heal: true, debuffs: 0 });
   check('味方全体に全属性ダメージカット(70%)/被ダメージ無効(1回)', YELLOW, { defenses: ['cut', 'nullify'], hits: 0 });
   check('自分の攻撃UP/防御DOWN', YELLOW, { debuffs: 0 });
+  check('敵に3回水属性ダメージ/自分がターン進行時に攻撃行動を2回行う', RED, { hits: 3, multiAttack: { reach: 'self', count: 2 }, extraAttack: null });
+  check('自分以外の水属性キャラがターン進行時に攻撃行動を2回行う', YELLOW, { multiAttack: { reach: 'others', count: 2 } });
+  check('敵に15回ダメージ/主人公に再攻撃効果', RED, { hits: 15, multiAttack: { reach: 'leader', count: 2 } });
+  check('味方全体に再攻撃効果', YELLOW, { multiAttack: { reach: 'party', count: 2 } });
+  check('自分がターン経過無しで通常攻撃を実行', YELLOW, { extraAttack: 'self', multiAttack: null });
+  check('味方全体にディスペルガード効果', YELLOW, { dispels: 0 });
+  check('自分のHPが最大値の30%分回復', GREEN, { heal: true });
+  check('敵に水属性ダメージ/感電Lvが1上昇', RED, { hits: 1, debuffs: 1 });
+  check('敵の連続攻撃確率DOWN', BLUE, { debuffs: 2 });
+  check('敵に10回自分の有利属性ダメージ/防御DOWN', RED, { hits: 10, debuffs: 1 });
 
   check('对敌方单体造成5次水属性伤害/攻防DOWN(累积)', RED, { hits: 5, debuffs: 2 });
   check('驱散敌方全体1个强化效果/攻击DOWN', BLUE, { dispels: 1, debuffs: 1 });

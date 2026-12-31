@@ -4,11 +4,11 @@
  * 奥义或技能打出伤害时，找同一个人在同一场战斗里、增减益最接近的普攻，配成一条线索。
  * 敌人的防御、武器盘、增益对两边的影响一样，相除就抵消了，剩下的就是倍率。
  */
-import { differences, situationOf } from '../learner.js';
+import { differences, situationAt } from '../learner.js';
 import { characterId, fingerprint, LEADER, traitsKey } from '../party.js';
 
 /** 一场战斗里最多拿多少次出手来配对，够打一二十个回合。 */
-const MAX_STRIKES = 60;
+const MAX_STRIKES = 80;
 /** 每场战斗只留配得最好的几条，免得一场长战斗把别的都挤掉。 */
 const CLUES_PER_BATTLE = 3;
 const CLUES_PER_ENTRY = 8;
@@ -69,9 +69,9 @@ function mainHits(hits) {
 }
 
 /** 奥义一次的伤害，分成几下打的也合在一起。 */
-function wholeCharge(hits, count) {
+function wholeCharge(hits) {
   const values = scaling(hits).map(({ value }) => value);
-  return isMost(values, hits) ? [sum(values) / count] : [];
+  return isMost(values, hits) ? [sum(values)] : [];
 }
 
 /** 技能每一下的伤害。 */
@@ -86,33 +86,40 @@ function sameKind(hits) {
   return isMost(main, hits) ? main : [];
 }
 
-const hitsOf = (contributions, target, source) => contributions.toward(target).hits.filter((hit) => hit.source === source);
+/** 被动、反应顺带打出的不是技能本身的伤害，不算。 */
+const hitsOf = (contributions, target, source) => contributions.toward(target).hits.filter((hit) => hit.source === source && !hit.extra);
 
 /** 这次行动里有哪些能用来反推的数字。 */
-function strikesIn({ action, used, tally, before }, party) {
+function strikesIn(outcome, party) {
+  const { action, used, tally, before } = outcome;
   const found = { normals: [], uses: [] };
-  const describe = (member, target, values) => ({ owner: characterId(member), ...situationOf(before, member, target), values });
+  const describe = (index, target, values, nth = 0) => ({
+    owner: characterId(before.members[index]),
+    ...situationAt(outcome, index, target, nth),
+    values,
+  });
 
   if (action === 'attack') {
-    for (const [pos, { caCount, dealt }] of tally.actors) {
-      const member = before.members[before.formation[pos]];
+    for (const [pos, { actions }] of tally.actors) {
+      const index = before.formation[pos];
+      const member = before.members[index];
       if (!member) continue;
-      const target = dealt.mainTarget();
-      if (caCount === 0) {
-        found.normals.push(describe(member, target, mainHits(hitsOf(dealt, target, 'attack'))));
-        continue;
-      }
-      // 主角的奥义跟着主手武器走，不知道是哪支队伍就没法记。
-      if (characterId(member) === LEADER && !party) continue;
-      const values = wholeCharge(hitsOf(dealt, target, 'ca'), caCount);
-      found.uses.push({ ...describe(member, target, values), book: 'cas', key: traitsKey(characterId(member), party), times: 1 });
+      actions.forEach(({ isCharge, dealt }, nth) => {
+        const target = dealt.mainTarget();
+        if (!isCharge) {
+          found.normals.push(describe(index, target, mainHits(hitsOf(dealt, target, 'attack')), nth));
+        } else if (characterId(member) !== LEADER || party) {
+          // 主角的奥义跟着主手武器走，不知道是哪支队伍就没法记。
+          const values = wholeCharge(hitsOf(dealt, target, 'ca'));
+          found.uses.push({ ...describe(index, target, values, nth), book: 'cas', key: traitsKey(characterId(member), party), times: 1 });
+        }
+      });
     }
   }
-  const user = used?.type === 'skill' ? before.members[used.member] : null;
-  if (user) {
+  if (used?.type === 'skill' && before.members[used.member]) {
     const target = tally.total.mainTarget();
     const values = sameKind(hitsOf(tally.total, target, 'skill'));
-    found.uses.push({ ...describe(user, target, values), book: 'skills', key: used.id, times: values.length });
+    found.uses.push({ ...describe(used.member, target, values), book: 'skills', key: used.id, times: values.length });
   }
   const isUseful = ({ values }) => values.length > 0 && values.every((value) => value > 0);
   return { normals: found.normals.filter(isUseful), uses: found.uses.filter(isUseful) };

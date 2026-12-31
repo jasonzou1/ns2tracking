@@ -88,6 +88,29 @@ describe('战斗回放统计', () => {
     assert.equal(measure(count('hits', { source: 'any', threshold: 2_000_000 }), dealt), 2);
   });
 
+  it('用技能后跟着触发的被动另外标出来，不是技能本身的伤害', () => {
+    const used = { cmd: 'ability', pos: 0, to: 'player', name: '技能' };
+    const passive = { cmd: 'ability', pos: 2, to: 'player', name: '被动' };
+    const damage = (value) => ({ cmd: 'damage', to: 'boss', color: '1', list: [hit(value)] });
+    const { hits } = tallyMain([used, damage(500_000), damage(400_000), passive, damage(90_000)], 'ability');
+    assert.deepEqual(hits.map(({ value, extra = false }) => [value, extra]), [[500_000, false], [400_000, false], [90_000, true]]);
+  });
+
+  it('一回合出手几次就记几次，出手后触发的伤害算在那一次里', () => {
+    const passive = [{ cmd: 'ability', pos: 0, to: 'player' }, { cmd: 'loop_damage', to: 'boss', color: '1', list: [[hit(7)]] }];
+    const { actors } = tallyScenario([attack(0, 3), ...passive, attack(0, 2), chargeAttack(1, 5_000_000), attack(1, 1)], 'attack');
+    const actionsOf = (pos) => actors.get(pos).actions.map(({ isCharge, swings, dealt }) => [isCharge, swings, dealt.toward(0).hits.length]);
+    assert.deepEqual(actionsOf(0), [[false, 3, 4], [false, 2, 2]]);
+    assert.deepEqual(actionsOf(1), [[true, 0, 1], [false, 1, 1]]);
+  });
+
+  it('敌人自己受到的反应伤害不算在谁头上', () => {
+    const reaction = [{ cmd: 'ability', pos: 0, to: 'boss', name: '烙印' }, { cmd: 'damage', to: 'boss', list: [hit(2_000_000)] }];
+    const { total, actors } = tallyScenario([attack(0, 1), ...reaction], 'attack');
+    assert.equal(measure(count('hits'), total.toward(0)), 2);
+    assert.equal(actors.get(0).dealt.toward(0).hits.length, 1);
+  });
+
   it('弱体和驱散从消息里统计，MISS 和无效不计', () => {
     const messages = [
       { pos: 0, text: '攻撃DOWN', type: '2' },

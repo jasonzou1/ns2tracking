@@ -110,7 +110,9 @@ export function startResponse(overrides = {}) {
           Lv: '200',
           hp: 600_000_000,
           hpmax: 1_000_000_000,
-          recast: '3',
+          attr: '6',
+          // 倒着数：1 就是满了。
+          recast: '1',
           recastmax: '3',
           alive: 1,
           condition: { buff: [], debuff: [] },

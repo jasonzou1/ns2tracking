@@ -73,6 +73,18 @@ describe('记下可以反推倍率的数字', () => {
     assert.equal(fight([base, skillWith(202, [400_000, 270_000, 260_000])]).skills['202'].clues[0].times, 3);
   });
 
+  it('技能之后跟着触发的被动不混进来', () => {
+    const cast = (name, value) => [{ cmd: 'ability', pos: 1, to: 'player', name }, { cmd: 'damage', to: 'boss', color: '1', list: [hit(value)] }];
+    const use = ['ability_result', { ability_id: '202' }, [...cast('業火', 400_000), ...cast('被动', 90_000)]];
+    assert.deepEqual(fight([attackWith(normal(1, [100_000])), use]).skills['202'].clues[0].hits, [400_000]);
+  });
+
+  it('一回合出手几次，每次单独记；奥义之后的普攻也用得上', () => {
+    const { cas, skills } = fight([attackWith(chargeAttack(1, 450_000), normal(1, [100_000])), skillWith(202, [400_000])]);
+    assert.deepEqual(cas['pid-術士'].clues.map(({ normal: values, hits }) => [values, hits]), [[[100_000], [450_000]]]);
+    assert.deepEqual(skills['202'].clues.map(({ normal: values }) => values), [[100_000]]);
+  });
+
   it('一场战斗最多留 3 条，换一场接着加，总共留最近 8 条', () => {
     const evidence = createEvidence();
     const useMany = [attackWith(normal(1, [100_000])), ...Array.from({ length: 5 }, () => skillWith(202, [400_000]))];

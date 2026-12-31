@@ -11,6 +11,7 @@
  * @property {number} [element] 伤害的属性编号，0 是无属性
  * @property {number} [n]    次数，预估时可以是小数；省略为 1
  * @property {number} [swing] 普攻才有，编号相同的是同一击
+ * @property {boolean} [extra] 用技能时由被动、反应顺带打出的，不是技能本身
  *
  * @typedef {object} Contribution
  * @property {Hit[]} hits

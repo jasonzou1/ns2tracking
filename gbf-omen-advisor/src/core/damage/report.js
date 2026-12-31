@@ -3,7 +3,7 @@
  */
 import { measure } from '../contribution.js';
 import { formatCount, formatDamage } from '../labels.js';
-import { average } from '../learner.js';
+import { average, samplesOf } from '../learner.js';
 import { LEADER, traitsKey } from '../party.js';
 import { BONUSES } from './bonuses.js';
 import { assumedDamage, calculate, rankSkills } from './calculator.js';
@@ -139,7 +139,7 @@ export function viewKnown({ parties, roster, evidence, inferred }, isOpen) {
 export function viewRecords(setup, conditions, learned) {
   const { members } = calculate(setup, conditions);
   const recorded = (kind, pid) => {
-    const samples = learned[kind][pid]?.samples ?? [];
+    const samples = samplesOf(learned[kind], pid);
     return samples.length > 0 ? { damage: show(average(samples, (sample) => measure(DAMAGE, sample))), count: samples.length } : null;
   };
   return setup.members.flatMap(({ name, pid }, i) => {

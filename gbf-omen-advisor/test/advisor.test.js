@@ -120,14 +120,11 @@ describe('面板内容', () => {
 
   it('离下一个预兆还远、CD 转得过来的技能不用留', () => {
     const session = createSession();
-    const boss = (ct) => {
-      const { boss: raw } = startResponse();
-      return { boss: { ...raw, param: [{ ...raw.param[0], recast: String(ct), recastmax: '7' }] } };
-    };
+    const boss = (ct) => bossWith({ names: ['試練の竜'], hpMax: 1e9, hp: 60, ct, ctMax: 6 });
     const keepAt = (ct, raidId) => session.start(null, { ...boss(ct), raid_id: raidId }).upcoming[0].omens[0].keep.length;
-    session.start(['敵の強化効果を1つ消去'], boss(7));
-    assert.equal(keepAt(6, 2), 1, '下回合就可能要用');
-    assert.equal(keepAt(1, 3), 0, '6 回合后才来，CD 6 转得好');
+    session.start(['敵の強化効果を1つ消去'], boss(6));
+    assert.equal(keepAt(5, 2), 1, '下回合就可能要用');
+    assert.equal(keepAt(0, 3), 0, '6 回合后才来，CD 6 转得好');
   });
 });
 
@@ -165,8 +162,8 @@ describe('打有攻略的敌人', () => {
 
   it('列出每个人不防御、防御各会受到多少', () => {
     const { threat } = fight(hexa).at(90, [claw]).omens[0];
-    assert.deepEqual([threat.outcome, threat.summary], ['guard', '剣士、術士、歌姫、盾騎士要防御才扛得住']);
-    assert.deepEqual(threat.members[0], { name: '剣士', hp: '30,000', damage: '60,000', guarded: '6,000', outcome: 'guard', label: '要防御' });
+    assert.deepEqual([threat.outcome, threat.summary], ['guard', '主角、術士、歌姫、盾騎士要防御才扛得住']);
+    assert.deepEqual(threat.members[0], { name: '主角', shields: [], hp: '30,000', damage: '60,000', guarded: '6,000', outcome: 'guard', label: '要防御' });
   });
 
   it('次要的扛过去，把技能留给下回合的必解预兆，仍然告诉怎么解', () => {
@@ -181,7 +178,7 @@ describe('打有攻略的敌人', () => {
 
     const [next] = view.upcoming;
     assert.deepEqual([next.wait, next.trigger, next.omens.length, next.omens[0].names.length], ['下回合', 'HP 90%', 1, 3], '三种形态合成一条');
-    assert.deepEqual(next.omens[0].keep, ['剣士「乱れ雪」']);
+    assert.deepEqual(next.omens[0].keep, ['主角「乱れ雪」']);
   });
 
   it('玩家改了重要程度就照玩家的来', () => {

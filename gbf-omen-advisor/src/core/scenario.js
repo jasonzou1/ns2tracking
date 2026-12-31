@@ -51,6 +51,12 @@ class TargetedContributions {
     }
   }
 
+  /** 把另一份并进来。 */
+  absorb({ shared, byBoss }) {
+    addContribution(this.shared, shared);
+    for (const [pos, dealt] of byBoss) addContribution(this.boss(pos), dealt);
+  }
+
   /** 合并成针对某个敌人的贡献。 */
   toward(pos) {
     const total = addContribution(createContribution(), this.shared);
@@ -86,11 +92,42 @@ function isBossActing(entry) {
 const INITIAL_SOURCE = { ability: 'skill', summon: 'summon', fatalChain: 'chain' };
 
 /**
+ * 一个人在攻击阶段打出的东西。有「再攻击」时一回合会出手好几次，所以每次出手另外单独记一份。
+ *
+ * @typedef {object} Action 一次出手：普攻一轮，或者奥义一次
+ * @property {boolean} isCharge  是不是奥义
+ * @property {number} swings     普攻连击几下，奥义是 0
+ * @property {TargetedContributions} dealt 包括由它触发的追加伤害
+ */
+class Actor {
+  swings = 0;
+  caCount = 0;
+  dealt = new TargetedContributions();
+  /** @type {Action[]} */
+  actions = [];
+
+  /** 开始一次出手。还没出手就触发的伤害算在第一次头上。 */
+  begin(isCharge, swings) {
+    const dealt = new TargetedContributions();
+    if (this.actions.length === 0) dealt.absorb(this.dealt);
+    this.actions.push({ isCharge, swings, dealt });
+    if (isCharge) this.caCount += 1;
+    else this.swings += swings;
+  }
+
+  /** 要记账的地方：合计，和正在进行的这一次出手。 */
+  get books() {
+    const action = this.actions.at(-1);
+    return action ? [this.dealt, action.dealt] : [this.dealt];
+  }
+}
+
+/**
  * @param {object[]} scenario
  * @param {'attack'|'ability'|'summon'|'fatalChain'|'other'} action 这次行动的种类
  * @returns {{
  *   total: TargetedContributions,
- *   actors: Map<number, {swings: number, caCount: number, dealt: TargetedContributions}>,
+ *   actors: Map<number, Actor>,
  *   chainBurst: TargetedContributions,
  * }} actors 以前排位置为键，是攻击阶段里每个角色各自的贡献
  */
@@ -99,21 +136,24 @@ export function tallyScenario(scenario, action) {
   const chainBurst = new TargetedContributions();
   const actors = new Map();
   const actorAt = (pos) => {
-    if (!actors.has(pos)) actors.set(pos, { swings: 0, caCount: 0, dealt: new TargetedContributions() });
+    if (!actors.has(pos)) actors.set(pos, new Actor());
     return actors.get(pos);
   };
 
   let source = INITIAL_SOURCE[action] ?? 'other';
   let actor = null;
   let swing = 0;
-  const addHits = (rawHits, hitSource, commandColor, extra) => {
-    total.addHits(rawHits, hitSource, commandColor);
+  /** 用技能或召唤时，第一条 `ability` 是它本身，后面的都是被动、反应之类顺带触发的。 */
+  let abilities = 0;
+  const addHits = (rawHits, hitSource, commandColor, extra = {}) => {
+    const isExtra = action !== 'attack' && abilities > 1;
+    total.addHits(rawHits, hitSource, commandColor, { ...(isExtra && { extra: true }), ...extra });
     if (hitSource === 'chain') chainBurst.addHits(rawHits, hitSource, commandColor);
-    else actor?.dealt.addHits(rawHits, hitSource, commandColor, extra);
+    else for (const book of actor?.books ?? []) book.addHits(rawHits, hitSource, commandColor, extra);
   };
   const countActor = (key) => {
     total.shared[key] += 1;
-    actor.dealt.shared[key] += 1;
+    for (const book of actor.books) book.shared[key] += 1;
   };
 
   for (const entry of scenario) {
@@ -125,16 +165,17 @@ export function tallyScenario(scenario, action) {
         if (entry.from !== 'player') break;
         const swings = toEntries(entry.damage);
         actor = actorAt(Number(entry.pos));
+        // 一次连击可能拆成几条指令，每条只带自己是第几击，所以第一击才算开始出手。
+        const isBeginning = swings[0]?.[0] === 0 && !entry.companion_weapon_flag;
+        const count = Number(entry.total_attack_num ?? swings.length);
+        if (isBeginning) actor.begin(false, count);
         for (const [, hits] of swings) {
           // 同一击里有攻击本身和追击，编上号才分得出哪些是一起的。
           swing += 1;
           addHits(toList(hits), 'attack', entry.color, entry.companion_weapon_flag ? {} : { swing });
         }
         source = 'other';
-        // 一次连击可能拆成几条指令，每条只带自己是第几击，所以只在第一击时统计。
-        if (swings[0]?.[0] === 0 && !entry.companion_weapon_flag) {
-          const count = Number(entry.total_attack_num ?? swings.length);
-          actor.swings += count;
+        if (isBeginning) {
           countActor('attackAction');
           if (count >= 3) countActor('ta');
         }
@@ -143,10 +184,10 @@ export function tallyScenario(scenario, action) {
       case 'special':
       case 'special_npc':
         actor = actorAt(Number(entry.pos));
+        if (!entry.is_summon) actor.begin(true, 0);
         addHits(nestedHits(entry), 'ca', entry.color);
         source = 'other';
         if (!entry.is_summon) {
-          actor.caCount += 1;
           countActor('caCount');
           countActor('attackAction');
         }
@@ -158,7 +199,12 @@ export function tallyScenario(scenario, action) {
         actor = null;
         break;
       case 'ability':
-        if (entry.to === 'boss') break;
+        abilities += 1;
+        if (entry.to === 'boss') {
+          // 敌人身上的状态被触发了，不是谁打的。
+          if (action === 'attack') [source, actor] = ['other', null];
+          break;
+        }
         source = 'skill';
         if (action === 'attack' && entry.pos !== undefined) actor = actorAt(Number(entry.pos));
         break;
@@ -173,7 +219,7 @@ export function tallyScenario(scenario, action) {
       case 'message':
         for (const [pos, messages] of toEntries(entry.data?.boss)) {
           countMessages(messages, total.boss(pos));
-          if (actor) countMessages(messages, actor.dealt.boss(pos));
+          for (const book of actor?.books ?? []) countMessages(messages, book.boss(pos));
         }
         break;
       case 'heal':

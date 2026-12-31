@@ -3,8 +3,11 @@
  * 状态是纯 JSON，会存进 `chrome.storage.session`，后台休眠后也能接着用。
  */
 import { addContribution, createContribution, skillUseOf } from './contribution.js';
+import { rawDamage } from './incoming.js';
+import { LEADER_NAME } from './party.js';
 import { isMissed, nestedHits, tallyScenario, toEntries, toList } from './scenario.js';
-import { parseSkill } from './skill-parser.js';
+import { parseSkill, reaches } from './skill-parser.js';
+import { namedStatuses } from './status-names.js';
 import { normalizeText } from './text.js';
 
 /** 接口名 → 行动种类。 */
@@ -38,6 +41,14 @@ const RECENT_TURNS = 6;
 /** FC 没有技能编号，学习时借用这个。 */
 export const FATAL_CHAIN_ID = 'fatal-chain';
 
+/** 「再攻击」：一回合出手好几次。编号都一样，几次要看获得时跳出来的文字，没看到就按 2 次。 */
+const MULTI_ATTACK = '6107';
+const MULTI_ATTACK_WORDS = [
+  { count: 2, words: /再攻撃|再攻击|[二两2]回攻撃|\bdouble strike\b/i },
+  { count: 3, words: /[三3]回攻撃|\btriple strike\b/i },
+  { count: 4, words: /[四4]回攻撃|\bquadruple strike\b/i },
+];
+
 /** 服务器的布尔值有 true、1、"1" 几种写法。 */
 const flag = (value) => value === true || Number(value) > 0;
 /** 数字常以字符串形式给出；空字符串表示没有值，不能当成 0（用过的支援石 CD 就是空的）。 */
@@ -54,18 +65,30 @@ function namesOf(name) {
 
 const localizedName = (name) => namesOf(name)[0] ?? '';
 
+/**
+ * 接口里的 CT 是倒着数的：`recastmax` 是刚放完特殊技时的数，每回合减 1，减到 1 就满了，这回合会放特殊技。
+ * 换成游戏画面上的样子：`ctMax` 一共几格，`ct` 亮了几格。没有 CT 的敌人 `ctMax` 是 null。
+ */
+function readCt(recast, recastMax) {
+  const slots = number(recastMax) - 1;
+  if (slots < 0) return { ct: 0, ctMax: null };
+  return { ct: Math.min(slots, Math.max(0, slots + 1 - number(recast, slots + 1))), ctMax: slots };
+}
+
 function readBoss(raw, pos) {
   return {
     pos,
     enemyId: String(raw.enemy_id ?? raw.cjs ?? ''),
     name: localizedName(raw.name),
     names: namesOf(raw.name),
+    element: number(raw.attr),
     hp: number(raw.hp),
     hpMax: number(raw.hpmax),
-    ct: number(raw.recast),
-    ctMax: number(raw.recastmax),
+    ...readCt(raw.recast, raw.recastmax),
     alive: flag(raw.alive ?? 1),
     statuses: readStatuses(raw.condition),
+    /** 状态编号 → 上状态时跳出来的名字，这场战斗里见过的。 */
+    labels: {},
   };
 }
 
@@ -73,11 +96,13 @@ function readMember(raw, index) {
   return {
     index,
     pid: String(raw.pid ?? raw.cjs ?? index),
-    name: localizedName(raw.name) || `角色 ${index + 1}`,
+    // 主角的名字是玩家自己的昵称，不记。
+    name: (flag(raw.leader) ? LEADER_NAME : localizedName(raw.name)) || `角色 ${index + 1}`,
     alive: flag(raw.alive ?? 1),
     hp: number(raw.hp),
     hpMax: number(raw.hpmax),
-    /** 最近几次被敌人普攻打中的伤害，防御时挨的不算。 */
+    element: number(raw.attr),
+    /** 最近几次被敌人普攻打中的伤害，减伤之前的；防御时挨的不算。 */
     normalHits: [],
     charge: number(raw.recast),
     chargeMax: number(raw.recastmax, 100),
@@ -87,7 +112,10 @@ function readMember(raw, index) {
     canGuard: raw.is_guard_unavailable !== undefined && !flag(raw.is_guard_unavailable),
     ...readSeals(raw.condition),
     statuses: readStatuses(raw.condition),
+    labels: {},
     sureTaTurn: null,
+    /** 这回合要出手几次，平时是 1。 */
+    attackCount: 1,
   };
 }
 
@@ -121,6 +149,8 @@ function readSkills(rawAbility) {
         recast: number(raw['ability-recast']),
         // 字段名里的拼写错误是游戏自己的。
         recastMax: number(raw['recaset-default']),
+        /** 有的技能要攒够层数之类才能用，不够时这里是 false。 */
+        isUnlocked: raw.requirement_result_flag !== false,
       };
     }),
   );
@@ -206,7 +236,14 @@ function startBattle(previous, response) {
     /** 最近几回合开始时各个敌人的 HP 百分比，用来估计掉血速度。 */
     trail: earlier?.trail ?? [],
   };
-  state.members.forEach((member, i) => (member.normalHits = earlier?.members[i]?.normalHits ?? []));
+  state.members.forEach((member, i) => {
+    const known = earlier?.members[i];
+    member.normalHits = known?.normalHits ?? [];
+    member.attackCount = known?.attackCount ?? 1;
+    member.labels = known?.labels ?? {};
+  });
+  state.bosses.forEach((boss, i) => (boss.labels = earlier?.bosses[i]?.labels ?? {}));
+  settleAttackCounts(state);
   extendTrail(state);
   return { state, outcome: null, appeared: newOmens(state.omens, known) };
 }
@@ -220,7 +257,7 @@ function extendTrail(state) {
 }
 
 /** 按回放逐条更新敌人和我方的数值，返回本次行动中预兆的结局。`fired` 的值是各角色受到的伤害。 */
-function applyScenario(state, scenario) {
+function applyScenario(state, scenario, names) {
   const cancelled = new Set();
   const fired = new Map();
   /** 正在结算的特殊技造成的伤害，以队伍下标为键。 */
@@ -234,11 +271,12 @@ function applyScenario(state, scenario) {
     }
     if (entry.cmd === 'attack' || entry.cmd === 'turn') taken = null;
     if (BATTLE_OVER.has(entry.cmd)) state.ended = true;
+    if (entry.cmd === 'message') readMessages(state, entry.data);
     if (entry.cmd === 'chain_burst_gauge') state.chainGauge = number(entry.value, state.chainGauge);
     // `replace`：后备角色顶上来。
     if (entry.cmd === 'replace') state.formation[pos] = Number(entry.npc);
     applyHits(state.bosses, entry);
-    applyHitsOnParty(state, entry, taken);
+    applyHitsOnParty(state, entry, taken, names);
     if (entry.to === 'boss' || entry.cmd === 'boss_gauge') {
       if (state.bosses[pos]) applyToBoss(state.bosses[pos], entry);
     } else if (entry.to === 'player' || entry.to === undefined) {
@@ -247,6 +285,29 @@ function applyScenario(state, scenario) {
     }
   }
   return { cancelled, fired };
+}
+
+/** 上状态时跳出来的提示：记下名字；「再攻撃」「三回攻撃」还要记下这个人要出手几次。 */
+function readMessages(state, data) {
+  for (const [pos, messages] of toEntries(data?.boss)) {
+    for (const { id, name } of state.bosses[pos] ? namedStatuses(messages) : []) state.bosses[pos].labels[id] = name;
+  }
+  for (const [pos, messages] of toEntries(data?.player)) {
+    const member = state.members[state.formation[pos]];
+    for (const { id, name } of member ? namedStatuses(messages) : []) {
+      member.labels[id] = name;
+      const found = MULTI_ATTACK_WORDS.find(({ words }) => words.test(name));
+      if (found) member.attackCount = found.count;
+    }
+  }
+}
+
+/** 状态没了就恢复成 1 次；有状态却没看到提示（例如刷新过页面），当作 2 次。 */
+function settleAttackCounts({ members }) {
+  for (const member of members) {
+    const isMulti = member.statuses.some((status) => status.split('_')[0] === MULTI_ATTACK);
+    member.attackCount = isMulti ? Math.max(2, member.attackCount) : 1;
+  }
 }
 
 /** 打在敌人身上的每一下都带着结算后的 HP。 */
@@ -258,31 +319,38 @@ function applyHits(bosses, entry) {
 }
 
 /** 打在我方身上的伤害：更新 HP，并记下普攻和特殊技各打了多少。 */
-function applyHitsOnParty(state, entry, taken) {
+function applyHitsOnParty(state, entry, taken, names) {
   const memberAt = (hit) => state.members[state.formation[Number(hit?.pos)]];
   const landed = hitsOnParty(entry).filter((hit) => memberAt(hit) && !isMissed(hit));
   for (const hit of landed) memberAt(hit).hp = number(hit.hp, memberAt(hit).hp);
 
-  if (entry.cmd === 'attack' && entry.from === 'boss') rememberNormalHits(toList(entry.damage).map(toList), memberAt);
+  /** 减伤之前的伤害；看不出来的、防御时挨的都不要。0 是伤害无效，也不能说明敌人打多少。 */
+  const rawOf = (hit) => {
+    const member = memberAt(hit);
+    const value = number(hit.value);
+    const element = number(hit.attr ?? hit.color, state.bosses[Number(entry.pos)]?.element ?? 0);
+    return member.guarding || value <= 0 ? null : rawDamage(member, value, element, names);
+  };
+  if (entry.cmd === 'attack' && entry.from === 'boss') {
+    const swings = toList(entry.damage).map((hits) => toList(hits).filter((hit) => landed.includes(hit)));
+    rememberNormalHits(swings, memberAt, rawOf);
+  }
   if (!taken || entry.cmd === 'heal') return;
   for (const hit of landed) {
-    const member = memberAt(hit);
-    if (!member.guarding) taken.set(member.index, (taken.get(member.index) ?? 0) + number(hit.value));
+    const raw = rawOf(hit);
+    if (raw !== null) taken.set(memberAt(hit).index, (taken.get(memberAt(hit).index) ?? 0) + Math.round(raw));
   }
 }
 
 /** 同一击里打中同一个人的几下算在一起，那才是「1 倍」的伤害。 */
-function rememberNormalHits(swings, memberAt) {
+function rememberNormalHits(swings, memberAt, rawOf) {
   for (const swing of swings) {
     const sums = new Map();
     for (const hit of swing) {
-      const member = isMissed(hit) ? null : memberAt(hit);
-      if (member && !member.guarding) sums.set(member, (sums.get(member) ?? 0) + number(hit.value));
+      const raw = rawOf(hit);
+      if (raw !== null) sums.set(memberAt(hit), (sums.get(memberAt(hit)) ?? 0) + raw);
     }
-    for (const [member, sum] of sums) {
-      // 0 是伤害无效，不能说明敌人打多少。
-      if (sum > 0) member.normalHits = [...member.normalHits, sum].slice(-RECENT_NORMAL_HITS);
-    }
+    for (const [member, sum] of sums) member.normalHits = [...member.normalHits, Math.round(sum)].slice(-RECENT_NORMAL_HITS);
   }
 }
 
@@ -321,16 +389,14 @@ function hitsOnBosses(entry) {
 function applyToBoss(boss, entry) {
   switch (entry.cmd) {
     case 'recast':
-      boss.ct = number(entry.value, boss.ct);
-      boss.ctMax = number(entry.max, boss.ctMax);
+      Object.assign(boss, readCt(entry.value, entry.max ?? boss.ctMax + 1));
       break;
     case 'boss_gauge':
       // 变换形态时名字也会跟着换。
       if (namesOf(entry.name).length > 0) Object.assign(boss, { name: localizedName(entry.name), names: namesOf(entry.name) });
       boss.hp = number(entry.hp, boss.hp);
       boss.hpMax = number(entry.hpmax, boss.hpMax);
-      boss.ct = number(entry.recast, boss.ct);
-      boss.ctMax = number(entry.recastmax, boss.ctMax);
+      if (entry.recast !== undefined) Object.assign(boss, readCt(entry.recast, entry.recastmax ?? boss.ctMax + 1));
       break;
     case 'condition':
       boss.statuses = readStatuses(entry.condition);
@@ -406,9 +472,8 @@ function readGuard(raw) {
 
 export function isSkillReady(state, skill) {
   const member = state.members[skill.member];
-  return Boolean(
-    member?.alive && state.formation.includes(skill.member) && skill.recast === 0 && !member.sealedSlots.includes(skill.slot),
-  );
+  const isFree = skill.recast === 0 && skill.isUnlocked;
+  return Boolean(member?.alive && state.formation.includes(skill.member) && isFree && !member.sealedSlots.includes(skill.slot));
 }
 
 /** 召唤由主角发动：主角必须在前排、活着、没被封印，而且每回合只能一次。 */
@@ -460,7 +525,8 @@ export function projectState(state, turns, { spent = new Map(), releaseNow = fal
     chainGauge: spent.has(FATAL_CHAIN_KEY) ? state.chainGauge - FATAL_CHAIN_GAUGE : state.chainGauge,
     members: state.members.map((member) => {
       const charge = releaseNow && member.charge >= member.caCost ? 0 : member.charge;
-      return { ...member, guarding: false, charge: Math.min(member.chargeMax, charge + CHARGE_PER_TURN * turns) };
+      // 「再攻击」基本只有一回合。
+      return { ...member, guarding: false, attackCount: 1, charge: Math.min(member.chargeMax, charge + CHARGE_PER_TURN * turns) };
     }),
   };
 }
@@ -484,10 +550,11 @@ function findUsed(state, action, request) {
 
 /** 接口不会直接说谁有「必定三连击」，用过相应技能的回合自己记一下。 */
 function rememberSureTa(state, used) {
-  const side = used?.text && parseSkill(used.text, used.iconType).ta;
-  if (!side) return;
-  const targets = side === 'party' ? state.formation : [used.member];
-  for (const index of targets) if (state.members[index]) state.members[index].sureTaTurn = state.turn;
+  const reach = used?.text ? parseSkill(used.text, used.iconType).ta : null;
+  for (const index of state.formation) {
+    const isFor = reaches(reach, { isUser: index === used?.member, isLeader: index === 0 });
+    if (isFor && state.members[index]) state.members[index].sureTaTurn = state.turn;
+  }
 }
 
 function countAction(total, action, used) {
@@ -499,7 +566,7 @@ function countAction(total, action, used) {
   }
 }
 
-function applyResult(previous, action, request, response) {
+function applyResult(previous, action, request, response, names) {
   const state = structuredClone(previous);
   const used = findUsed(state, action, request);
   if (request?.lock !== undefined) state.caLocked = flag(request.lock);
@@ -511,7 +578,8 @@ function applyResult(previous, action, request, response) {
   const tally = tallyScenario(scenario, action);
   if (isExecuted) countAction(tally.total, action, used);
 
-  const { cancelled, fired } = applyScenario(state, scenario);
+  const { cancelled, fired } = applyScenario(state, scenario, names);
+  settleAttackCounts(state);
   rememberSureTa(state, used);
   applyStatus(state, status);
   state.turn = number(status.turn, state.turn);
@@ -547,7 +615,7 @@ function applyResult(previous, action, request, response) {
   return {
     state,
     appeared: newOmens(state.omens, pending),
-    outcome: isExecuted ? { action, used, tally, before: previous, ...ended } : null,
+    outcome: isExecuted ? { action, used, tally, before: previous, after: state, ...ended } : null,
   };
 }
 
@@ -562,15 +630,16 @@ function withTaken(omen, fired) {
 /**
  * @param {object|null} previous 上一个状态
  * @param {{endpoint: string, request: object|null, response: object|null}} event
+ * @param {import('./status-names.js').StatusNames} [names] 状态字典
  * @returns {{state: object|null, outcome: object|null, appeared: object[]}}
- *   outcome 只有实际行动才有，供 learner 学习，其中 before 是行动之前的状态；appeared 是这次新出现的预兆
+ *   outcome 只有实际行动才有，供 learner 学习，其中 before、after 是行动前后的状态；appeared 是这次新出现的预兆
  */
-export function reduceBattle(previous, { endpoint, request, response }) {
+export function reduceBattle(previous, { endpoint, request, response }, names = {}) {
   const only = (state) => ({ state, outcome: null, appeared: [] });
 
   if (endpoint === 'start') return response?.boss ? startBattle(previous, response) : only(previous);
   if (!previous) return only(null);
-  if (Object.hasOwn(ACTIONS, endpoint)) return response ? applyResult(previous, ACTIONS[endpoint], request, response) : only(previous);
+  if (Object.hasOwn(ACTIONS, endpoint)) return response ? applyResult(previous, ACTIONS[endpoint], request, response, names) : only(previous);
   switch (endpoint) {
     case 'result':
       return only({ ...previous, ended: true });

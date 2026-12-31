@@ -190,8 +190,22 @@ describe('重要程度从哪来', () => {
     assert.deepEqual(levelOf(shown), ['should', 'default']);
     assert.deepEqual(levelOf(shown, [], { comment: '敵全体を即死させる' }), ['must', 'text']);
     assert.deepEqual(levelOf(shown, [], { book: recorded(5_000) }), ['optional', 'record'], '不疼');
-    assert.deepEqual(levelOf(shown, [], { book: recorded(5_000), comment: 'アビリティ封印' }), ['should', 'default'], '不疼但会封印技能');
+    assert.deepEqual(levelOf(shown, [], { book: recorded(5_000), comment: 'アビリティ封印' }), ['should', 'effect'], '不疼但会封印技能');
+    assert.deepEqual(levelOf(shown, [], { book: recorded(20_000) }), ['should', 'record'], '扛得住，但很疼');
     assert.deepEqual(levelOf(shown, [], { book: recorded(400_000) }), ['must', 'record'], '防御也会倒下');
+  });
+
+  it('游戏的说明写着伤害数字时，按数字判断，比攻略优先', () => {
+    const comment = (effects) => ({ comment: `次の行動でXが発動する状態<br>効果：${effects}<br>解除条件：あと30回攻撃を命中させる` });
+    const shown = [['X', HITS]];
+    assert.deepEqual(levelOf(shown, [], comment('4キャラに火属性99,999ダメージ/虚脱効果')), ['must', 'comment']);
+    assert.deepEqual(levelOf(shown, [], comment('4キャラに火属性9,999ダメージ')), ['optional', 'comment']);
+    assert.deepEqual(levelOf(shown, [], comment('全体に火属性特大ダメージ')), ['should', 'default'], '没写数字');
+    assert.deepEqual(levelOf(shown, [], comment('全体に火属性特大ダメージ/即死効果')), ['must', 'text']);
+    const guide = [now('X', { level: null, hurt: [fixedToAll(1_000)] })];
+    const hurtOf = (effects) => scene(shown, guide, comment(effects)).omens[0].hurt;
+    assert.deepEqual(hurtOf('全体に火属性20,000ダメージ'), [{ ...fixedToAll(20_000), element: 1 }]);
+    assert.deepEqual(hurtOf('全体に火属性特大ダメージ'), [fixedToAll(1_000)]);
   });
 
   it('连续出现的下一个预兆，也按它自己的重要程度安排', () => {

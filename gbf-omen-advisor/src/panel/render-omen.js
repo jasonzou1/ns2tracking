@@ -73,7 +73,7 @@ function renderThreat({ outcome, summary, basis, members }, id, actions) {
           h(
             'tr',
             {},
-            h('th', { scope: 'row' }, member.name),
+            h('th', { scope: 'row' }, member.name, member.shields.map((name) => h('span', { className: 'shield' }, name))),
             h('td', {}, member.hp),
             h('td', {}, member.damage),
             h('td', {}, member.guarded),

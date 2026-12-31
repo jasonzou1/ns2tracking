@@ -86,7 +86,7 @@ export function describeHurt(part) {
 /** 完整写出的数字，例如 12,345。 */
 export const formatCount = (value) => Math.round(value).toLocaleString('en-US');
 
-function describeRange({ from, to }) {
+export function describeRange({ from, to }) {
   if (from === 100 && to === 0) return '';
   return to === 0 ? `HP ${from}% 以下 ` : `HP ${from}～${to}% `;
 }
@@ -114,14 +114,23 @@ export function describeChoice(condition) {
   return `${describeCondition(condition)}（${KINDS[condition.kind].amount ? '总量' : '次数'}）`;
 }
 
+const MOVES = { ca: '奥义', ta: '三连击', attack: '普攻' };
+
+/** 一个人这回合怎么出手，例如「普攻 ×2」「奥义＋普攻」。 */
+export function describeMove({ move, count = 1 }) {
+  if (move !== 'ca' || count === 1) return `${MOVES[move]}${count > 1 ? ` ×${count}` : ''}`;
+  return `奥义＋普攻${count > 2 ? ` ×${count - 1}` : ''}`;
+}
+
 /** 会影响攻击阶段的效果。 */
-export function describeBoost({ charge, instantCa, ta, extraAttack }) {
+export function describeBoost({ charge, instantCa, ta, extraAttack, multiAttack }) {
   const labels = [];
   if (charge.party > 0) labels.push(`全队奥义槽 +${charge.party}%`);
   if (charge.self > 0) labels.push(`自身奥义槽 +${charge.self}%`);
   if (instantCa) labels.push('立即可放奥义');
   if (ta) labels.push('必定三连击');
   if (extraAttack) labels.push('追加普攻');
+  if (multiAttack) labels.push(`再攻击（一回合出手 ${multiAttack.count} 次）`);
   return labels;
 }
 

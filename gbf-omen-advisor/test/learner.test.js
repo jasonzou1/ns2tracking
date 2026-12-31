@@ -92,12 +92,38 @@ describe('从实战结果学习', () => {
     assert.equal(estimate(samples.map(({ hits }) => ({ hits })), DAMAGE, 'safe'), 10);
   });
 
-  it('普攻记下当时的局面，每个角色留最近 8 次', () => {
+  it('一回合出手几次，就分别记几次；敌人身上的状态触发的伤害不算在谁头上', () => {
+    const extra = (to, value) => [{ cmd: 'ability', to, pos: 0, name: '追加' }, { cmd: 'damage', to: 'boss', list: [hit(value)] }];
+    const scenario = [chargeAttack(0, 9_000), ...extra('player', 500), attack(0, 2, 1, 100), ...extra('player', 30), attack(1, 1, 1, 7), ...extra('boss', 2_000_000), bossTurn];
+    const learned = play([['normal_attack_result', {}, scenario]]);
+    const damageOf = (samples) => samples.map((sample) => [sample.swings, estimate([sample], DAMAGE, 'average'), sample.attackAction]);
+    assert.deepEqual(damageOf(learned.cas['pid-剣士'].samples), [[0, 9_500, 1]]);
+    assert.deepEqual(damageOf(learned.attacks['pid-剣士'].samples), [[2, 230, 1]]);
+    assert.deepEqual(damageOf(learned.attacks['pid-術士'].samples), [[1, 7, 1]]);
+  });
+
+  it('命中很多下时把差不多的合成一条，次数和总伤害不变', () => {
+    const values = Array.from({ length: 90 }, (_, i) => (i % 3 === 0 ? 1_000 : 400) + (i % 5));
+    const learned = play([['normal_attack_result', {}, [{ ...attack(0, 1), damage: { 0: values.map((value) => hit(value, { color: '2' })) } }, bossTurn]]]);
+    const [sample] = learned.attacks['pid-剣士'].samples;
+    assert.equal(sample.hits.length, 2);
+    assert.equal(estimate([sample], HITS, 'average'), 90);
+    assert.equal(estimate([sample], { ...HITS, threshold: 900 }, 'average'), 30);
+    const total = values.reduce((sum, value) => sum + value, 0);
+    assert.ok(Math.abs(estimate([sample], DAMAGE, 'average') - total) < 90);
+  });
+
+  it('以前把几次出手合在一起记的不再使用', () => {
+    const book = { me: { samples: [{ hits: [], statuses: {}, attackAction: 2 }, { hits: [], statuses: {}, attackAction: 1 }, { hits: [], statuses: {} }] } };
+    assert.equal(recall(book, 'me', { enemyId: '', boss: [], self: [] }).length, 2);
+  });
+
+  it('普攻记下当时的局面，每个角色留最近 12 次', () => {
     const debuff = { cmd: 'condition', to: 'boss', pos: 0, condition: { buff: [], debuff: [{ status: '1019_2' }] } };
     const round = ['normal_attack_result', {}, [attack(0, 1), bossTurn]];
-    const learned = play([['ability_result', { ability_id: '201' }, [debuff]], ...Array.from({ length: 10 }, () => round)]);
+    const learned = play([['ability_result', { ability_id: '201' }, [debuff]], ...Array.from({ length: 14 }, () => round)]);
     const { samples } = learned.attacks['pid-剣士'];
-    assert.equal(samples.length, 8);
+    assert.equal(samples.length, 12);
     assert.deepEqual([samples[0].enemyId, samples[0].boss, samples[0].self], ['9999001', ['1019_2'], []]);
   });
 

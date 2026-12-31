@@ -221,7 +221,7 @@ export function readSkillText(rawText, iconType) {
   for (const { clause, side } of clausesOf(rawText, iconType)) {
     if (EMPTY.test(clause)) continue;
     repeat = Math.max(repeat, repeatIn(clause));
-    const target = side === 'party' ? 'party' : ONE_ALLY.test(clause) ? 'ally' : 'self';
+    const target = side === 'party' || side === 'others' ? 'party' : ONE_ALLY.test(clause) ? 'ally' : 'self';
     const found = mentionsOmenCancel(clause)
       ? [{ type: 'cancelOmen' }]
       : mentionsExtraAttack(clause)

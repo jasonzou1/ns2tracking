@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { forecastHurt } from '../src/core/incoming.js';
-import { fixedRandom, fixedToAll, harmless, maxHpToAll, currentHpToAll, pierce, random, single, toAll, wipe } from '../src/data/notation.js';
+import { forecastHurt, rawDamage } from '../src/core/incoming.js';
+import { fixedRandom, fixedSingle, fixedToAll, harmless, maxHpToAll, currentHpToAll, pierce, random, single, toAll, wipe } from '../src/data/notation.js';
 
 const fighter = (index, extra = {}) => ({
   index,
@@ -12,6 +12,7 @@ const fighter = (index, extra = {}) => ({
   normalHits: [3_000],
   guarding: false,
   canGuard: true,
+  statuses: [],
   ...extra,
 });
 const stateOf = (...changes) => ({ formation: [0, 1, 2, 3], members: [0, 1, 2, 3].map((i) => fighter(i, changes[i])) });
@@ -87,5 +88,81 @@ describe('预估受到的伤害', () => {
     const unknown = forecast([]);
     assert.deepEqual([unknown.basis, unknown.outcome], ['unknown', 'unknown']);
     assert.deepEqual(numbers(forecast(harmless)), [0, 0, 0, 'safe']);
+  });
+
+  it('写明打几个人的，人数够了就不是只打其中几个', () => {
+    assert.equal(forecast(fixedSingle(1_000, 4)).picksSome, false);
+    assert.equal(forecast(fixedSingle(1_000, 2)).picksSome, true);
+  });
+});
+
+describe('身上的无敌、减伤算进去', () => {
+  const FIRE = 1;
+  const NAMES = {
+    dodge: { name: '完全回避' },
+    once: { name: '無敵' },
+    fireCut: { name: '火属性ダメージカット(70%)' },
+    cut: { name: '全属性ダメージカット(50%)' },
+    cap: { name: '護封', detail: '火属性ダメージの最大値を10000に固定' },
+    cover: { name: 'かばう' },
+    coverAll: { name: 'かばう', detail: '敵の攻撃を味方の代わりに受ける状態(全体攻撃含む)' },
+    other: { name: '攻撃UP' },
+  };
+  /** 每个人身上有哪些状态，没写的人什么都没有。 */
+  const wearing = (...statuses) => stateOf(...[0, 1, 2, 3].map((i) => ({ statuses: statuses[i] ?? [] })));
+  const under = (state, hurt, options) => forecastHurt(state, { targets: 'all', hurt: [hurt].flat(), element: FIRE, names: NAMES, ...options }).members;
+  const worst = (members) => members.map((member) => member.worst);
+
+  it('减伤只减对应的属性；次数有限的无敌挡掉几下，单次上限封顶', () => {
+    const state = wearing(['fireCut'], ['once'], ['cap'], ['other']);
+    assert.deepEqual(worst(under(state, toAll(5))), [4_500, 0, 10_000, 15_000]);
+    assert.deepEqual(worst(under(state, { ...toAll(5), element: 2 })), [15_000, 0, 15_000, 15_000]);
+    assert.deepEqual(under(state, toAll(5)).map(({ shields }) => shields), [['火属性ダメージカット(70%)'], ['無敵'], ['護封'], []]);
+    // 随机 12 次、每次 1 倍：平均每人 3 下，无敌只挡掉 1 下。
+    const [, blocked, , plain] = under(state, random(12, 12));
+    assert.deepEqual([blocked.expected, plain.expected], [6_000, 9_000]);
+  });
+
+  it('按 HP 比例、没写属性的固定伤害不受减伤影响，但无敌挡得住', () => {
+    const state = wearing(['cut', 'fireCut'], ['once']);
+    assert.deepEqual(worst(under(state, maxHpToAll(50))).slice(0, 2), [20_000, 0]);
+    assert.deepEqual(worst(under(state, fixedToAll(20_000))).slice(0, 2), [20_000, 0]);
+    assert.deepEqual(worst(under(state, { ...fixedToAll(20_000), element: FIRE }))[0], 0, '70% + 50% 全挡掉');
+  });
+
+  it('攻略写明无视减伤、不能回避的照样挨打；即死什么都挡不住', () => {
+    const state = wearing(['cut'], ['dodge']);
+    assert.deepEqual(worst(under(state, toAll(5))).slice(0, 2), [7_500, 0]);
+    assert.deepEqual(worst(under(state, toAll(5), { ignoresCut: true, sureHit: true })).slice(0, 2), [15_000, 15_000]);
+    assert.deepEqual(under(state, wipe).map(({ outcome, shields }) => [outcome, shields.length]).slice(0, 2), [['down', 0], ['down', 0]]);
+  });
+
+  it('有人援护时，指定目标的都由他挨；打全体的要看援护写没写包括全体', () => {
+    assert.deepEqual(worst(under(wearing(['cover']), random(8, 8))), [24_000, 0, 0, 0]);
+    assert.deepEqual(worst(under(wearing(['cover']), toAll(2))), [6_000, 6_000, 6_000, 6_000]);
+    const covered = under(wearing(['coverAll', 'dodge']), toAll(2));
+    assert.deepEqual(worst(covered), [0, 0, 0, 0]);
+    assert.deepEqual(covered[1].shields, ['队员0援护']);
+    assert.deepEqual(worst(under(wearing(['coverAll']), toAll(2))), [24_000, 0, 0, 0], '四个人的都由他挨');
+  });
+
+  it('以前挨过的按现在的减伤折算', () => {
+    const taken = [{ average: 10_000, max: 20_000 }];
+    const [reduced, , , plain] = under(wearing(['cut']), toAll(5), { taken });
+    assert.deepEqual([reduced.worst, plain.worst], [10_000, 20_000]);
+    const unknown = under(wearing(['cut'], ['dodge'], ['once']), [], { taken });
+    assert.deepEqual(worst(unknown), [10_000, 0, 20_000, 20_000], '不知道打几下时，只挡一下的无敌不算');
+  });
+
+  it('不给状态字典就不看身上的状态', () => {
+    assert.deepEqual(worst(under(wearing(['once']), toAll(5), { names: null })), [15_000, 15_000, 15_000, 15_000]);
+  });
+
+  it('实际挨到的伤害还原成减伤之前的，被封顶的、全挡掉的还原不了', () => {
+    const wearer = (...statuses) => ({ statuses });
+    assert.equal(Math.round(rawDamage(wearer('fireCut'), 3_000, FIRE, NAMES)), 10_000);
+    assert.equal(rawDamage(wearer('fireCut'), 3_000, 2, NAMES), 3_000);
+    assert.equal(rawDamage(wearer('cap'), 10_000, FIRE, NAMES), null);
+    assert.equal(rawDamage(wearer('cap'), 9_000, FIRE, NAMES), 9_000);
   });
 });

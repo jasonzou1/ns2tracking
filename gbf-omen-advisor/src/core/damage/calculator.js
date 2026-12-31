@@ -30,8 +30,9 @@ const DUMMY_DEFENSE = 10;
  * @typedef {object} MemberSkill
  * @property {number} recastMax
  * @property {{self: number, party: number}} charge
- * @property {string|null} ta
- * @property {string|null} instantCa
+ * @property {import('../skill-parser.js').Reach|null} ta
+ * @property {import('../skill-parser.js').Reach|null} instantCa
+ * @property {{reach: import('../skill-parser.js').Reach, count: number}|null} [multiAttack]
  * @property {(import('./strikes.js').Potency & {hits: number})|null} potency 倍率、上限、打几下；不知道的是 null
  * @property {number} damage 不知道倍率时用这个数：实战里的平均伤害
  *
@@ -92,7 +93,7 @@ export function countSwings(combo, { triple, double }) {
   return combo < triple + double ? 2 : 1;
 }
 
-function toActor(member, setup, bonuses, enemy) {
+function toActor(member, isLeader, setup, bonuses, enemy) {
   const { normal, charged, skills } = strikesOf(setup, member, bonuses, enemy);
   const { da = 0, ta = 0 } = bonuses;
   const odds = comboOdds(member.da + da, member.ta + ta);
@@ -103,6 +104,7 @@ function toActor(member, setup, bonuses, enemy) {
     chargeMax: FULL_CHARGE,
     caCost: FULL_CHARGE,
     caAllowed: true,
+    isLeader,
     attack(random, sureTa) {
       const { combo, hits } = throwDice(random);
       const swings = sureTa ? MAX_SWINGS : countSwings(combo, odds);
@@ -120,7 +122,7 @@ function runTeam(setup, { matchup, defense, defenseDown, buffs, turns }, runs) {
   const bonuses = combine(setup.weapons, buffs);
   const enemy = { matchup, defense, defenseDown };
   const { chainCap: capUp = 0, chainDamage: damageUp = 0 } = bonuses;
-  const actors = setup.members.map((member) => toActor(member, setup, bonuses, enemy));
+  const actors = setup.members.map((member, i) => toActor(member, i === 0, setup, bonuses, enemy));
   return simulate({ actors, chain: (random, dealt) => chainDamage(dealt, matchup, { capUp, damageUp }) }, { turns, runs });
 }
 

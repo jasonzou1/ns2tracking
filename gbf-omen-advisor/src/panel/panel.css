@@ -107,6 +107,12 @@ header {
   color: var(--muted);
 }
 
+/* 蓄力满了，这回合就放特殊技 */
+.boss-ct.full {
+  color: var(--bad);
+  font-weight: 600;
+}
+
 .resolved {
   margin-bottom: 10px;
   padding: 6px 12px;
@@ -561,6 +567,14 @@ summary strong {
 
 .threat details {
   margin-top: 2px;
+}
+
+/* 身上能挡伤害的状态，写在名字下面 */
+.shield {
+  display: block;
+  color: var(--good);
+  font-size: 11px;
+  font-weight: 400;
 }
 
 .goals {

@@ -5,11 +5,12 @@ import { isSkillReady } from './battle-state.js';
 import { describeWait, viewGuide, viewLevel, viewThreat, viewUpcoming } from './briefing.js';
 import { forecastDamage } from './damage/forecast.js';
 import { findBoss } from './guide.js';
-import { describeBoost, describeCondition, describeEffect, describeHurt, formatValue } from './labels.js';
+import { describeBoost, describeCondition, describeEffect, describeHurt, describeMove, formatValue } from './labels.js';
 import { estimate } from './learner.js';
 import { hpPercentOf, knownOmens } from './omen-book.js';
 import { KINDS } from './omen-parser.js';
 import { justAttack, viewAttack, viewOutlook } from './outlook.js';
+import { effectsIn } from './omen-comment.js';
 import { evaluateOmen } from './progress.js';
 import { DEFENSES, parseSkill } from './skill-parser.js';
 import { evaluatePlan } from './solver.js';
@@ -27,6 +28,7 @@ import { upcomingOmens } from './upcoming.js';
  * @property {Record<string, boolean>} anyModes 哪些预兆只要满足任意一条
  * @property {Record<string, keyof import('./levels.js').LEVELS>} priorities 玩家改过的重要程度
  * @property {import('./omen-book.js').OmenBook} book
+ * @property {import('./status-names.js').StatusNames} [statusNames] 见过的状态叫什么、有什么用
  */
 
 const VERDICT_TEXT = {
@@ -71,18 +73,20 @@ function viewTargets(state, targets) {
 }
 
 function viewOmen({ state, rules }, assessment) {
-  const { omen, key, zh, guide, mode, goals, met, threat } = assessment;
+  const { omen, key, zh, guide, mode, goals, met, hurt, threat } = assessment;
+  // 说明里还写着技能名和解除条件，那些另外显示了。
+  const comment = effectsIn(omen.comment);
   return {
     key,
     boss: state.bosses.length > 1 ? state.bosses[omen.pos]?.name : '',
     name: nameOf(assessment),
     original: zh ? omen.name : '',
-    comment: omen.comment,
-    translation: guide ? null : translateComment(omen.comment),
+    comment,
+    translation: guide ? null : translateComment(comment),
     effect: guide?.effect ?? '',
     why: guide?.why ?? '',
     level: goals.length > 0 ? viewLevel(assessment) : null,
-    hurt: guide?.hurt.map(describeHurt) ?? [],
+    hurt: hurt.map(describeHurt),
     threat: viewThreat(threat),
     targets: viewTargets(state, omen.targets),
     mode,
@@ -127,15 +131,16 @@ function viewStep(state, candidate, conditions) {
   }
 }
 
-const MOVE_LABELS = { ca: '奥义', ta: '三连击', attack: '普攻' };
-
+/** 放奥义的写在前面，动作一样的人合在一起。 */
 function viewAttackStep(state, { moves, doneBeforeAttack }) {
   if (doneBeforeAttack) return { type: 'attack', name: '条件已满足，照常攻击', gains: [] };
-  const groups = Object.keys(MOVE_LABELS).flatMap((move) => {
-    const names = moves.filter((entry) => entry.move === move).map(({ pos }) => memberName(state, pos));
-    return names.length > 0 ? `${names.join('、')}${MOVE_LABELS[move]}` : [];
-  });
-  return { type: 'attack', name: '攻击', gains: groups };
+  const order = ['ca', 'ta', 'attack'];
+  const groups = new Map();
+  for (const entry of [...moves].sort((a, b) => order.indexOf(a.move) - order.indexOf(b.move))) {
+    const label = describeMove(entry);
+    groups.set(label, [...(groups.get(label) ?? []), memberName(state, entry.pos)]);
+  }
+  return { type: 'attack', name: '攻击', gains: [...groups].map(([label, names]) => `${names.join('、')}${label}`) };
 }
 
 /** 奥义开关和现在不一样时才需要一步。 */

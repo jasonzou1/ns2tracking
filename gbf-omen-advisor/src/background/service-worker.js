@@ -8,9 +8,10 @@ import { createEvidence, observe } from '../core/damage/observe.js';
 import { createLearned, learn } from '../core/learner.js';
 import { recordOmens } from '../core/omen-book.js';
 import { charactersIn, findParty, readParty, rememberCharacters, rememberParty } from '../core/party.js';
+import { rememberStatusNames } from '../core/status-names.js';
 import { appendLog } from './event-log.js';
 
-/** 长期保存：学到的数据、玩家的设置，以及伤害计算要用的队伍、角色和反推倍率的线索。 */
+/** 长期保存：学到的数据、玩家的设置、状态字典，以及伤害计算要用的队伍、角色和反推倍率的线索。 */
 const LOCAL_DEFAULTS = {
   learned: createLearned(),
   book: {},
@@ -18,6 +19,7 @@ const LOCAL_DEFAULTS = {
   anyModes: {},
   preferences: {},
   priorities: {},
+  statusNames: {},
   parties: [],
   roster: {},
   evidence: createEvidence(),
@@ -67,7 +69,8 @@ function onParty(party, now) {
 }
 
 function onAction(event, now) {
-  const result = reduceBattle(data.state, event);
+  rememberStatusNames(data.statusNames, event.response);
+  const result = reduceBattle(data.state, event, data.statusNames);
   if (event.endpoint === 'start' && result.state) rememberCharacters(data.roster, charactersIn(result.state), now);
   if (result.outcome) {
     learn(data.learned, result.outcome, now);
@@ -91,7 +94,8 @@ const HANDLERS = {
   setPreference: ({ key, value }) => setEntry(data.preferences, key, value),
   setPriority: ({ key, value }) => setEntry(data.priorities, key, value),
   /** 只清从游戏里读到的，玩家自己设的保留。 */
-  forgetLearned: () => Object.assign(data, { learned: createLearned(), book: {}, parties: [], roster: {}, evidence: createEvidence() }),
+  forgetLearned: () =>
+    Object.assign(data, { learned: createLearned(), book: {}, statusNames: {}, parties: [], roster: {}, evidence: createEvidence() }),
 };
 
 async function handle(message) {

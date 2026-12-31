@@ -20,7 +20,7 @@ function renderHeader({ turn, bosses }) {
         { className: 'boss' },
         h('h1', {}, withOriginal(name, original)),
         h('span', { className: 'boss-hp' }, `HP ${hpPercent}%`),
-        ctMax > 0 && h('span', { className: 'boss-ct', title: '蓄力' }, `CT ${ct}/${ctMax}`),
+        ctMax > 0 && h('span', { className: ct === ctMax ? 'boss-ct full' : 'boss-ct', title: '蓄力，满了这回合就放特殊技' }, `CT ${ct}/${ctMax}`),
       ),
     ),
   );

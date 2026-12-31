@@ -4,6 +4,7 @@
  */
 import { measure } from '../contribution.js';
 import { average, recall, situationOf } from '../learner.js';
+import { reaches } from '../skill-parser.js';
 import { GUESSED_DAMAGE, GUESSED_SWINGS, previewActions } from '../solver.js';
 import { chainDamage, rollOf } from './formula.js';
 import { simulate, summarize } from './simulate.js';
@@ -67,7 +68,8 @@ function drawChain(samples, random, chargeAttacks) {
  * @property {number} average
  * @property {number} high
  * @property {number[]} outcomes 每次模拟的总伤害，从小到大
- * @property {{pos: number, move: 'ca'|'ta'|'attack', damage: number, basis: Basis}[]} members
+ * @property {{pos: number, move: 'ca'|'ta'|'attack', count: number, damage: number, basis: Basis}[]} members
+ *   move 是第一次出手的动作，count 是一共出手几次，damage 是合计
  * @property {number} chain    奥义连锁平均打多少
  */
 
@@ -101,12 +103,14 @@ export function forecastDamage(context, { keys, caOn }) {
     caCost: member.caCost,
     caAllowed: member.caAllowed && !member.caSealed,
     sureTa: member.sureTaTurn === state.turn,
+    attackCount: member.attackCount,
+    isLeader: member.index === 0,
     attack: (random, sureTa) => drawAttack(sources[i].attack.draws, random, sureTa),
     ca: (random) => pick(sources[i].ca.draws, random).damage * rollOf(random),
   }));
   const openers = previewActions(context, keys).map(({ pos, effect, damage }) => {
     const owner = front.findIndex((member) => member.pos === pos);
-    const extra = effect.extraAttack === 'party' ? sources : effect.extraAttack ? sources.slice(owner, owner + 1) : [];
+    const extra = sources.filter((_, i) => reaches(effect.extraAttack, { isUser: i === owner, isLeader: front[i].member.index === 0 }));
     return {
       ...effect,
       owner,
@@ -120,9 +124,9 @@ export function forecastDamage(context, { keys, caOn }) {
     ...summarize(outcomes),
     outcomes,
     members: front.map(({ pos }, i) => {
-      const move = result.moves[i];
+      const { move, count } = result.moves[i];
       const { attack, ca } = result.actors[i];
-      return { pos, move, damage: attack + ca, basis: sources[i][move === 'ca' ? 'ca' : 'attack'].basis };
+      return { pos, move, count, damage: attack + ca, basis: sources[i][move === 'ca' ? 'ca' : 'attack'].basis };
     }),
     chain: result.chain,
   };

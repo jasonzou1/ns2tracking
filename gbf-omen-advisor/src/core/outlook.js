@@ -3,7 +3,7 @@
  */
 import { chanceOf } from './damage/simulate.js';
 import { forecastDamage } from './damage/forecast.js';
-import { formatDamage } from './labels.js';
+import { describeMove, formatDamage } from './labels.js';
 import { hpPercentOf } from './omen-book.js';
 
 /** 机会小于前者就不提，大于后者就当作一定会。 */
@@ -34,26 +34,35 @@ function viewCrossed(boss, outcomes, ahead) {
     }));
 }
 
+/** 打倒敌人的机会：null 是没什么可能，100 是基本能打倒。 */
+function chanceToWin(boss, outcomes) {
+  const chance = chanceOf(outcomes, boss.hp);
+  if (chance < NEGLIGIBLE) return null;
+  return chance >= ALMOST_SURE ? 100 : Math.round(chance * 100);
+}
+
 /** 预计造成多少伤害、敌人剩多少 HP（只算自己打的）。 */
 export function viewOutlook({ state }, forecast, ahead) {
   if (!forecast) return null;
   const { low, average, high, outcomes } = forecast;
   const [from, to] = [formatDamage(low), formatDamage(high)];
   const boss = onlyEnemy(state);
+  const winChance = boss && chanceToWin(boss, outcomes);
   return {
     damage: formatDamage(average),
     range: from === to ? '' : `${from}～${to}`,
     hpAfter: boss && hpPercentOf({ ...boss, hp: boss.hp - average }),
-    crossed: boss ? viewCrossed(boss, outcomes, ahead) : [],
+    winChance,
+    // 都能打倒了，过哪条线就不重要了。
+    crossed: boss && winChance !== 100 ? viewCrossed(boss, outcomes, ahead) : [],
   };
 }
 
-const MOVES = { ca: '奥义', ta: '三连击', attack: '普攻' };
 const BASIS = { measured: ({ count }) => `实测 ${count} 次`, teammates: () => '参考队友', guess: () => '粗估' };
 
 /** 数字不太可靠时说明原因，只说最要紧的一条。 */
 function describeDoubt(members) {
-  const namesOf = (test) => members.filter(({ basis }) => test(basis)).map(({ name, move }) => `${name}的${MOVES[move]}`).join('、');
+  const namesOf = (test) => members.filter(({ basis }) => test(basis)).map(({ name, move }) => `${name}的${describeMove({ move })}`).join('、');
   const guessed = namesOf(({ kind }) => kind === 'guess');
   if (guessed) return `还没见过${guessed}，先按大概的水平估计，打过一次就准了。`;
   const borrowed = namesOf(({ kind }) => kind === 'teammates');
@@ -77,9 +86,9 @@ export function viewAttack(context, forecast, ahead) {
   const isDifferent = [forecast, other].some((result) => result.members.some(({ move }) => move === 'ca'));
   return {
     ...viewOutlook(context, forecast, ahead),
-    members: members.map(({ name, move, damage, basis }) => ({
+    members: members.map(({ name, move, count, damage, basis }) => ({
       name,
-      move: MOVES[move],
+      move: describeMove({ move, count }),
       damage: formatDamage(damage),
       basis: BASIS[basis.kind](basis),
     })),
