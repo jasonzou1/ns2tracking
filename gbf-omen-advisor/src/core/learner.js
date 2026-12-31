@@ -29,7 +29,7 @@ function pushSample(entry, sample) {
 
 function record(book, id, sample, at) {
   if (!id) return;
-  book[id] ??= { samples: [], at };
+  if (!Object.hasOwn(book, id)) book[id] = { samples: [], at };
   book[id].at = at;
   pushSample(book[id], sample);
 

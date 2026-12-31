@@ -169,12 +169,35 @@ function splitAlternatives(text) {
   return text.split(OR_SEPARATOR).filter((part) => part.length > 0);
 }
 
-/** 玩家手动指定过的规则：种类固定，数量取文本里指定位置的数字。 */
+/**
+ * @typedef {object} Rule 玩家手动指定的条件含义
+ * @property {Pick<Condition, 'kind'|'source'>} condition
+ * @property {number} numberIndex 目标数量是文本里的第几个数字
+ */
+
+/** 手动指定时可以选的含义。 */
+export const MANUAL_CONDITIONS = [
+  { kind: 'hits', source: 'any' },
+  { kind: 'hits', source: 'skill' },
+  { kind: 'damage', source: 'any' },
+  { kind: 'damage', source: 'skill' },
+  { kind: 'damage', source: 'ca' },
+  { kind: 'damage', source: 'attack' },
+  { kind: 'damage', source: 'plain' },
+  { kind: 'debuff' },
+  { kind: 'dispel' },
+  { kind: 'skillUse' },
+  { kind: 'caCount' },
+  { kind: 'ta' },
+  { kind: 'chainBurst' },
+  { kind: 'fatalChain' },
+  { kind: 'summon' },
+  { kind: 'heal' },
+];
+
 function applyRule(rule, text) {
-  const numbers = findNumbers(text);
-  const need = numbers[rule.numberIndex]?.value ?? 1;
+  const condition = { ...rule.condition, need: findNumbers(text)[rule.numberIndex]?.value ?? 1 };
   const { progress } = classifyNumbers(text);
-  const condition = { kind: rule.kind, need, ...rule.extra };
   if (progress) condition.done = progress.done;
   return condition;
 }
@@ -182,7 +205,7 @@ function applyRule(rule, text) {
 /**
  * 解析一条解除条件。多个写法用「或」连接时，满足其中任意一个即可。
  * @param {string} raw 游戏给的原始文本
- * @param {Record<string, {kind: string, numberIndex: number, extra?: object}>} [rules] 玩家指定的规则
+ * @param {Record<string, Rule>} [rules] 玩家指定的规则，以 key 为键
  * @returns {{raw: string, key: string, anyOf: Condition[], turnLimit: number|null}}
  */
 export function parseRequirement(raw, rules = {}) {

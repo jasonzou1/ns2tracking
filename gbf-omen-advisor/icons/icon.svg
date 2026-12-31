@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- 被斩成两半的菱形：预兆被解除 -->
+  <clipPath id="left"><polygon points="0,0 84,0 44,128 0,128" /></clipPath>
+  <clipPath id="right"><polygon points="84,0 128,0 128,128 44,128" /></clipPath>
+  <rect width="128" height="128" rx="28" fill="#15304a" />
+  <g transform="translate(-6 -3)"><polygon points="64,16 112,64 64,112 16,64" fill="#f2b84b" clip-path="url(#left)" /></g>
+  <g transform="translate(6 3)"><polygon points="64,16 112,64 64,112 16,64" fill="#e2574c" clip-path="url(#right)" /></g>
+</svg>

@@ -72,7 +72,7 @@ describe('预兆条件解析', () => {
     const text = '星の力を3つ集める';
     const { key, anyOf } = parseRequirement(text);
     assert.deepEqual(anyOf, [{ kind: 'unknown', need: 1 }]);
-    const rules = { [key]: { kind: 'summon', numberIndex: 0 } };
+    const rules = { [key]: { condition: { kind: 'summon' }, numberIndex: 0 } };
     assert.deepEqual(parseRequirement('星の力を5つ集める', rules).anyOf, [{ kind: 'summon', need: 5 }]);
   });
 

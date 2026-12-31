@@ -100,7 +100,7 @@ describe('战斗状态', () => {
     assert.equal(after.members[3].alive, false);
     assert.deepEqual(after.formation, [0, 1, 2, 4]);
     assert.equal(after.members[4].charge, 55);
-    assert.deepEqual([after.members[2].alive, after.members[2].hp], [true, 12_000]);
+    assert.equal(after.members[2].alive, true);
   });
 
   it('奥义开关与防御按玩家的操作更新', () => {

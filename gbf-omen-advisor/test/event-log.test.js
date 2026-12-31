@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { appendLog, sanitize } from '../src/background/event-log.js';
+import { omen, startResponse } from './fixtures.js';
+
+describe('诊断记录', () => {
+  it('去掉账号、昵称和其他玩家的信息，保留战斗数据', () => {
+    const event = {
+      endpoint: 'start',
+      request: { raid_id: 90001, turn: 1 },
+      response: {
+        ...startResponse({ special_skill_indicate: [omen(['敵に30回ダメージ'])] }),
+        multi_raid_member_info: [{ nickname: '别人' }],
+        scenario: [{ cmd: 'battlelog', details: '别人参战了' }, { cmd: 'attack', from: 'player', pos: 0 }],
+      },
+    };
+    const text = JSON.stringify(sanitize(event));
+    for (const secret of ['90001', '12345678', 'テスト騎空士', '别人']) assert.ok(!text.includes(secret), secret);
+    for (const kept of ['敵に30回ダメージ', '試練の竜', '五連斬', '"cmd":"attack"']) assert.ok(text.includes(kept), kept);
+  });
+
+  it('超出容量时丢掉最早的记录', () => {
+    const big = { endpoint: 'x', response: { text: 'あ'.repeat(1_200_000) } };
+    let log = [];
+    for (let at = 1; at <= 4; at += 1) log = appendLog(log, big, at);
+    assert.deepEqual(log.map((line) => JSON.parse(line).at), [3, 4]);
+  });
+});

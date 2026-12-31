@@ -11,7 +11,7 @@ const SKILL_TYPE_LABELS = { damage: '伤害', heal: '回复', buff: '强化', de
 /** 四舍五入到至多一位小数。 */
 const short = (value) => String(Math.round(value * 10) / 10);
 
-export function formatAmount(value) {
+function formatAmount(value) {
   if (value >= 1e8) return `${short(value / 1e8)} 亿`;
   if (value >= 1e4) return `${short(value / 1e4)} 万`;
   return String(Math.round(value));
@@ -37,6 +37,11 @@ export function describeCondition(condition) {
     default:
       return KINDS[condition.kind].label;
   }
+}
+
+/** 手动指定含义时的选项文字，写明数的是次数还是总量。 */
+export function describeChoice(condition) {
+  return `${describeCondition(condition)}（${KINDS[condition.kind].amount ? '总量' : '次数'}）`;
 }
 
 /** 会影响攻击阶段的效果。 */

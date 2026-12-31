@@ -11,6 +11,7 @@ const MAX_ENEMIES = 60;
  * @typedef {object} BookEntry
  * @property {string} name
  * @property {string} type
+ * @property {boolean} isCtMax    蓄力满时出现的；否则是 HP 等条件触发，随时可能来
  * @property {string[]} texts     解除条件原文
  * @property {number} hpPercent   最近一次出现时敌人的 HP
  * @property {number} cancelled   解除过几次
@@ -20,8 +21,9 @@ const MAX_ENEMIES = 60;
  * @typedef {Record<string, {at: number, omens: Record<string, BookEntry>}>} OmenBook 以敌人 id 为键
  */
 
+/** 向上取整，只要没打死就不会显示 0%。 */
 export function hpPercentOf({ hp, hpMax }) {
-  return hpMax > 0 ? Math.round((hp / hpMax) * 100) : 0;
+  return hpMax > 0 ? Math.ceil((hp / hpMax) * 100) : 0;
 }
 
 /** 记录这次行动里新出现的预兆和预兆的结局（原地修改）。 */
@@ -29,10 +31,20 @@ export function recordOmens(book, { state, appeared, outcome }, at) {
   const update = (omen, change) => {
     const boss = state.bosses[omen.pos];
     if (!boss?.enemyId || omen.texts.length === 0) return;
-    const page = (book[boss.enemyId] ??= { at, omens: {} });
+    if (!Object.hasOwn(book, boss.enemyId)) book[boss.enemyId] = { at, omens: {} };
+    const page = book[boss.enemyId];
     page.at = at;
     const key = omenKey(omen);
-    page.omens[key] = { cancelled: 0, fired: 0, ...page.omens[key], name: omen.name, type: omen.type, at, ...change(page.omens[key], boss) };
+    page.omens[key] = {
+      cancelled: 0,
+      fired: 0,
+      ...page.omens[key],
+      name: omen.name,
+      type: omen.type,
+      isCtMax: omen.isCtMax,
+      at,
+      ...change(page.omens[key], boss),
+    };
   };
 
   for (const omen of appeared) update(omen, (_, boss) => ({ texts: omen.texts, hpPercent: hpPercentOf(boss) }));

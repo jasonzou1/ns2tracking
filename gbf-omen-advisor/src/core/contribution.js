@@ -27,7 +27,7 @@
 const COUNTERS = ['debuffs', 'dispels', 'caCount', 'chainBurst', 'fatalChain', 'ta', 'summon', 'heal'];
 
 /** 技能图标颜色编号对应的技能类型。 */
-export const SKILL_TYPE_BY_ICON = { 1: 'damage', 2: 'heal', 3: 'buff', 4: 'debuff' };
+const SKILL_TYPE_BY_ICON = { 1: 'damage', 2: 'heal', 3: 'buff', 4: 'debuff' };
 
 /** @returns {Contribution} */
 export function createContribution(values = {}) {

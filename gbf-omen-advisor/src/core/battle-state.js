@@ -20,7 +20,6 @@ const ACTIONS = {
   user_recovery: 'other',
 };
 
-const BOSS_MODE_DELETED = 9;
 /** FC 槽攒到 100 就能放（上限可能是 200）。 */
 const FATAL_CHAIN_GAUGE = 100;
 
@@ -48,12 +47,10 @@ function readBoss(raw, pos) {
     pos,
     enemyId: String(raw.enemy_id ?? raw.cjs ?? ''),
     name: localizedName(raw.name),
-    level: number(raw.Lv, null),
     hp: number(raw.hp),
     hpMax: number(raw.hpmax),
     ct: number(raw.recast),
     ctMax: number(raw.recastmax),
-    mode: number(raw.mode, 1),
     alive: flag(raw.alive ?? 1),
   };
 }
@@ -64,8 +61,6 @@ function readMember(raw, index) {
     pid: String(raw.pid ?? raw.cjs ?? index),
     name: localizedName(raw.name) || `角色 ${index + 1}`,
     alive: flag(raw.alive ?? 1),
-    hp: number(raw.hp),
-    hpMax: number(raw.hpmax),
     charge: number(raw.recast),
     chargeMax: number(raw.recastmax, 100),
     caCost: number(raw.special_skill_recast, 100),
@@ -175,7 +170,6 @@ function startBattle(previous, response) {
     summonDisabled: flag(response.summon_disable_type),
     caLocked: flag(response.special_skill_flag),
     chainGauge: number(response.chain_burst_gauge, null),
-    chainGaugeMax: number(response.fatal_chain?.limit, 100),
     omens: continueOmens(omens, known),
     /** 最近一次行动中结束的预兆，给玩家一个反馈。 */
     resolved: { turn: 0, omens: [] },
@@ -183,7 +177,7 @@ function startBattle(previous, response) {
   return { state, outcome: null, appeared: newOmens(state.omens, known) };
 }
 
-/** 按回放逐条更新 HP、奥义槽、CT 等数值，返回本次行动中预兆的结局。 */
+/** 按回放逐条更新敌人 HP、奥义槽、CT 等数值，返回本次行动中预兆的结局。 */
 function applyScenario(state, scenario) {
   const cancelled = new Set();
   const fired = new Set();
@@ -195,8 +189,8 @@ function applyScenario(state, scenario) {
     if (entry.cmd === 'chain_burst_gauge') state.chainGauge = number(entry.value, state.chainGauge);
     // `replace`：后备角色顶上来。
     if (entry.cmd === 'replace') state.formation[pos] = Number(entry.npc);
-    applyHits(state, entry);
-    if (entry.to === 'boss' || entry.cmd === 'boss_gauge' || entry.cmd === 'modechange') {
+    applyHits(state.bosses, entry);
+    if (entry.to === 'boss' || entry.cmd === 'boss_gauge') {
       if (state.bosses[pos]) applyToBoss(state.bosses[pos], entry);
     } else if (entry.to === 'player' || entry.to === undefined) {
       const member = state.members[COMMANDS_BY_INDEX.has(entry.cmd) ? entry.index : state.formation[pos]];
@@ -206,35 +200,28 @@ function applyScenario(state, scenario) {
   return { cancelled, fired };
 }
 
-/** 每一下伤害 / 回复都带着结算后的 HP。 */
-function applyHits(state, entry) {
-  let hits;
-  let onPlayer;
+/** 打在敌人身上的每一下都带着结算后的 HP。 */
+function applyHits(bosses, entry) {
+  for (const hit of hitsOnBosses(entry)) {
+    const boss = bosses[Number(hit?.pos ?? 0)];
+    if (boss) boss.hp = number(hit?.hp, boss.hp);
+  }
+}
+
+function hitsOnBosses(entry) {
   switch (entry.cmd) {
     case 'attack':
-      hits = toList(entry.damage).flatMap(toList);
-      onPlayer = entry.from === 'boss';
-      break;
+      return entry.from === 'player' ? toList(entry.damage).flatMap(toList) : [];
     case 'damage':
     case 'loop_damage':
     case 'heal':
-      hits = toList(entry.list).flat();
-      onPlayer = entry.to === 'player';
-      break;
+      return entry.to === 'boss' ? toList(entry.list).flat() : [];
     case 'special':
     case 'special_npc':
     case 'summon':
-    case 'super':
-      hits = nestedHits(entry);
-      onPlayer = entry.cmd === 'super';
-      break;
+      return nestedHits(entry);
     default:
-      return;
-  }
-  for (const hit of hits) {
-    const pos = Number(hit?.pos ?? 0);
-    const target = onPlayer ? state.members[state.formation[pos]] : state.bosses[pos];
-    if (target) target.hp = number(hit?.hp, target.hp);
+      return [];
   }
 }
 
@@ -251,9 +238,6 @@ function applyToBoss(boss, entry) {
       boss.hpMax = number(entry.hpmax, boss.hpMax);
       boss.ct = number(entry.recast, boss.ct);
       boss.ctMax = number(entry.recastmax, boss.ctMax);
-      break;
-    case 'modechange':
-      boss.mode = Number(entry.mode) === BOSS_MODE_DELETED ? 1 : number(entry.mode, boss.mode);
       break;
     case 'die':
       boss.alive = false;
@@ -281,12 +265,10 @@ function applyToMember(member, entry) {
     case 'die':
     case 'die_back':
       member.alive = false;
-      member.hp = 0;
       break;
     case 'resurrection':
     case 'resurrection_back':
       member.alive = true;
-      member.hp = number(entry.hp, member.hp);
       break;
   }
 }
@@ -311,7 +293,6 @@ function applyStatus(state, status) {
     if (member) member.caAllowed = flag(raw.special_skill_activate_flag);
   }
   state.chainGauge = number(status.chain_burst_gauge, state.chainGauge);
-  state.chainGaugeMax = number(status.fatal_chain?.limit, state.chainGaugeMax);
 }
 
 function readGuard(raw) {
@@ -337,6 +318,19 @@ export function readySummons(state) {
 
 export function isFatalChainReady(state) {
   return state.chainGauge >= FATAL_CHAIN_GAUGE;
+}
+
+/** 推算若干回合之后的局面，用来判断哪些技能要提前留着。 */
+export function projectState(state, turns) {
+  const coolDown = (item) => ({ ...item, recast: item.recast === null ? null : Math.max(0, item.recast - turns) });
+  return {
+    ...state,
+    turn: state.turn + turns,
+    skills: state.skills.map(coolDown),
+    summons: state.summons.map(coolDown),
+    summonEnabled: true,
+    members: state.members.map((member) => ({ ...member, guarding: false })),
+  };
 }
 
 /* ---------- 行动结果 ---------- */

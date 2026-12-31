@@ -1,7 +1,7 @@
 /**
  * 顾问：把战斗状态、预兆进度和求解结果整理成面板可以直接显示的内容。
  */
-import { isSkillReady } from './battle-state.js';
+import { isSkillReady, projectState } from './battle-state.js';
 import { describeBoost, describeCondition, describeEffect, formatValue } from './labels.js';
 import { hpPercentOf, knownOmens } from './omen-book.js';
 import { KINDS } from './omen-parser.js';
@@ -29,6 +29,7 @@ const VERDICT_TEXT = {
   safe: ['照这样打就能解除', '按保守估计也够。'],
   likely: ['照这样打大概率能解除', '保守估计差一点，平均水平绰绰有余。'],
   risky: ['有机会解除，但不稳', '要打出平均水平才刚好够，最好同时做好承受的准备。'],
+  guess: ['估计这样打能解除', '还缺你队伍的实战数据，数值只是粗略估计；打过一两回合后会换成实际数据。'],
   impossible: ['这回合估计解不掉', '能用的都用上也不够，不如省下技能准备承受。'],
 };
 
@@ -36,12 +37,13 @@ const memberName = (state, pos) => state.members[state.formation[pos]].name;
 
 /* ---------- 预兆 ---------- */
 
-function viewGoal(goal) {
+function viewGoal(goal, rules) {
   return {
     key: goal.key,
     raw: goal.raw,
     known: goal.known,
     met: goal.met,
+    manual: Object.hasOwn(rules, goal.key),
     // 指定含义时要选哪个数字是目标。
     numbers: findNumbers(goal.raw).map(({ value }) => value),
     alternatives: goal.alternatives.map(({ condition, total, remaining }) => ({
@@ -58,7 +60,7 @@ function viewTargets(state, targets) {
   return targets.map((pos) => state.members[state.formation[pos]]?.name).filter(Boolean).join('、');
 }
 
-function viewOmen(state, { omen, key, mode, goals, met }) {
+function viewOmen({ state, rules }, { omen, key, mode, goals, met }) {
   return {
     key,
     boss: state.bosses.length > 1 ? state.bosses[omen.pos]?.name : '',
@@ -67,7 +69,7 @@ function viewOmen(state, { omen, key, mode, goals, met }) {
     targets: viewTargets(state, omen.targets),
     mode,
     met,
-    goals: goals.map(viewGoal),
+    goals: goals.map((goal) => viewGoal(goal, rules)),
   };
 }
 
@@ -103,7 +105,7 @@ function viewStep(state, candidate, conditions) {
     case 'summon':
       return { ...step, actor: candidate.item.key === 'supporter' ? '支援召唤' : `召唤 ${candidate.item.key}`, name: candidate.item.name };
     default:
-      return { ...step, actor: '全队', name: 'FC（宿命锁链）' };
+      return { ...step, actor: '全队', name: 'フェイタルチェイン' };
   }
 }
 
@@ -161,10 +163,11 @@ function viewMitigation(state, omens, plannedKeys) {
 }
 
 /**
- * 估计是不是还缺实战数据。技能说明会写打几次，但不写伤害数值；
- * 普攻能打几次、打多少，全靠实战数据。
+ * 结论是不是建立在猜测上。技能说明会写打几次，但不写伤害数值；
+ * 普攻至少打一次是肯定的，再往上能打几次、打多少，全靠实战数据。
  */
-function isGuesswork({ conditions, safe, average, plan }) {
+function isGuesswork({ verdict, conditions, safe, average, plan }) {
+  if (!conditions) return false;
   const advances = (gain, isAffected) => conditions.some(({ condition }, i) => isAffected(condition) && gain[i] > 0);
   const needsDamage = (condition) => KINDS[condition.kind].amount || condition.threshold;
   const needsHits = ({ kind }) => kind === 'hits' || kind === 'damage';
@@ -172,10 +175,11 @@ function isGuesswork({ conditions, safe, average, plan }) {
   const chosen = average.candidates.filter(({ key }) => !plan || plan.keys.includes(key));
   if (chosen.some(({ basis, gain }) => basis === 'text' && advances(gain, needsDamage))) return true;
   if (plan && evaluatePlan(safe, plan).doneBeforeAttack) return false;
-  return average.members.some(({ observed, attackGain }) => !observed && advances(attackGain, needsHits));
+  const isUncertain = verdict === 'safe' ? needsDamage : needsHits;
+  return average.members.some(({ observed, attackGain }) => !observed && advances(attackGain, isUncertain));
 }
 
-function viewNotes(omens, solution) {
+function viewNotes(omens, solution, isGuess) {
   const notes = [];
   const goals = omens.flatMap((omen) => omen.goals);
   const turnLimit = Math.max(0, ...goals.map((goal) => goal.turnLimit));
@@ -185,8 +189,8 @@ function viewNotes(omens, solution) {
   if (turnLimit > 0 && solution.verdict === 'impossible') {
     notes.push(`条件限时 ${turnLimit} 回合，可以跨回合累计，这回合先推进一部分也算数。`);
   }
-  if (solution.conditions && isGuesswork(solution)) {
-    notes.push('部分数值还没有你队伍的实战记录，是粗略估计；打过一两回合后会自动换成实际数据。');
+  if (isGuess && solution.verdict === 'impossible') {
+    notes.push('还缺你队伍的实战数据，这个结论偏保守；打过一两回合后会更准。');
   }
   if (solution.conditions?.some(({ condition }) => condition.kind === 'debuff' || condition.kind === 'status')) {
     notes.push('弱体可能 miss，没中时方案会马上重新计算。');
@@ -197,47 +201,54 @@ function viewNotes(omens, solution) {
   return notes;
 }
 
-const NEEDS_MITIGATION = new Set(['risky', 'impossible', 'uncancellable', 'unknown']);
+/** 这些情况下要同时给出承受攻击的手段。 */
+const NEEDS_MITIGATION = new Set(['guess', 'risky', 'impossible', 'uncancellable', 'unknown']);
 
 function viewPlan(context, omens) {
   const { state } = context;
   const solution = solve(context, omens);
-  const [headline, detail] = VERDICT_TEXT[solution.verdict];
-  const hasPlan = Boolean(solution.plan);
-  const justAttack = solution.verdict === 'safe' && solution.plan.keys.length === 0;
+  const { plan, conditions } = solution;
+  const isGuess = isGuesswork(solution);
+  const verdict = plan && isGuess ? 'guess' : solution.verdict;
+  const [headline, detail] = VERDICT_TEXT[verdict];
   return {
-    verdict: solution.verdict,
-    headline: justAttack ? '直接攻击就能解除' : headline,
+    verdict,
+    headline: verdict === 'safe' && plan.keys.length === 0 ? '直接攻击就能解除' : headline,
     detail,
-    steps: hasPlan ? viewPlanSteps(state, solution) : [],
-    forecast: solution.conditions ? viewForecast(solution) : [],
-    mitigation: NEEDS_MITIGATION.has(solution.verdict) ? viewMitigation(state, omens, solution.plan?.keys ?? []) : null,
-    notes: viewNotes(omens, solution),
+    steps: plan ? viewPlanSteps(state, solution) : [],
+    forecast: conditions ? viewForecast(solution) : [],
+    mitigation: NEEDS_MITIGATION.has(verdict) ? viewMitigation(state, omens, plan?.keys ?? []) : null,
+    notes: viewNotes(omens, solution, isGuess),
   };
 }
 
 /* ---------- 没有预兆的回合 ---------- */
 
-/** 这个敌人以前出现过的预兆，以及按现在的局面应对它们需要留哪些技能。 */
+/**
+ * 这个敌人以前出现过的预兆，以及为了应对它们要留哪些技能。
+ * 需要留的是：届时用得上、现在用掉又来不及转好的技能。
+ */
 function viewKnownOmens(context) {
   const { state, book } = context;
-  return state.bosses
+  const known = state.bosses
     .filter(({ alive }) => alive)
-    .flatMap((boss) => knownOmens(book, boss))
-    .slice(0, MAX_KNOWN_OMENS)
-    .map(({ entry, omen }) => {
-      const { plan, verdict } = solve(context, [evaluateOmen(omen, context)]);
-      const keep = state.skills.filter(({ id }) => plan?.keys.includes(`skill:${id}`));
-      return {
-        name: entry.name,
-        texts: entry.texts,
-        hpPercent: entry.hpPercent,
-        cancelled: entry.cancelled,
-        fired: entry.fired,
-        verdict,
-        keep: keep.map((skill) => ({ id: skill.id, actor: state.members[skill.member].name, name: skill.name })),
-      };
-    });
+    .flatMap((boss) => knownOmens(book, boss).map((item) => ({ ...item, boss })));
+  return known.slice(0, MAX_KNOWN_OMENS).map(({ entry, omen, boss }) => {
+    const turns = entry.isCtMax ? Math.max(1, boss.ctMax - boss.ct) : 1;
+    const { plan, verdict } = solve({ ...context, state: projectState(state, turns) }, [evaluateOmen(omen, context)]);
+    const keep = state.skills.filter(
+      (skill) => plan?.keys.includes(`skill:${skill.id}`) && isSkillReady(state, skill) && skill.recastMax > turns,
+    );
+    return {
+      name: entry.name,
+      texts: entry.texts,
+      hpPercent: entry.hpPercent,
+      cancelled: entry.cancelled,
+      fired: entry.fired,
+      verdict,
+      keep: keep.map((skill) => ({ actor: state.members[skill.member].name, name: skill.name })),
+    };
+  });
 }
 
 /* ---------- 技能一览 ---------- */
@@ -277,7 +288,7 @@ export function buildView(context) {
       .filter(({ alive }) => alive)
       .map((boss) => ({ name: boss.name, hpPercent: hpPercentOf(boss), ct: boss.ct, ctMax: boss.ctMax })),
     resolved: state.resolved.turn === state.turn ? state.resolved.omens : [],
-    omens: omens.map((omen) => viewOmen(state, omen)),
+    omens: omens.map((omen) => viewOmen(context, omen)),
     plan: omens.length > 0 ? viewPlan(context, omens) : null,
     known: omens.length === 0 ? viewKnownOmens(context) : [],
     party: viewSkills(context),

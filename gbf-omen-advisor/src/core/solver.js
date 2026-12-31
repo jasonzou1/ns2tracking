@@ -40,6 +40,7 @@ const GUESSED_SWINGS = { safe: 1, average: 1.5 };
 
 /** 每有一个队友先放了奥义，后面的人奥义槽 +10%（所以 100/90/80/70 就能四连）。 */
 const CHAIN_CHARGE = 10;
+/** 搜索的步数上限。局面特别复杂时提前停下，用当时找到的最好方案。 */
 const MAX_VISITED = 30_000;
 const EPSILON = 1e-6;
 
@@ -221,7 +222,7 @@ const reaches = (side, candidate, member) => side === 'party' || (side === 'self
  * @param {Candidate[]} chosen 攻击前使用的行动
  * @param {boolean} caOn 奥义开关
  */
-export function simulateAttack(problem, chosen, caOn) {
+function simulateAttack(problem, chosen, caOn) {
   const gain = zeros(problem.needs.length);
   const moves = [];
   let chain = 0;
@@ -402,12 +403,6 @@ function bestReach(problem) {
 
 /* ---------- 对外接口 ---------- */
 
-const CONFIDENCE_LEVELS = [
-  { verdict: 'safe', optimism: 0 },
-  { verdict: 'likely', optimism: 0.5 },
-  { verdict: 'risky', optimism: 1 },
-];
-
 /**
  * @typedef {object} Solution
  * @property {'uncancellable'|'met'|'unknown'|'safe'|'likely'|'risky'|'impossible'} verdict
@@ -446,9 +441,14 @@ export function solve(context, omens) {
   const needs = conditions.map(({ remaining }) => remaining);
   const safe = buildProblem(context, kinds, needs, targets, 'safe');
   const average = buildProblem(context, kinds, needs, targets, 'average');
-  for (const { verdict, optimism } of CONFIDENCE_LEVELS) {
-    const plan = solveProblem(blend(safe, average, optimism), !context.state.caLocked);
-    if (plan) return { verdict, conditions, safe, average, plan };
-  }
-  return { verdict: 'impossible', conditions, safe, average, reach: bestReach(average) };
+  const solveWith = (optimism) => solveProblem(blend(safe, average, optimism), !context.state.caLocked);
+
+  // 平均水平都不够的话，更保守的估计就不用试了。
+  const riskyPlan = solveWith(1);
+  if (!riskyPlan) return { verdict: 'impossible', conditions, safe, average, reach: bestReach(average) };
+  const safePlan = solveWith(0);
+  if (safePlan) return { verdict: 'safe', conditions, safe, average, plan: safePlan };
+  const likelyPlan = solveWith(0.5);
+  if (likelyPlan) return { verdict: 'likely', conditions, safe, average, plan: likelyPlan };
+  return { verdict: 'risky', conditions, safe, average, plan: riskyPlan };
 }
