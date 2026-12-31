@@ -6,7 +6,7 @@
  *
  * 推进量有保守和平均两种估计。先按保守的求解，不行再逐级放宽，这样给出的总是把握最大的方案。
  */
-import { FATAL_CHAIN_ID, isFatalChainReady, isSkillReady, readySummons } from './battle-state.js';
+import { FATAL_CHAIN_ID, FATAL_CHAIN_KEY, isFatalChainReady, isSkillReady, readySummons, skillKey, summonKey } from './battle-state.js';
 import { createContribution, measure, skillUseOf } from './contribution.js';
 import { estimate } from './learner.js';
 import { parseSkill } from './skill-parser.js';
@@ -42,6 +42,8 @@ const GUESSED_SWINGS = { safe: 1, average: 1.5 };
 const CHAIN_CHARGE = 10;
 /** 搜索的步数上限。局面特别复杂时提前停下，用当时找到的最好方案。 */
 const MAX_VISITED = 30_000;
+/** 粗算时一次要算很多个预兆，搜索得浅一些。 */
+const MAX_VISITED_ROUGHLY = 1_500;
 const EPSILON = 1e-6;
 
 const NO_EFFECT = parseSkill('', 0);
@@ -62,6 +64,8 @@ const summonCost = (summon) => 1.8 + Math.min(summon.recastMax ?? 10, 15) / 10;
 const FATAL_CHAIN_COST = 3;
 /** 切换奥义开关只算一点点代价，避免无意义地来回切。 */
 export const CA_TOGGLE_COST = 0.15;
+/** 之后的预兆也用得上的行动，有别的选择就先不用。 */
+export const SAVING_COST = 3;
 
 /* ---------- 推进量估计 ---------- */
 
@@ -92,15 +96,16 @@ function contributionFromText(effect, source, damage, mode) {
 }
 
 /**
- * 有实战样本就用样本，没有就用说明推断的贡献。
- * 驱散例外：敌人当时没有强化的话样本就是 0，这不代表技能不能驱散，所以不低于说明写的数量。
+ * 有实战样本就用样本，没有就用说明推断的贡献。有两种例外：
+ * - 驱散：敌人当时没有强化的话样本就是 0，这不代表技能不能驱散，所以不低于说明写的数量。
+ * - 几种属性的伤害：大家的主属性都一样，不能直接相加，所以只算主属性以外的部分。
  */
 function gainOf(samples, guessed, conditions, mode) {
   return conditions.map((condition) => {
     const fromText = measure(condition, guessed);
-    if (!samples?.length) return fromText;
-    const observed = estimate(samples, condition, mode);
-    return condition.kind === 'dispel' ? Math.max(observed, fromText) : observed;
+    const value = samples?.length ? estimate(samples, condition, mode) : fromText;
+    if (condition.kind === 'dispel') return Math.max(value, fromText);
+    return condition.kind === 'elements' ? Math.max(0, value - 1) : value;
   });
 }
 
@@ -115,7 +120,7 @@ function buildSkill(skill, pos, { learned, preferences }, { conditions, needs, m
     if (effect.cancelsOmen) gain[i] = needs[i];
   });
   return {
-    key: `skill:${skill.id}`,
+    key: skillKey(skill),
     type: 'skill',
     pos,
     item: skill,
@@ -133,7 +138,7 @@ function buildSummon(summon, { learned }, { conditions, mode, typicalSummon }) {
   const guessed = contributionFromText(effect, 'summon', typicalSummon, mode);
   guessed.summon = 1;
   return {
-    key: `summon:${summon.key}`,
+    key: summonKey(summon),
     type: 'summon',
     pos: null,
     item: summon,
@@ -144,23 +149,28 @@ function buildSummon(summon, { learned }, { conditions, mode, typicalSummon }) {
   };
 }
 
-function buildFatalChain({ learned }, { conditions, mode }) {
+function buildFatalChain({ learned }, { conditions, needs, mode }) {
   const samples = learned.skills[FATAL_CHAIN_ID]?.samples;
   const guessed = createContribution({ hits: evenHits(1, GUESSED_DAMAGE.chain[mode], 'chain'), fatalChain: 1 });
+  const gain = gainOf(samples, guessed, conditions, mode);
+  conditions.forEach((condition, i) => {
+    // 有的战斗里 FC 能打出全部属性，没试过之前只能算「有可能」。
+    if (condition.kind === 'elements' && !samples?.length && mode === 'average') gain[i] = needs[i];
+  });
   return {
-    key: 'fatalChain',
+    key: FATAL_CHAIN_KEY,
     type: 'fatalChain',
     pos: null,
     item: null,
     effect: NO_EFFECT,
     cost: FATAL_CHAIN_COST,
-    gain: gainOf(samples, guessed, conditions, mode),
+    gain,
     basis: samples?.length > 0 ? 'observed' : 'text',
   };
 }
 
 /** 每个前排角色在攻击阶段的三种可能：普攻、必定三连击的普攻、奥义。 */
-function buildMember(member, pos, { state, learned }, { conditions, mode }) {
+function buildMember(member, pos, { state, learned }, { conditions, needs, mode }, isFirst) {
   const attacks = learned.attacks[member.pid]?.samples ?? [];
   const swings = attacks.length > 0 ? attacks.reduce((sum, sample) => sum + sample.swings, 0) / attacks.length : GUESSED_SWINGS[mode];
   const guessedAttack = createContribution({
@@ -176,6 +186,16 @@ function buildMember(member, pos, { state, learned }, { conditions, mode }) {
       : conditions.map((condition, i) => (condition.kind === 'ta' ? 1 : (attackGain[i] * 3) / Math.max(swings, 1)));
 
   const guessedCa = createContribution({ hits: evenHits(1, GUESSED_DAMAGE.ca[mode], 'ca'), caCount: 1 });
+  const caGain = gainOf(learned.cas[member.pid]?.samples, guessedCa, conditions, mode);
+  conditions.forEach((condition, i) => {
+    // 普攻一轮、奥义一次都固定算一次攻击行动；主属性的伤害由第一个出手的人补上。
+    const isFixed = condition.kind === 'attackAction';
+    const isOwnElement = condition.kind === 'elements' && isFirst && needs[i] >= condition.need;
+    for (const gain of [attackGain, taGain, caGain]) {
+      if (isFixed) gain[i] = 1;
+      if (isOwnElement) gain[i] += 1;
+    }
+  });
   return {
     pos,
     charge: member.charge,
@@ -185,7 +205,7 @@ function buildMember(member, pos, { state, learned }, { conditions, mode }) {
     sureTa: member.sureTaTurn === state.turn,
     attackGain,
     taGain,
-    caGain: gainOf(learned.cas[member.pid]?.samples, guessedCa, conditions, mode),
+    caGain,
     observed: attacks.length > 0,
   };
 }
@@ -204,15 +224,18 @@ function buildProblem(context, conditions, needs, targets, mode) {
     .map((skill) => buildSkill(skill, state.formation.indexOf(skill.member), context, basis));
   const summons = readySummons(state).map((summon) => buildSummon(summon, context, basis));
   const fatalChain = isFatalChainReady(state) ? [buildFatalChain(context, basis)] : [];
-  const members = state.formation.flatMap((index, pos) => {
+  const attackers = state.formation.flatMap((index, pos) => {
     const member = state.members[index];
-    return member?.alive && !member.guarding ? buildMember(member, pos, context, basis) : [];
+    return member?.alive && !member.guarding ? { member, pos } : [];
   });
+  const members = attackers.map(({ member, pos }, i) => buildMember(member, pos, context, basis, i === 0));
   const guessedChain = createContribution({ hits: evenHits(1, GUESSED_DAMAGE.chain[mode], 'chain'), chainBurst: 1 });
   return {
     needs,
     targets,
-    candidates: [...skills, ...summons, ...fatalChain],
+    candidates: [...skills, ...summons, ...fatalChain]
+      .filter(({ key }) => !context.reserved?.has(key))
+      .map((candidate) => (context.saving?.has(candidate.key) ? { ...candidate, cost: candidate.cost + SAVING_COST } : candidate)),
     members,
     chainGain: gainOf(learned.chain.samples, guessedChain, conditions, mode),
   };
@@ -307,7 +330,7 @@ function byEfficiency(needs) {
  * 分支定界。`rest[k]` 是从第 k 个候选往后，每个条件最多还能推进多少、每单位最便宜要花多少，
  * 由此得到剩余代价的下界：比已知最优还贵、或者根本够不着的分支直接剪掉。
  */
-function searchCheapest(problem, caOn) {
+function searchCheapest(problem, caOn, maxVisited) {
   const { needs, targets } = problem;
   const ceiling = attackCeiling(problem, caOn);
   const attackMatters = ceiling.some((value) => value > 0);
@@ -328,7 +351,7 @@ function searchCheapest(problem, caOn) {
   let visited = 0;
   const visit = (index, chosen, direct, cost) => {
     visited += 1;
-    if (visited > MAX_VISITED || (best && cost >= best.cost - EPSILON)) return;
+    if (visited > maxVisited || (best && cost >= best.cost - EPSILON)) return;
 
     const attack = simulateAttack(problem, chosen, caOn);
     if (isSatisfied(problem, direct.map((value, i) => value + attack.gain[i]))) {
@@ -355,10 +378,14 @@ function searchCheapest(problem, caOn) {
   return best;
 }
 
-/** 分别按奥义开、关求解，取总代价低的。 */
-export function solveProblem(problem, caOnNow) {
-  const plans = [caOnNow, !caOnNow].flatMap((caOn) => {
-    const found = searchCheapest(problem, caOn);
+/**
+ * 分别按奥义开、关求解，取总代价低的。
+ * @param {{holdCharge?: boolean, maxVisited?: number}} [options] holdCharge 表示这回合不放奥义
+ */
+export function solveProblem(problem, caOnNow, { holdCharge = false, maxVisited = MAX_VISITED } = {}) {
+  const choices = holdCharge ? [false] : [caOnNow, !caOnNow];
+  const plans = choices.flatMap((caOn) => {
+    const found = searchCheapest(problem, caOn, maxVisited);
     if (!found) return [];
     return { keys: found.chosen.map(({ key }) => key), caOn, cost: found.cost + (caOn === caOnNow ? 0 : CA_TOGGLE_COST) };
   });
@@ -411,6 +438,29 @@ function bestReach(problem) {
 
 /* ---------- 对外接口 ---------- */
 
+const TOTAL_DAMAGE = { kind: 'damage', source: 'any' };
+
+/**
+ * 按方案行动，这回合大约能给敌人打多少伤害。
+ * @param {SolverContext} context
+ * @param {Plan} plan
+ * @returns {{low: number, high: number}|null} 保守和平均两种估计；有人还没打过，估不准时是 null
+ */
+export function predictDamage(context, plan) {
+  const { state, learned } = context;
+  const [safe, average] = ['safe', 'average'].map((mode) =>
+    evaluatePlan(buildProblem({ ...context, reserved: null }, [TOTAL_DAMAGE], [1], [], mode), plan),
+  );
+  const isMeasured = average.moves.every(({ pos, move }) => {
+    const { pid } = state.members[state.formation[pos]];
+    return (move === 'ca' ? learned.cas : learned.attacks)[pid]?.samples.length > 0;
+  });
+  return isMeasured && average.moves.length > 0 ? { low: safe.total[0], high: average.total[0] } : null;
+}
+
+/** 只要等几个回合就会结束，不需要做什么。 */
+const isWaiting = (goal) => goal.alternatives.every(({ condition }) => condition.kind === 'wait');
+
 /**
  * @typedef {object} Solution
  * @property {'uncancellable'|'met'|'unknown'|'safe'|'likely'|'risky'|'impossible'} verdict
@@ -421,35 +471,71 @@ function bestReach(problem) {
  * @property {number[]} [reach] impossible 才有：全部手段用上能推进多少
  */
 
-/**
- * @param {{state: object, learned: object, preferences: Record<string, 'avoid'|'prefer'>}} context
- * @param {ReturnType<import('./progress.js').evaluateOmen>[]} omens
- * @returns {Solution}
- */
-export function solve(context, omens) {
-  const cancellable = omens.filter(({ goals }) => goals.length > 0);
-  if (cancellable.length === 0) return { verdict: 'uncancellable' };
-  const pending = cancellable.filter(({ met }) => !met);
-  if (pending.length === 0) return { verdict: 'met' };
+/** 能靠行动解除的预兆：有条件，而且不是只能干等的。 */
+export const isCancellable = ({ goals }) => goals.length > 0 && !goals.every(isWaiting);
 
+/** 把还没满足的条件摊平成一个列表，`targets` 记住它们属于哪个预兆的哪条要求。 */
+function collectTargets(omens) {
   const conditions = [];
-  const targets = pending.flatMap(({ mode, goals }) => {
+  const targets = omens.flatMap(({ mode, goals }) => {
     const open = goals
       .filter((goal) => goal.known && !goal.met)
       .map((goal) =>
         goal.alternatives
-          .filter(({ condition }) => condition.kind !== 'unknown')
+          .filter(({ condition }) => condition.kind !== 'unknown' && condition.kind !== 'wait')
           .map((alternative) => conditions.push(alternative) - 1),
       );
     return open.length > 0 ? { mode, goals: open } : [];
   });
+  return {
+    conditions,
+    targets,
+    kinds: conditions.map(({ condition }) => condition),
+    needs: conditions.map(({ remaining }) => remaining),
+  };
+}
+
+/**
+ * @typedef {object} SolverContext
+ * @property {object} state
+ * @property {import('./learner.js').Learned} learned
+ * @property {Record<string, 'avoid'|'prefer'>} preferences
+ * @property {Set<string>} [reserved] 不许用的行动（Candidate.key）
+ * @property {Set<string>} [saving]   可以用，但有别的选择就先不用的行动
+ * @property {boolean} [holdCharge]   这回合不放奥义
+ */
+
+/**
+ * 粗算之后的预兆要用哪些行动，只看平均水平。
+ * @param {SolverContext} context
+ * @returns {{verdict: 'unknown'|'unmeasured'|'impossible'|'ready', chosen: Candidate[]}}
+ *   unmeasured 是按说明文字估计不够，但还有人没打过，下不了结论
+ */
+export function sketch(context, omen) {
+  const { targets, kinds, needs } = collectTargets([omen]);
+  if (targets.length === 0) return { verdict: 'unknown', chosen: [] };
+  const problem = buildProblem(context, kinds, needs, targets, 'average');
+  const plan = solveProblem(problem, !context.state.caLocked, { maxVisited: MAX_VISITED_ROUGHLY });
+  if (!plan) return { verdict: problem.members.every(({ observed }) => observed) ? 'impossible' : 'unmeasured', chosen: [] };
+  return { verdict: 'ready', chosen: problem.candidates.filter(({ key }) => plan.keys.includes(key)) };
+}
+
+/**
+ * @param {SolverContext} context
+ * @param {ReturnType<import('./progress.js').evaluateOmen>[]} omens
+ * @returns {Solution}
+ */
+export function solve(context, omens) {
+  const cancellable = omens.filter(isCancellable);
+  if (cancellable.length === 0) return { verdict: 'uncancellable' };
+  const pending = cancellable.filter(({ met }) => !met);
+  if (pending.length === 0) return { verdict: 'met' };
+  const { conditions, targets, kinds, needs } = collectTargets(pending);
   if (targets.length === 0) return { verdict: 'unknown' };
 
-  const kinds = conditions.map(({ condition }) => condition);
-  const needs = conditions.map(({ remaining }) => remaining);
   const safe = buildProblem(context, kinds, needs, targets, 'safe');
   const average = buildProblem(context, kinds, needs, targets, 'average');
-  const solveWith = (optimism) => solveProblem(blend(safe, average, optimism), !context.state.caLocked);
+  const solveWith = (optimism) => solveProblem(blend(safe, average, optimism), !context.state.caLocked, context);
 
   // 平均水平都不够的话，更保守的估计就不用试了。
   const riskyPlan = solveWith(1);

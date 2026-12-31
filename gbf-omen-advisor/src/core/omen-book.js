@@ -1,36 +1,38 @@
 /**
- * 预兆图鉴：记下每个敌人出现过的预兆。
- * 没有预兆的回合，用它来提醒哪些技能最好留到下一个预兆。
+ * 预兆图鉴：记下每个敌人出现过的预兆、解除条件和没解掉时受到的伤害。
+ * 之后用它来推算接下来会出现什么、要留哪些技能。
  */
+import { hpRatio } from './battle-state.js';
 import { createContribution } from './contribution.js';
 import { omenKey } from './progress.js';
 
 const MAX_ENEMIES = 60;
+const MAX_TAKEN = 3;
 
 /**
  * @typedef {object} BookEntry
  * @property {string} name
  * @property {string} type
  * @property {boolean} isCtMax    蓄力满时出现的；否则是 HP 等条件触发，随时可能来
- * @property {string[]} texts     解除条件原文
+ * @property {string[]} texts     解除条件原文，空的表示不能解除
+ * @property {string} comment     效果说明原文
  * @property {number} hpPercent   最近一次出现时敌人的 HP
  * @property {number} cancelled   解除过几次
  * @property {number} fired       没解掉几次
+ * @property {{average: number, max: number}[]} [taken] 没解掉时没防御的角色受到的伤害，最近几次
  * @property {number} at
  *
  * @typedef {Record<string, {at: number, omens: Record<string, BookEntry>}>} OmenBook 以敌人 id 为键
  */
 
 /** 向上取整，只要没打死就不会显示 0%。 */
-export function hpPercentOf({ hp, hpMax }) {
-  return hpMax > 0 ? Math.ceil((hp / hpMax) * 100) : 0;
-}
+export const hpPercentOf = (boss) => (boss.hp > 0 ? Math.max(1, Math.ceil(hpRatio(boss))) : 0);
 
 /** 记录这次行动里新出现的预兆和预兆的结局（原地修改）。 */
 export function recordOmens(book, { state, appeared, outcome }, at) {
   const update = (omen, change) => {
     const boss = state.bosses[omen.pos];
-    if (!boss?.enemyId || omen.texts.length === 0) return;
+    if (!boss?.enemyId || !omen.name) return;
     if (!Object.hasOwn(book, boss.enemyId)) book[boss.enemyId] = { at, omens: {} };
     const page = book[boss.enemyId];
     page.at = at;
@@ -42,6 +44,7 @@ export function recordOmens(book, { state, appeared, outcome }, at) {
       name: omen.name,
       type: omen.type,
       isCtMax: omen.isCtMax,
+      comment: omen.comment,
       at,
       ...change(page.omens[key], boss),
     };
@@ -50,7 +53,11 @@ export function recordOmens(book, { state, appeared, outcome }, at) {
   for (const omen of appeared) update(omen, (_, boss) => ({ texts: omen.texts, hpPercent: hpPercentOf(boss) }));
   for (const result of ['cancelled', 'fired']) {
     for (const omen of outcome?.[result] ?? []) {
-      update(omen, (known) => ({ texts: known?.texts ?? omen.firstTexts, [result]: (known?.[result] ?? 0) + 1 }));
+      update(omen, (known) => ({
+        texts: known?.texts ?? omen.firstTexts,
+        [result]: (known?.[result] ?? 0) + 1,
+        ...(omen.taken && { taken: [...(known?.taken ?? []), omen.taken].slice(-MAX_TAKEN) }),
+      }));
     }
   }
 

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { projectState, readySummons, reduceBattle } from '../src/core/battle-state.js';
 import { hpPercentOf, knownOmens, recordOmens } from '../src/core/omen-book.js';
-import { startResponse } from './fixtures.js';
 
 const boss = { pos: 0, enemyId: '9999001', hp: 600, hpMax: 1000 };
-const shown = { pos: 0, name: 'カタストロフィ', type: '1', isCtMax: true, texts: ['敵に30回ダメージを与える'], firstTexts: ['敵に30回ダメージを与える'] };
+const texts = ['敵に30回ダメージを与える'];
+const comment = '敵全体に無属性ダメージ';
+const shown = { pos: 0, name: 'カタストロフィ', type: '1', isCtMax: true, comment, texts, firstTexts: texts };
 const step = (extra = {}, bosses = [boss]) => ({ state: { bosses }, appeared: [], outcome: null, ...extra });
 
 describe('预兆图鉴', () => {
@@ -21,7 +21,8 @@ describe('预兆图鉴', () => {
       name: 'カタストロフィ',
       type: '1',
       isCtMax: true,
-      texts: ['敵に30回ダメージを与える'],
+      comment,
+      texts,
       hpPercent: 31,
       cancelled: 1,
       fired: 1,
@@ -38,10 +39,19 @@ describe('预兆图鉴', () => {
     assert.deepEqual(knownOmens(book, { ...boss, enemyId: '1' }), []);
   });
 
-  it('没有解除条件的预兆不记', () => {
+  it('没有解除条件的也记，没有名字的不记', () => {
     const book = {};
-    recordOmens(book, step({ appeared: [{ ...shown, texts: [] }] }), 1);
-    assert.deepEqual(book, {});
+    recordOmens(book, step({ appeared: [{ ...shown, texts: [] }, { ...shown, name: '' }] }), 1);
+    assert.deepEqual(knownOmens(book, boss).map(({ omen }) => omen.texts), [[]]);
+  });
+
+  it('记住最近三次没解掉时受到的伤害', () => {
+    const book = {};
+    for (const average of [1, 2, 3, 4]) {
+      recordOmens(book, step({ outcome: { cancelled: [], fired: [{ ...shown, taken: { average, max: average } }] } }), average);
+    }
+    recordOmens(book, step({ outcome: { cancelled: [], fired: [shown] } }), 5);
+    assert.deepEqual(knownOmens(book, boss)[0].entry.taken.map(({ average }) => average), [2, 3, 4]);
   });
 
   it('敌人太多时忘掉最久没见的', () => {
@@ -60,23 +70,5 @@ describe('预兆图鉴', () => {
 
   it('HP 百分比向上取整，没打死就不显示 0%', () => {
     assert.deepEqual([[1, 1000], [500, 1000], [1000, 1000], [0, 0]].map(([hp, hpMax]) => hpPercentOf({ hp, hpMax })), [1, 50, 100, 0]);
-  });
-});
-
-describe('推算之后的局面', () => {
-  const { state } = reduceBattle(null, { endpoint: 'start', request: null, response: startResponse({ summon_enable: 0 }) });
-
-  it('CD 按回合减少，召唤次数恢复', () => {
-    const cooling = { ...state, skills: state.skills.map((skill) => ({ ...skill, recast: 3 })) };
-    const later = projectState(cooling, 2);
-    assert.ok(later.skills.every(({ recast }) => recast === 1));
-    assert.ok(projectState(cooling, 5).skills.every(({ recast }) => recast === 0));
-    assert.deepEqual([readySummons(cooling).length, readySummons(later).map(({ key }) => key)], [0, ['1', 'supporter']]);
-    assert.equal(cooling.skills[0].recast, 3, '不改动原来的状态');
-  });
-
-  it('用过的支援召唤之后也不会再有', () => {
-    const used = { ...state, summons: state.summons.map((summon) => ({ ...summon, recast: summon.key === 'supporter' ? null : summon.recast })) };
-    assert.ok(!readySummons(projectState(used, 9)).some(({ key }) => key === 'supporter'));
   });
 });

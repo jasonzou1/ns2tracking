@@ -1,33 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { buildView } from '../src/core/advisor.js';
-import { reduceBattle } from '../src/core/battle-state.js';
-import { createLearned, learn } from '../src/core/learner.js';
-import { recordOmens } from '../src/core/omen-book.js';
-import { abilityResponse, attack, bossTurn, hit, member, omen, startResponse } from './fixtures.js';
-
-/** 和后台一样的流水线，返回每一步之后面板看到的内容。 */
-function createSession(settings = {}) {
-  const context = { state: null, learned: createLearned(), book: {}, rules: {}, anyModes: {}, preferences: {}, ...settings };
-  let now = 0;
-  const step = (endpoint, request, response) => {
-    now += 1;
-    const result = reduceBattle(context.state, { endpoint, request, response });
-    if (result.outcome) learn(context.learned, result.outcome, now);
-    if (result.state) recordOmens(context.book, result, now);
-    context.state = result.state;
-    const view = buildView(context);
-    assert.deepEqual(JSON.parse(JSON.stringify(view)), view, '面板内容必须能存进 storage');
-    return view;
-  };
-  return {
-    context,
-    start: (texts, overrides) =>
-      step('start', null, startResponse({ special_skill_indicate: texts ? [omen(texts)] : [], ...overrides })),
-    skill: (id, scenario, status) => step('ability_result', { ability_id: String(id) }, abilityResponse(scenario, status)),
-    attack: (scenario, status) => step('normal_attack_result', {}, abilityResponse(scenario, status)),
-  };
-}
+import { abilities, attack, bossTurn, hit, member, omen, startResponse } from './fixtures.js';
+import { bossWith, createSession } from './session.js';
 
 const names = (view) => view.plan.steps.map(({ name }) => name);
 const damage = (count, value = 100_000) => ({ cmd: 'damage', to: 'boss', list: Array.from({ length: count }, () => hit(value)) });
@@ -111,16 +86,20 @@ describe('面板内容', () => {
     assert.equal(mapped.omens[0].goals[0].manual, true);
   });
 
-  it('可以跨回合累计的条件，解不掉时会提醒', () => {
-    const view = createSession().start(['6ターン以内にトリプルアタック18回']);
-    assert.ok(view.plan.notes.some((note) => note.includes('限时 6 回合')));
+  it('可以跨回合累计的条件，这回合只要跟上进度', () => {
+    const { plan, omens } = createSession().start(['6ターン以内にトリプルアタック6回']);
+    assert.equal(plan.headline, '分几回合解，这回合先推进一部分');
+    assert.deepEqual([plan.forecast[0].need, omens[0].goals[0].alternatives[0].total], ['1', '6']);
+    const hard = createSession().start(['6ターン以内にトリプルアタック99回']);
+    assert.equal(hard.plan.headline, '这回合推进不了多少');
+    assert.ok(hard.plan.notes.some((note) => note.includes('限时 6 回合')));
   });
 
   it('战斗结束后不再给建议', () => {
     const session = createSession();
     session.start(['敵の強化効果を1つ消去']);
     const late = session.skill(203, [{ cmd: 'finished' }]);
-    assert.deepEqual([late.phase, late.plan, late.omens, late.known], ['ended', null, [], []]);
+    assert.deepEqual([late.phase, late.plan, late.omens, late.upcoming], ['ended', null, [], []]);
     assert.equal(session.start(null, { raid_id: 90002 }).phase, 'battle', '下一场照常');
   });
 
@@ -130,12 +109,13 @@ describe('面板内容', () => {
     const quiet = session.attack([attack(0, 1), { cmd: 'super', pos: 0 }, bossTurn], { turn: 6, omens: [] });
     assert.deepEqual(quiet.resolved, [{ name: 'カタストロフィ', result: 'fired' }]);
     assert.equal(quiet.plan, null);
-    const [known] = quiet.known;
-    assert.deepEqual([known.name, known.cancelled, known.fired], ['カタストロフィ', 0, 1]);
-    assert.deepEqual(known.keep, [{ actor: '術士', name: '解呪' }]);
+    const [{ wait, trigger, omens }] = quiet.upcoming;
+    assert.deepEqual([wait, trigger], ['下回合', 'CT 满']);
+    assert.deepEqual([omens[0].names, omens[0].record], [[{ name: 'カタストロフィ', original: '' }], { cancelled: 0, fired: 1 }]);
+    assert.deepEqual(omens[0].keep, ['術士「解呪」']);
 
     const next = session.start(null, { raid_id: 90002, turn: 1 });
-    assert.equal(next.known.length, 1, '换一场打同一个敌人仍然记得');
+    assert.equal(next.upcoming.length, 1, '换一场打同一个敌人仍然记得');
   });
 
   it('离下一个预兆还远、CD 转得过来的技能不用留', () => {
@@ -144,8 +124,120 @@ describe('面板内容', () => {
       const { boss: raw } = startResponse();
       return { boss: { ...raw, param: [{ ...raw.param[0], recast: String(ct), recastmax: '7' }] } };
     };
+    const keepAt = (ct, raidId) => session.start(null, { ...boss(ct), raid_id: raidId }).upcoming[0].omens[0].keep.length;
     session.start(['敵の強化効果を1つ消去'], boss(7));
-    assert.equal(session.start(null, { ...boss(6), raid_id: 2 }).known[0].keep.length, 1, '下回合就可能要用');
-    assert.equal(session.start(null, { ...boss(1), raid_id: 3 }).known[0].keep.length, 0, '6 回合后才来，CD 6 转得好');
+    assert.equal(keepAt(6, 2), 1, '下回合就可能要用');
+    assert.equal(keepAt(1, 3), 0, '6 回合后才来，CD 6 转得好');
+  });
+});
+
+/** 第一回合每人普攻一次、敌人也打一轮，之后就有实战数据了。 */
+function fight(boss, { own = 1_000_000, taken = 3_000, turn = 1, hp = 100 } = {}) {
+  const session = createSession();
+  session.start(null, { ...bossWith({ ...boss, hp }), turn });
+  const after = (boss.hpMax * hp) / 100;
+  const swings = [0, 1, 2, 3].map((pos) => ({ ...attack(pos, 1), damage: { 0: [hit(own, { hp: after })] } }));
+  const reply = { cmd: 'attack', from: 'boss', pos: 0, damage: [[0, 1, 2, 3].map((pos) => ({ pos, value: taken, hp: 30_000 }))] };
+  session.attack([...swings, reply, bossTurn], { turn: turn + 1, omens: [] });
+  return {
+    ...session,
+    /** 直接跳到某个局面，学到的数据还在。 */
+    at: (hpNow, shown, overrides) => session.start(null, { ...bossWith({ ...boss, hp: hpNow }), special_skill_indicate: shown, ...overrides }),
+  };
+}
+
+describe('打有攻略的敌人', () => {
+  const hexa = { names: ['天元たる六色の理', 'Hexachromatic Hierarch'], hpMax: 6e9 };
+  const roar = omen(['1500万ダメージを与える'], { special_skill_name: 'メートス・ルジェット' });
+  const claw = omen(['200万以上のダメージを9回与える'], { special_skill_name: '朱の灼爪・翠の瓢嘴', is_ct_max: false });
+  /** 只剩 10 段的「乱れ雪」能用。 */
+  const onlyBlizzard = { ability: abilities({ 101: 9, 201: 9, 202: 9, 203: 9 }), summon: [], supporter: null };
+
+  it('敌人、预兆、效果都是中文，原名也留着', () => {
+    const view = fight(hexa).at(90, [claw]);
+    assert.deepEqual([view.bosses[0].name, view.bosses[0].original], ['天元·六色之理', '天元たる六色の理']);
+    const [shown] = view.omens;
+    assert.deepEqual([shown.name, shown.original, shown.level.label, shown.level.reason], ['朱之灼爪·翠之瓢喙', '朱の灼爪・翠の瓢嘴', '必解', '按攻略']);
+    assert.deepEqual(shown.hurt, ['全体 20 倍']);
+    assert.ok(shown.effect.includes('火、风') && shown.why.length > 0);
+    assert.equal(shown.translation, null, '有攻略就不用再逐词翻译');
+  });
+
+  it('列出每个人不防御、防御各会受到多少', () => {
+    const { threat } = fight(hexa).at(90, [claw]).omens[0];
+    assert.deepEqual([threat.outcome, threat.summary], ['guard', '剣士、術士、歌姫、盾騎士要防御才扛得住']);
+    assert.deepEqual(threat.members[0], { name: '剣士', hp: '30,000', damage: '60,000', guarded: '6,000', outcome: 'guard', label: '要防御' });
+  });
+
+  it('次要的扛过去，把技能留给下回合的必解预兆，仍然告诉怎么解', () => {
+    const session = fight(hexa, { hp: 91.5 });
+    session.skill(102, [{ cmd: 'damage', to: 'boss', list: Array.from({ length: 10 }, () => hit(2_500_000, { hp: 5.46e9 })) }]);
+    const view = session.at(90.4, [roar], { turn: 3, ...onlyBlizzard });
+    assert.equal(view.plan.verdict, 'endure');
+    assert.equal(view.plan.headline, '先扛这次，技能留给后面');
+    assert.match(view.plan.detail, /「乱れ雪」.*下回合的「朱之灼爪·翠之瓢喙」等/);
+    assert.deepEqual(names(view), ['照常攻击']);
+    assert.deepEqual(view.plan.alternative.steps.map(({ name }) => name), ['乱れ雪', '条件已满足，照常攻击']);
+
+    const [next] = view.upcoming;
+    assert.deepEqual([next.wait, next.trigger, next.omens.length, next.omens[0].names.length], ['下回合', 'HP 90%', 1, 3], '三种形态合成一条');
+    assert.deepEqual(next.omens[0].keep, ['剣士「乱れ雪」']);
+  });
+
+  it('玩家改了重要程度就照玩家的来', () => {
+    const session = fight(hexa);
+    const { key } = session.at(90, [claw]).omens[0].level;
+    session.context.priorities[key] = 'skip';
+    const view = buildView(session.context);
+    assert.deepEqual([view.omens[0].level.label, view.omens[0].level.isManual, view.plan.verdict], ['不用解', true, 'endure']);
+    assert.deepEqual(names(view), ['防御', '按攻击结束回合'], '会倒下的人先防御');
+    assert.equal(view.guides[0].omens.filter(({ level }) => level?.key === key && level.isManual).length, 3, '攻略里同一套的也跟着变');
+  });
+
+  it('预计伤害写出会打到哪条线；解不掉的必解预兆要提醒', () => {
+    const view = fight(hexa, { own: 30_000_000, hp: 95 }).at(91, [], { turn: 3, ...onlyBlizzard, ability: {} });
+    assert.deepEqual([view.outlook.damage, view.outlook.hpAfter], ['1.2 亿', 89]);
+    assert.deepEqual(view.outlook.crossed.map(({ percent, isDangerous }) => [percent, isDangerous]), [[90, true]]);
+    assert.equal(fight(hexa).at(91, []).outlook.crossed.length, 0);
+  });
+
+  it('扛的时候，防御的人不算进预计伤害', () => {
+    const crash = omen(['奥義ダメージを9億与える'], { special_skill_name: 'クラディス・ルーチェア' });
+    const session = fight(hexa);
+    const { key } = session.at(30, [crash]).omens[0].level;
+    session.context.priorities[key] = 'skip';
+    const { plan, outlook } = buildView(session.context);
+    assert.deepEqual([plan.verdict, names({ plan })[0], outlook], ['endure', '防御', null]);
+  });
+
+  it('结束的预兆也用译名提示', () => {
+    const session = fight(hexa);
+    session.at(90, [claw]);
+    const { resolved } = session.attack([{ cmd: 'special_skill_interrupt', pos: 0 }, bossTurn], { turn: 6, omens: [] });
+    assert.deepEqual(resolved, [{ name: '朱之灼爪·翠之瓢喙', result: 'cancelled' }]);
+  });
+
+  it('同名但 HP 差很多的敌人：译名照用，触发时机不照搬', () => {
+    const view = fight({ ...hexa, hpMax: 1e8 }).at(91, []);
+    assert.equal(view.bosses[0].name, '天元·六色之理');
+    assert.deepEqual([view.upcoming, view.guides[0].note.includes('另一个难度')], [[], true]);
+  });
+});
+
+describe('打没有攻略的敌人', () => {
+  it('说明文字逐词翻译，重要程度给出依据', () => {
+    const [shown] = createSession().start(['敵に30回ダメージを与える']).omens;
+    assert.deepEqual([shown.original, shown.translation, shown.effect], ['', '对敌方全体造成无属性伤害', '']);
+    assert.deepEqual([shown.level.label, shown.level.reason], ['建议解', '没有资料，先当作要解']);
+    assert.equal(shown.threat.summary, '没有这一招的伤害资料，挨过一次就会记下来');
+    assert.deepEqual(shown.threat.members, []);
+  });
+
+  it('挨过一次之后，按当时的伤害判断要不要解', () => {
+    const session = createSession();
+    session.start(['敵に30回ダメージを与える']);
+    const hurt = { cmd: 'super', pos: 0, list: [{ damage: [0, 1, 2, 3].map((pos) => ({ pos, value: 4_000, hp: 30_000 })) }] };
+    const [again] = session.attack([hurt, bossTurn], { turn: 6, omens: [omen(['敵に30回ダメージを与える'])] }).omens;
+    assert.deepEqual([again.level.label, again.level.reason, again.threat.summary], ['顺手解', '按以前挨打的记录', '都扛得住，最多受到 4,000']);
   });
 });

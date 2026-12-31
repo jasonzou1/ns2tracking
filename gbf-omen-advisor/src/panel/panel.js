@@ -10,7 +10,12 @@ const actions = {
   openSections: new Set(),
 };
 
-const show = (view = { phase: 'waiting' }) => root.replaceChildren(...renderView(view, actions));
+/** 重新显示会换掉所有元素，用键盘操作时把焦点放回同一个控件上。 */
+function show(view = { phase: 'waiting' }) {
+  const { focusKey } = document.activeElement?.dataset ?? {};
+  root.replaceChildren(...renderView(view, actions));
+  if (focusKey) root.querySelector(`[data-focus-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+}
 
 chrome.storage.session.onChanged.addListener(({ view }) => {
   if (view) show(view.newValue);

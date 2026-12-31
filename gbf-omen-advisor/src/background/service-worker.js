@@ -9,7 +9,7 @@ import { recordOmens } from '../core/omen-book.js';
 import { appendLog } from './event-log.js';
 
 /** 长期保存：学到的数据和玩家的设置。 */
-const LOCAL_DEFAULTS = { learned: createLearned(), book: {}, rules: {}, anyModes: {}, preferences: {} };
+const LOCAL_DEFAULTS = { learned: createLearned(), book: {}, rules: {}, anyModes: {}, preferences: {}, priorities: {} };
 /** 关掉浏览器就清空：当前这场战斗。 */
 const SESSION_DEFAULTS = { state: null, log: [] };
 
@@ -63,6 +63,7 @@ const HANDLERS = {
   setRule: ({ key, value }) => setEntry(data.rules, key, value),
   setAnyMode: ({ key, value }) => setEntry(data.anyModes, key, value),
   setPreference: ({ key, value }) => setEntry(data.preferences, key, value),
+  setPriority: ({ key, value }) => setEntry(data.priorities, key, value),
   forgetLearned: () => Object.assign(data, { learned: createLearned(), book: {} }),
 };
 

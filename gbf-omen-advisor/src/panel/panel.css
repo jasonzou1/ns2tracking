@@ -88,12 +88,7 @@ header {
   padding: 6px 12px;
   border-radius: 6px;
   background: var(--surface);
-  color: var(--good);
   font-weight: 600;
-}
-
-.resolved.fired {
-  color: var(--bad);
 }
 
 /* ---------- 卡片 ---------- */
@@ -115,14 +110,115 @@ header {
 .note,
 .actor,
 .gains,
-.seen,
-.unknown {
+.unknown,
+.muted {
   color: var(--muted);
 }
 
 .note {
   margin-top: 8px;
   font-size: 12px;
+}
+
+.good {
+  color: var(--good);
+}
+
+.warn {
+  color: var(--warn);
+}
+
+.bad {
+  color: var(--bad);
+}
+
+/* 游戏里显示的原名，跟在译名后面，放不下就整个换行 */
+.original {
+  display: inline-block;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+/* 取舍理由和应对方法 */
+.why {
+  margin-top: 8px;
+  padding-left: 8px;
+  border-left: 3px solid var(--line);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+  margin-top: 8px;
+}
+
+.facts dt {
+  color: var(--muted);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+th,
+td {
+  padding: 4px 0 0 8px;
+  font-weight: inherit;
+  text-align: right;
+}
+
+th:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+thead {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* ---------- 重要程度 ---------- */
+
+.level {
+  --level: var(--muted);
+  border: 1px solid var(--level);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--level);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+span.level {
+  padding: 0 6px;
+}
+
+select.level {
+  max-width: 100%;
+  margin-top: 6px;
+  text-overflow: ellipsis;
+}
+
+select.level option {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.level.must {
+  --level: var(--bad);
+}
+
+.level.should {
+  --level: var(--warn);
+}
+
+.level.skip {
+  border-style: dashed;
 }
 
 pre {
@@ -153,6 +249,11 @@ pre {
 .plan.impossible,
 .plan.uncancellable {
   --verdict: var(--bad);
+}
+
+/* 扛过去是权衡后的选择，不是坏消息 */
+.plan.endure {
+  --verdict: var(--accent);
 }
 
 .steps {
@@ -230,39 +331,17 @@ pre {
 }
 
 .forecast {
-  width: 100%;
   border-top: 1px solid var(--line);
-  border-collapse: collapse;
-  font-variant-numeric: tabular-nums;
 }
 
 .detail + .forecast {
   margin-top: 10px;
 }
 
-.forecast th,
-.forecast td {
-  padding: 4px 0 0 8px;
-  font-weight: inherit;
-  text-align: right;
-}
-
-.forecast th:first-child {
-  padding-left: 0;
-  text-align: left;
-}
-
-.forecast thead {
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.enough {
-  color: var(--good);
-}
-
-.short {
-  color: var(--bad);
+.outlook {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
 }
 
 .mitigation {
@@ -271,10 +350,25 @@ pre {
   border-top: 1px solid var(--line);
 }
 
+/* 步骤自带下边距，不用再空一截 */
+.steps + .outlook,
+.steps + .mitigation {
+  margin-top: 0;
+}
+
 /* ---------- 预兆 ---------- */
 
+.threat {
+  margin-top: 8px;
+}
+
+.threat details {
+  margin-top: 2px;
+}
+
 .goals {
-  margin-top: 6px;
+  margin-top: 8px;
+  border-top: 1px solid var(--line);
 }
 
 .goal {
@@ -324,22 +418,90 @@ progress::-webkit-progress-value {
   color: var(--muted);
 }
 
-/* ---------- 没有预兆 ---------- */
+/* ---------- 接下来的预兆、攻略 ---------- */
 
-.known li {
-  display: grid;
-  gap: 2px;
+.moment {
   margin-top: 10px;
   padding-top: 10px;
   border-top: 1px solid var(--line);
 }
 
-.seen {
-  font-size: 12px;
+.moment h3 {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.wait {
+  margin-right: 8px;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.moment li {
+  margin-top: 6px;
+}
+
+.title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 8px;
+}
+
+.title .level {
+  flex: none;
 }
 
 .keep {
   color: var(--accent);
+  font-weight: 600;
+}
+
+.tips {
+  margin-top: 8px;
+}
+
+.tips li {
+  position: relative;
+  padding: 2px 0 2px 12px;
+}
+
+.tips li::before {
+  position: absolute;
+  left: 2px;
+  color: var(--muted);
+  content: '·';
+}
+
+.guide {
+  margin-top: 8px;
+}
+
+.guide li {
+  border-top: 1px solid var(--line);
+}
+
+.guide details {
+  margin: 0;
+  padding: 7px 0;
+}
+
+.guide summary {
+  display: grid;
+  grid-template-columns: 14px 1fr;
+}
+
+.guide summary::before {
+  content: '▸';
+}
+
+.guide [open] > summary::before {
+  content: '▾';
+}
+
+.guide strong {
+  color: var(--text);
+  font-size: 13px;
 }
 
 /* ---------- 技能一览 ---------- */

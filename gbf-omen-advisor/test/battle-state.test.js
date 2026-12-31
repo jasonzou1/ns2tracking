@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { isFatalChainReady, isSkillReady, readySummons, reduceBattle } from '../src/core/battle-state.js';
+import { FATAL_CHAIN_KEY, isFatalChainReady, isReady, isSkillReady, projectState, readySummons, reduceBattle } from '../src/core/battle-state.js';
 import { measure } from '../src/core/contribution.js';
 import { attack, abilityResponse, bossTurn, hit, member, omen, startResponse } from './fixtures.js';
 
@@ -137,6 +137,114 @@ describe('战斗状态', () => {
       assert.equal(after.skills.length, 10);
     }
     assert.equal(reduceBattle(state, { endpoint: 'start', request: null, response: { redirect: '#x' } }).state, state);
+  });
+});
+
+/** 敌人的一次普攻：[前排位置, 伤害, 打完剩下的 HP]，写几次就是打中几下。 */
+const bossAttack = (...hits) => ({ cmd: 'attack', from: 'boss', pos: 0, damage: [hits.map(([pos, value, hp]) => ({ pos, value, hp, miss: value > 0 ? 0 : 1 }))] });
+const bossSuper = (...hits) => ({ cmd: 'super', pos: 0, name: 'x', list: [{ damage: hits.map(([pos, value, hp]) => ({ pos, value, hp })) }] });
+
+describe('我方受到的伤害', () => {
+  const hpOf = ({ members }) => members.slice(0, 4).map(({ hp }) => hp);
+
+  it('HP 跟着回放更新：挨打、回复、倒下、复活', () => {
+    const { state } = start();
+    const scenario = [
+      bossAttack([0, 5_000, 25_000], [1, 6_000, 24_000]),
+      { cmd: 'heal', to: 'player', list: [{ pos: 0, value: 2_000, hp: 27_000 }] },
+      { cmd: 'damage', to: 'player', list: [{ pos: 1, value: 1_000, hp: 23_000 }] },
+      { cmd: 'die', to: 'player', pos: 2 },
+      { cmd: 'hp', to: 'player', pos: 3, value: 12_345, max: 20_000 },
+    ];
+    const { state: after } = attackWith(state, scenario, { turn: 6 });
+    assert.deepEqual([hpOf(after), after.members[3].hpMax], [[27_000, 23_000, 0, 12_345], 20_000]);
+    const revived = attackWith(after, [{ cmd: 'resurrection', to: 'player', pos: 2, index: 2, hp: 9_000, hpmax: 30_000 }], { turn: 7 }).state;
+    assert.equal(revived.members[2].hp, 9_000);
+  });
+
+  it('记住每人最近三次挨的普攻，同一击打中几下的合在一起', () => {
+    let { state } = start();
+    for (const value of [1_000, 2_000, 3_000, 4_000]) {
+      state = attackWith(state, [bossAttack([0, value, 20_000], [0, value, 20_000], [1, 0, 30_000])], { turn: state.turn + 1 }).state;
+    }
+    assert.deepEqual([state.members[0].normalHits, state.members[1].normalHits], [[4_000, 6_000, 8_000], []], '打空的不算');
+    const mine = attackWith(state, [attack(1, 3)], { turn: 10 }).state;
+    assert.deepEqual(mine.members[1].normalHits, [], '自己打出的普攻不能当成敌人的');
+  });
+
+  it('防御时挨的不能用来估计敌人打多少', () => {
+    const { state } = start({ player: { param: [member('剣士', { is_guard_status: 1 }), member('術士')] }, formation: ['0', '1'] });
+    const { state: after } = attackWith(state, [bossAttack([0, 100, 29_900], [1, 5_000, 25_000])], { turn: 6 });
+    assert.deepEqual([after.members[0].normalHits, after.members[1].normalHits, after.members[0].hp], [[], [5_000], 29_900]);
+  });
+
+  it('没解掉的预兆记下实际打了多少，多段和附带的固定伤害算在一起', () => {
+    const { state } = start({ special_skill_indicate: [omen(['敵に30回ダメージ'])] });
+    const extra = { cmd: 'damage', to: 'player', list: [{ pos: 1, value: 6_000, hp: 0 }] };
+    const poison = { cmd: 'damage', to: 'player', list: [{ pos: 0, value: 999, hp: 1 }] };
+    const { outcome } = attackWith(state, [bossSuper([0, 4_000, 26_000], [0, 4_000, 22_000], [1, 10_000, 6_000]), extra, { cmd: 'turn', mode: 'player' }, poison], { turn: 6 });
+    assert.deepEqual(outcome.fired[0].taken, { average: 12_000, max: 16_000 });
+    assert.equal(attackWith(state, [{ cmd: 'super', pos: 0, list: [] }], { turn: 6 }).outcome.fired[0].taken, undefined);
+  });
+});
+
+describe('这场战斗的经过', () => {
+  const shown = { special_skill_indicate: [omen(['敵に3回ダメージ'])] };
+  const interrupt = { cmd: 'special_skill_interrupt', pos: 0 };
+
+  it('记住解除过的预兆；这回合刚解除的只记到回合结束', () => {
+    const { state } = start(shown);
+    const same = useSkill(state, 101, [interrupt]).state;
+    assert.deepEqual([same.cleared, same.clearedThisTurn.map(({ name }) => name)], [['カタストロフィ'], ['カタストロフィ']]);
+    const next = attackWith(same, [bossTurn], { turn: 6 }).state;
+    assert.deepEqual([next.cleared, next.clearedThisTurn], [['カタストロフィ'], []]);
+  });
+
+  it('每回合记一次敌人的 HP，刷新页面不丢，换一场就清空', () => {
+    const { state } = start();
+    const next = attackWith(state, [{ cmd: 'damage', to: 'boss', list: [hit(1, { hp: 550_000_000 })] }, bossAttack([0, 3_000, 27_000]), bossTurn], { turn: 6 }).state;
+    assert.deepEqual(next.trail, [{ turn: 5, hp: [60] }, { turn: 6, hp: [55] }]);
+    const reload = (overrides) => reduceBattle(next, { endpoint: 'start', request: null, response: startResponse({ turn: 6, ...overrides }) }).state;
+    assert.deepEqual([reload().trail.length, reload().members[0].normalHits], [2, [3_000]]);
+    assert.deepEqual([reload({ raid_id: 90002 }).trail.length, reload({ raid_id: 90002 }).members[0].normalHits], [1, []]);
+  });
+
+  it('变换形态后名字跟着换', () => {
+    const { state } = attackWith(start().state, [{ cmd: 'boss_gauge', pos: 0, name: { ja: '真の姿', en: 'True Form' }, hp: 1, hpmax: 2 }], { turn: 6 });
+    assert.deepEqual([state.bosses[0].name, state.bosses[0].names, state.bosses[0].hpMax], ['真の姿', ['真の姿', 'True Form'], 2]);
+  });
+});
+
+describe('推算之后的局面', () => {
+  const { state } = start({ summon_enable: 0, chain_burst_gauge: 100 });
+  const recastOf = ({ skills }, wanted) => skills.find(({ id }) => id === wanted).recast;
+
+  it('CD 按回合减少，召唤次数恢复', () => {
+    const cooling = { ...state, skills: state.skills.map((skill) => ({ ...skill, recast: 3 })) };
+    const later = projectState(cooling, 2);
+    assert.ok(later.skills.every(({ recast }) => recast === 1));
+    assert.ok(projectState(cooling, 5).skills.every(({ recast }) => recast === 0));
+    assert.deepEqual([readySummons(cooling).length, readySummons(later).map(({ key }) => key)], [0, ['1', 'supporter']]);
+    assert.equal(cooling.skills[0].recast, 3, '不改动原来的状态');
+  });
+
+  it('用过的支援召唤之后也不会再有', () => {
+    const used = { ...state, summons: state.summons.map((summon) => ({ ...summon, recast: summon.key === 'supporter' ? null : summon.recast })) };
+    assert.ok(!readySummons(projectState(used, 9)).some(({ key }) => key === 'supporter'));
+  });
+
+  it('在那之前会用掉的，从用掉的回合开始重新转 CD', () => {
+    const spent = new Map([['skill:203', 2], [FATAL_CHAIN_KEY, 0]]);
+    assert.equal(recastOf(projectState(state, 5, { spent }), '203'), 3, 'CD 6，第 2 回合用，过了 3 回合');
+    assert.equal(isReady(projectState(state, 8, { spent }), 'skill:203'), true);
+    assert.deepEqual([isReady(projectState(state, 1), FATAL_CHAIN_KEY), isReady(projectState(state, 1, { spent }), FATAL_CHAIN_KEY)], [true, false]);
+  });
+
+  it('奥义槽每回合涨一点；现在放掉的从零开始攒', () => {
+    const charged = start({ player: { param: [member('剣士', { recast: '100' }), member('術士', { recast: '50' })] } }).state;
+    const chargeOf = (turns, plans) => projectState(charged, turns, plans).members.map(({ charge }) => charge);
+    assert.deepEqual([chargeOf(1), chargeOf(3)], [[100, 70], [100, 100]]);
+    assert.deepEqual(chargeOf(2, { releaseNow: true }), [40, 90]);
   });
 });
 

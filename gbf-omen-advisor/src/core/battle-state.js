@@ -3,7 +3,7 @@
  * 状态是纯 JSON，会存进 `chrome.storage.session`，后台休眠后也能接着用。
  */
 import { addContribution, createContribution, skillUseOf } from './contribution.js';
-import { nestedHits, tallyScenario, toEntries, toList } from './scenario.js';
+import { isMissed, nestedHits, tallyScenario, toEntries, toList } from './scenario.js';
 import { parseSkill } from './skill-parser.js';
 import { normalizeText } from './text.js';
 
@@ -29,6 +29,12 @@ const BATTLE_OVER = new Set(['win', 'finished', 'time_up']);
 /** 可能发生在后备角色身上的指令，用队伍下标 `index` 而不是前排位置 `pos` 指定角色。 */
 const COMMANDS_BY_INDEX = new Set(['die_back', 'resurrection', 'resurrection_back']);
 
+/** 奥义槽每回合大约涨多少，推算之后的局面时用。 */
+const CHARGE_PER_TURN = 20;
+/** 普攻伤害、掉血速度都只看最近几次。 */
+const RECENT_NORMAL_HITS = 3;
+const RECENT_TURNS = 6;
+
 /** FC 没有技能编号，学习时借用这个。 */
 export const FATAL_CHAIN_ID = 'fatal-chain';
 
@@ -40,16 +46,20 @@ const number = (value, fallback = 0) => {
   return Number.isFinite(parsed) ? parsed : fallback;
 };
 
-function localizedName(name) {
-  if (typeof name === 'string') return normalizeText(name);
-  return normalizeText(name?.ja || name?.en || '');
+/** 名字可能是一个字符串，也可能日英各一份。 */
+function namesOf(name) {
+  const all = typeof name === 'string' ? [name] : [name?.ja, name?.en];
+  return [...new Set(all.map(normalizeText).filter(Boolean))];
 }
+
+const localizedName = (name) => namesOf(name)[0] ?? '';
 
 function readBoss(raw, pos) {
   return {
     pos,
     enemyId: String(raw.enemy_id ?? raw.cjs ?? ''),
     name: localizedName(raw.name),
+    names: namesOf(raw.name),
     hp: number(raw.hp),
     hpMax: number(raw.hpmax),
     ct: number(raw.recast),
@@ -64,6 +74,10 @@ function readMember(raw, index) {
     pid: String(raw.pid ?? raw.cjs ?? index),
     name: localizedName(raw.name) || `角色 ${index + 1}`,
     alive: flag(raw.alive ?? 1),
+    hp: number(raw.hp),
+    hpMax: number(raw.hpmax),
+    /** 最近几次被敌人普攻打中的伤害，防御时挨的不算。 */
+    normalHits: [],
     charge: number(raw.recast),
     chargeMax: number(raw.recastmax, 100),
     caCost: number(raw.special_skill_recast, 100),
@@ -140,11 +154,12 @@ const sameOmen = (a, b) => a.pos === b.pos && a.type === b.type && a.name === b.
 const newOmens = (current, previous) => current.filter((omen) => !previous.some((known) => sameOmen(known, omen)));
 
 /** 新出现的预兆从零开始累计；还在的预兆沿用之前的累计。 */
-function continueOmens(current, previous) {
+function continueOmens(current, previous, turn) {
   return current.map((omen) => {
     const known = previous.find((candidate) => sameOmen(candidate, omen));
     return {
       ...omen,
+      shownAt: known?.shownAt ?? turn,
       firstTexts: known?.firstTexts ?? omen.texts,
       sinceShown: known?.sinceShown ?? createContribution(),
       thisTurn: known?.thisTurn ?? createContribution(),
@@ -157,8 +172,10 @@ function startBattle(previous, response) {
   const turn = number(response.turn, 1);
   const indicated = toList(response.special_skill_indicate);
   const omens = readOmens(indicated.length > 0 ? indicated : response.status?.special_skill_indicate);
+  const earlier = previous?.raidId === raidId ? previous : null;
   // 同一回合内刷新页面，之前累计的进度仍然有效。
-  const known = previous?.raidId === raidId && previous.turn === turn ? previous.omens : [];
+  const sameTurn = earlier?.turn === turn ? earlier : null;
+  const known = sameTurn?.omens ?? [];
 
   const state = {
     raidId,
@@ -173,26 +190,49 @@ function startBattle(previous, response) {
     summonDisabled: flag(response.summon_disable_type),
     caLocked: flag(response.special_skill_flag),
     chainGauge: number(response.chain_burst_gauge, null),
-    omens: continueOmens(omens, known),
+    omens: continueOmens(omens, known, turn),
     /** 最近一次行动中结束的预兆，给玩家一个反馈。 */
     resolved: { turn: 0, omens: [] },
+    /** 这回合里已经解除的预兆，推算连续出现的下一个时要用。 */
+    clearedThisTurn: sameTurn?.clearedThisTurn ?? [],
+    /** 这场战斗里解除过的预兆的名字。 */
+    cleared: earlier?.cleared ?? [],
+    /** 最近几回合开始时各个敌人的 HP 百分比，用来估计掉血速度。 */
+    trail: earlier?.trail ?? [],
   };
+  state.members.forEach((member, i) => (member.normalHits = earlier?.members[i]?.normalHits ?? []));
+  extendTrail(state);
   return { state, outcome: null, appeared: newOmens(state.omens, known) };
 }
 
-/** 按回放逐条更新敌人 HP、奥义槽、CT 等数值，返回本次行动中预兆的结局。 */
+/** HP 百分比。舍掉浮点误差，免得正好 55% 时算成 55.00000000000001%。 */
+export const hpRatio = ({ hp, hpMax }) => (hpMax > 0 ? Math.round((hp / hpMax) * 1e6) / 1e4 : 0);
+
+function extendTrail(state) {
+  const hp = state.bosses.map(hpRatio);
+  state.trail = [...state.trail.filter(({ turn }) => turn < state.turn), { turn: state.turn, hp }].slice(-RECENT_TURNS);
+}
+
+/** 按回放逐条更新敌人和我方的数值，返回本次行动中预兆的结局。`fired` 的值是各角色受到的伤害。 */
 function applyScenario(state, scenario) {
   const cancelled = new Set();
-  const fired = new Set();
+  const fired = new Map();
+  /** 正在结算的特殊技造成的伤害，以队伍下标为键。 */
+  let taken = null;
   for (const entry of scenario) {
     const pos = Number(entry.pos);
     if (entry.cmd === 'special_skill_interrupt') cancelled.add(pos);
-    if (entry.cmd === 'super') fired.add(pos);
+    if (entry.cmd === 'super') {
+      taken = fired.get(pos) ?? new Map();
+      fired.set(pos, taken);
+    }
+    if (entry.cmd === 'attack' || entry.cmd === 'turn') taken = null;
     if (BATTLE_OVER.has(entry.cmd)) state.ended = true;
     if (entry.cmd === 'chain_burst_gauge') state.chainGauge = number(entry.value, state.chainGauge);
     // `replace`：后备角色顶上来。
     if (entry.cmd === 'replace') state.formation[pos] = Number(entry.npc);
     applyHits(state.bosses, entry);
+    applyHitsOnParty(state, entry, taken);
     if (entry.to === 'boss' || entry.cmd === 'boss_gauge') {
       if (state.bosses[pos]) applyToBoss(state.bosses[pos], entry);
     } else if (entry.to === 'player' || entry.to === undefined) {
@@ -208,6 +248,50 @@ function applyHits(bosses, entry) {
   for (const hit of hitsOnBosses(entry)) {
     const boss = bosses[Number(hit?.pos ?? 0)];
     if (boss) boss.hp = number(hit?.hp, boss.hp);
+  }
+}
+
+/** 打在我方身上的伤害：更新 HP，并记下普攻和特殊技各打了多少。 */
+function applyHitsOnParty(state, entry, taken) {
+  const memberAt = (hit) => state.members[state.formation[Number(hit?.pos)]];
+  const landed = hitsOnParty(entry).filter((hit) => memberAt(hit) && !isMissed(hit));
+  for (const hit of landed) memberAt(hit).hp = number(hit.hp, memberAt(hit).hp);
+
+  if (entry.cmd === 'attack' && entry.from === 'boss') rememberNormalHits(toList(entry.damage).map(toList), memberAt);
+  if (!taken || entry.cmd === 'heal') return;
+  for (const hit of landed) {
+    const member = memberAt(hit);
+    if (!member.guarding) taken.set(member.index, (taken.get(member.index) ?? 0) + number(hit.value));
+  }
+}
+
+/** 同一击里打中同一个人的几下算在一起，那才是「1 倍」的伤害。 */
+function rememberNormalHits(swings, memberAt) {
+  for (const swing of swings) {
+    const sums = new Map();
+    for (const hit of swing) {
+      const member = isMissed(hit) ? null : memberAt(hit);
+      if (member && !member.guarding) sums.set(member, (sums.get(member) ?? 0) + number(hit.value));
+    }
+    for (const [member, sum] of sums) {
+      // 0 是伤害无效，不能说明敌人打多少。
+      if (sum > 0) member.normalHits = [...member.normalHits, sum].slice(-RECENT_NORMAL_HITS);
+    }
+  }
+}
+
+function hitsOnParty(entry) {
+  switch (entry.cmd) {
+    case 'attack':
+      return entry.from === 'boss' ? toList(entry.damage).flatMap(toList) : [];
+    case 'super':
+      return nestedHits(entry);
+    case 'damage':
+    case 'loop_damage':
+    case 'heal':
+      return entry.to === 'player' ? toList(entry.list).flat() : [];
+    default:
+      return [];
   }
 }
 
@@ -236,7 +320,7 @@ function applyToBoss(boss, entry) {
       break;
     case 'boss_gauge':
       // 变换形态时名字也会跟着换。
-      boss.name = localizedName(entry.name) || boss.name;
+      if (namesOf(entry.name).length > 0) Object.assign(boss, { name: localizedName(entry.name), names: namesOf(entry.name) });
       boss.hp = number(entry.hp, boss.hp);
       boss.hpMax = number(entry.hpmax, boss.hpMax);
       boss.ct = number(entry.recast, boss.ct);
@@ -259,6 +343,10 @@ function applyToMember(member, entry) {
     case 'recast':
       member.charge = number(entry.value, member.charge);
       break;
+    case 'hp':
+      member.hp = number(entry.value, member.hp);
+      member.hpMax = number(entry.max, member.hpMax);
+      break;
     case 'condition':
       Object.assign(member, readSeals(entry.condition));
       break;
@@ -268,10 +356,13 @@ function applyToMember(member, entry) {
     case 'die':
     case 'die_back':
       member.alive = false;
+      member.hp = 0;
       break;
     case 'resurrection':
     case 'resurrection_back':
       member.alive = true;
+      member.hpMax = number(entry.hpmax, member.hpMax);
+      member.hp = number(entry.hp, member.hpMax);
       break;
   }
 }
@@ -323,16 +414,45 @@ export function isFatalChainReady(state) {
   return state.chainGauge >= FATAL_CHAIN_GAUGE;
 }
 
-/** 推算若干回合之后的局面，用来判断哪些技能要提前留着。 */
-export function projectState(state, turns) {
-  const coolDown = (item) => ({ ...item, recast: item.recast === null ? null : Math.max(0, item.recast - turns) });
+/** 每个行动的固定标识：`skill:编号`、`summon:编号`、`fatalChain`。 */
+export const skillKey = ({ id }) => `skill:${id}`;
+export const summonKey = ({ key }) => `summon:${key}`;
+export const FATAL_CHAIN_KEY = 'fatalChain';
+
+/** 标识对应的行动现在能不能用。 */
+export function isReady(state, key) {
+  if (key === FATAL_CHAIN_KEY) return isFatalChainReady(state);
+  return (
+    state.skills.some((skill) => skillKey(skill) === key && isSkillReady(state, skill)) ||
+    readySummons(state).some((summon) => summonKey(summon) === key)
+  );
+}
+
+/**
+ * 推算若干回合之后的局面，用来判断哪些技能要提前留着。
+ * @param {object} state
+ * @param {number} turns
+ * @param {{spent?: Map<string, number>, releaseNow?: boolean}} [plans]
+ *   spent 是在那之前会用掉的行动，值是几回合后用（0 表示现在）；releaseNow 表示这回合就把奥义都放掉
+ */
+export function projectState(state, turns, { spent = new Map(), releaseNow = false } = {}) {
+  const coolDown = (keyOf) => (item) => {
+    const usedAt = spent.get(keyOf(item));
+    // 支援石用过就没了，它没有自己的 CD。
+    const [recast, elapsed] = usedAt === undefined ? [item.recast, turns] : [item.recastMax, turns - usedAt];
+    return { ...item, recast: recast === null ? null : Math.max(0, recast - elapsed) };
+  };
   return {
     ...state,
     turn: state.turn + turns,
-    skills: state.skills.map(coolDown),
-    summons: state.summons.map(coolDown),
+    skills: state.skills.map(coolDown(skillKey)),
+    summons: state.summons.map(coolDown(summonKey)),
     summonEnabled: true,
-    members: state.members.map((member) => ({ ...member, guarding: false })),
+    chainGauge: spent.has(FATAL_CHAIN_KEY) ? state.chainGauge - FATAL_CHAIN_GAUGE : state.chainGauge,
+    members: state.members.map((member) => {
+      const charge = releaseNow && member.charge >= member.caCost ? 0 : member.charge;
+      return { ...member, guarding: false, charge: Math.min(member.chargeMax, charge + CHARGE_PER_TURN * turns) };
+    }),
   };
 }
 
@@ -389,6 +509,7 @@ function applyResult(previous, action, request, response) {
   state.turn = number(status.turn, state.turn);
 
   const isNewTurn = state.turn !== previous.turn;
+  if (isNewTurn) extendTrail(state);
   const isResolved = ({ pos }) => cancelled.has(pos) || fired.has(pos);
   const pending = state.omens
     .filter((omen) => !isResolved(omen))
@@ -401,14 +522,16 @@ function applyResult(previous, action, request, response) {
       };
     });
   const indicated = status.special_skill_indicate;
-  state.omens = continueOmens(indicated ? readOmens(indicated) : pending, pending).filter(
+  state.omens = continueOmens(indicated ? readOmens(indicated) : pending, pending, state.turn).filter(
     ({ pos }) => state.bosses[pos]?.alive ?? true,
   );
 
   const ended = {
     cancelled: previous.omens.filter(({ pos }) => cancelled.has(pos)),
-    fired: previous.omens.filter(({ pos }) => fired.has(pos) && !cancelled.has(pos)),
+    fired: previous.omens.filter(({ pos }) => fired.has(pos) && !cancelled.has(pos)).map((omen) => withTaken(omen, fired)),
   };
+  state.cleared = [...new Set([...state.cleared, ...ended.cancelled.map(({ name }) => name)])];
+  state.clearedThisTurn = isNewTurn ? [] : [...state.clearedThisTurn, ...ended.cancelled];
   if (ended.cancelled.length + ended.fired.length > 0) {
     const describe = (result) => ended[result].map(({ name }) => ({ name, result }));
     state.resolved = { turn: state.turn, omens: [...describe('cancelled'), ...describe('fired')] };
@@ -418,6 +541,14 @@ function applyResult(previous, action, request, response) {
     appeared: newOmens(state.omens, pending),
     outcome: isExecuted ? { action, used, tally, actorPids, ...ended } : null,
   };
+}
+
+/** 把特殊技实际打出的伤害附在预兆上：没有防御的角色平均受到多少、最多多少。 */
+function withTaken(omen, fired) {
+  const amounts = [...fired.get(omen.pos).values()].filter((amount) => amount > 0);
+  if (amounts.length === 0) return omen;
+  const average = Math.round(amounts.reduce((sum, amount) => sum + amount, 0) / amounts.length);
+  return { ...omen, taken: { average, max: Math.max(...amounts) } };
 }
 
 /**
