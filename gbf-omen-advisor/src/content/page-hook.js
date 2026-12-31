@@ -8,7 +8,8 @@
   const CHANNEL = 'gbf-omen-advisor:battle';
   const JQUERY_POLL_MS = 200;
 
-  const BATTLE_API = /\/rest\/(?:multi)?raid\/([a-z_]+)\.json/;
+  /** 大部分接口以 `.json` 结尾，奥义开关（special_skill_setting）没有。 */
+  const BATTLE_API = /\/rest\/(?:multi)?raid\/([a-z_]+)(?:\.json)?(?:\?|$)/;
   const RESULT_PAGE = /\/result(?:multi)?\/content\/index\//;
   const WANTED = new Set([
     'start',
