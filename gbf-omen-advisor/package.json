@@ -1,0 +1,11 @@
+{
+  "name": "gbf-omen-advisor",
+  "version": "0.1.0",
+  "private": true,
+  "description": "碧蓝幻想预兆助手：只读取战斗数据，给出解除预兆的出手建议",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test"
+  }
+}

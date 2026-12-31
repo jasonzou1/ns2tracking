@@ -1,0 +1,40 @@
+{
+  "manifest_version": 3,
+  "name": "GBF 预兆助手（只读）",
+  "version": "0.1.0",
+  "description": "只读取碧蓝幻想的战斗数据，识别 Boss 预兆的解除条件，给出本回合的出手建议。不修改、不发送任何游戏数据。",
+  "minimum_chrome_version": "114",
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "action": {
+    "default_title": "打开 GBF 预兆助手"
+  },
+  "side_panel": {
+    "default_path": "src/panel/index.html"
+  },
+  "background": {
+    "service_worker": "src/background/service-worker.js",
+    "type": "module"
+  },
+  "permissions": ["sidePanel", "storage"],
+  "content_scripts": [
+    {
+      "matches": ["*://game.granbluefantasy.jp/*", "*://gbf.game.mbga.jp/*"],
+      "js": ["src/content/bridge.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["*://game.granbluefantasy.jp/*", "*://gbf.game.mbga.jp/*"],
+      "js": ["src/content/page-hook.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+  }
+}

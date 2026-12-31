@@ -1,0 +1,451 @@
+/**
+ * 战斗状态：把游戏接口的返回值整理成扩展自己的数据结构，并随每次行动更新。
+ * 状态是纯 JSON，会存进 `chrome.storage.session`，后台休眠后也能接着用。
+ */
+import { addContribution, createContribution, skillUseOf } from './contribution.js';
+import { nestedHits, tallyScenario, toEntries, toList } from './scenario.js';
+import { parseSkill } from './skill-parser.js';
+import { normalizeText } from './text.js';
+
+/** 接口名 → 行动种类。 */
+const ACTIONS = {
+  normal_attack_result: 'attack',
+  ability_result: 'ability',
+  summon_result: 'summon',
+  fatal_chain_result: 'fatalChain',
+  group_gauge_action_result: 'other',
+  temporary_item_result: 'other',
+  event_temporary_item_result: 'other',
+  arcarum_temporary_item_result: 'other',
+  user_recovery: 'other',
+};
+
+const BOSS_MODE_DELETED = 9;
+/** FC 槽攒到 100 就能放（上限可能是 200）。 */
+const FATAL_CHAIN_GAUGE = 100;
+
+/** 可能发生在后备角色身上的指令，用队伍下标 `index` 而不是前排位置 `pos` 指定角色。 */
+const COMMANDS_BY_INDEX = new Set(['die_back', 'resurrection', 'resurrection_back']);
+
+/** FC 没有技能编号，学习时借用这个。 */
+export const FATAL_CHAIN_ID = 'fatal-chain';
+
+/** 服务器的布尔值有 true、1、"1" 几种写法。 */
+const flag = (value) => value === true || Number(value) > 0;
+/** 数字常以字符串形式给出；空字符串表示没有值，不能当成 0（用过的支援石 CD 就是空的）。 */
+const number = (value, fallback = 0) => {
+  const parsed = value === '' ? NaN : Number(value ?? NaN);
+  return Number.isFinite(parsed) ? parsed : fallback;
+};
+
+function localizedName(name) {
+  if (typeof name === 'string') return normalizeText(name);
+  return normalizeText(name?.ja || name?.en || '');
+}
+
+function readBoss(raw, pos) {
+  return {
+    pos,
+    enemyId: String(raw.enemy_id ?? raw.cjs ?? ''),
+    name: localizedName(raw.name),
+    level: number(raw.Lv, null),
+    hp: number(raw.hp),
+    hpMax: number(raw.hpmax),
+    ct: number(raw.recast),
+    ctMax: number(raw.recastmax),
+    mode: number(raw.mode, 1),
+    alive: flag(raw.alive ?? 1),
+  };
+}
+
+function readMember(raw, index) {
+  return {
+    index,
+    pid: String(raw.pid ?? raw.cjs ?? index),
+    name: localizedName(raw.name) || `角色 ${index + 1}`,
+    alive: flag(raw.alive ?? 1),
+    hp: number(raw.hp),
+    hpMax: number(raw.hpmax),
+    charge: number(raw.recast),
+    chargeMax: number(raw.recastmax, 100),
+    caCost: number(raw.special_skill_recast, 100),
+    caAllowed: flag(raw.special_skill_activate_flag ?? 1),
+    guarding: flag(raw.is_guard_status),
+    canGuard: raw.is_guard_unavailable !== undefined && !flag(raw.is_guard_unavailable),
+    ...readSeals(raw.condition),
+    sureTaTurn: null,
+  };
+}
+
+/** 角色身上的封印：技能（按槽位）、奥义、召唤。 */
+function readSeals(condition) {
+  return {
+    sealedSlots: toEntries(condition?.ability_available_list)
+      .filter(([, available]) => available === false)
+      .map(([slot]) => slot),
+    caSealed: flag(condition?.seal_flag),
+    summonSealed: condition?.summon_available_flag === false,
+  };
+}
+
+function readSkills(rawAbility) {
+  return toList(rawAbility).flatMap((character) =>
+    toEntries(character?.list).flatMap(([slot, variants]) => {
+      const raw = toList(variants)[0];
+      if (!raw?.['ability-id']) return [];
+      return {
+        id: String(raw['ability-id']),
+        member: number(character.pos),
+        slot,
+        name: normalizeText(raw['ability-name']),
+        text: String(raw['text-data'] ?? ''),
+        iconType: number(raw['icon-type']),
+        recast: number(raw['ability-recast']),
+        // 字段名里的拼写错误是游戏自己的。
+        recastMax: number(raw['recaset-default']),
+      };
+    }),
+  );
+}
+
+/** `recast` 为 null 表示已经不能再用（例如支援石用过了）。 */
+function readSummon(raw, key) {
+  return {
+    key,
+    id: String(raw.id),
+    name: localizedName(raw.name),
+    text: String(raw.comment ?? ''),
+    recast: number(raw.recast, null),
+    recastMax: number(raw.start_recast, null),
+  };
+}
+
+function readSummons(response) {
+  const own = toList(response.summon).map((raw, index) => (raw?.id ? readSummon(raw, String(index + 1)) : null));
+  const support = response.supporter?.id ? readSummon(response.supporter, 'supporter') : null;
+  return [...own, support].filter(Boolean);
+}
+
+function readOmens(rawList) {
+  return toList(rawList).map((raw) => ({
+    pos: number(raw.pos),
+    name: normalizeText(raw.special_skill_name),
+    type: String(raw.special_skill_type ?? ''),
+    comment: normalizeText(raw.special_skill_comment),
+    isCtMax: flag(raw.is_ct_max),
+    targets: flag(raw.is_target_all) ? 'all' : toList(raw.target_character_pos).map(Number),
+    texts: toList(raw.interrupt_display_text).map(String),
+  }));
+}
+
+const sameOmen = (a, b) => a.pos === b.pos && a.type === b.type && a.name === b.name;
+const newOmens = (current, previous) => current.filter((omen) => !previous.some((known) => sameOmen(known, omen)));
+
+/** 新出现的预兆从零开始累计；还在的预兆沿用之前的累计。 */
+function continueOmens(current, previous) {
+  return current.map((omen) => {
+    const known = previous.find((candidate) => sameOmen(candidate, omen));
+    return {
+      ...omen,
+      firstTexts: known?.firstTexts ?? omen.texts,
+      sinceShown: known?.sinceShown ?? createContribution(),
+      thisTurn: known?.thisTurn ?? createContribution(),
+    };
+  });
+}
+
+function startBattle(previous, response) {
+  const raidId = String(response.raid_id ?? '');
+  const turn = number(response.turn, 1);
+  const indicated = toList(response.special_skill_indicate);
+  const omens = readOmens(indicated.length > 0 ? indicated : response.status?.special_skill_indicate);
+  // 同一回合内刷新页面，之前累计的进度仍然有效。
+  const known = previous?.raidId === raidId && previous.turn === turn ? previous.omens : [];
+
+  const state = {
+    raidId,
+    turn,
+    ended: false,
+    bosses: toList(response.boss?.param).map(readBoss),
+    members: toList(response.player?.param).map(readMember),
+    formation: toList(response.formation).map(Number),
+    skills: readSkills(response.ability),
+    summons: readSummons(response),
+    summonEnabled: flag(response.summon_enable ?? 1),
+    summonDisabled: flag(response.summon_disable_type),
+    caLocked: flag(response.special_skill_flag),
+    chainGauge: number(response.chain_burst_gauge, null),
+    chainGaugeMax: number(response.fatal_chain?.limit, 100),
+    omens: continueOmens(omens, known),
+    /** 最近一次行动中结束的预兆，给玩家一个反馈。 */
+    resolved: { turn: 0, omens: [] },
+  };
+  return { state, outcome: null, appeared: newOmens(state.omens, known) };
+}
+
+/** 按回放逐条更新 HP、奥义槽、CT 等数值，返回本次行动中预兆的结局。 */
+function applyScenario(state, scenario) {
+  const cancelled = new Set();
+  const fired = new Set();
+  for (const entry of scenario) {
+    const pos = Number(entry.pos);
+    if (entry.cmd === 'special_skill_interrupt') cancelled.add(pos);
+    if (entry.cmd === 'super') fired.add(pos);
+    if (entry.cmd === 'win') state.ended = true;
+    if (entry.cmd === 'chain_burst_gauge') state.chainGauge = number(entry.value, state.chainGauge);
+    // `replace`：后备角色顶上来。
+    if (entry.cmd === 'replace') state.formation[pos] = Number(entry.npc);
+    applyHits(state, entry);
+    if (entry.to === 'boss' || entry.cmd === 'boss_gauge' || entry.cmd === 'modechange') {
+      if (state.bosses[pos]) applyToBoss(state.bosses[pos], entry);
+    } else if (entry.to === 'player' || entry.to === undefined) {
+      const member = state.members[COMMANDS_BY_INDEX.has(entry.cmd) ? entry.index : state.formation[pos]];
+      if (member) applyToMember(member, entry);
+    }
+  }
+  return { cancelled, fired };
+}
+
+/** 每一下伤害 / 回复都带着结算后的 HP。 */
+function applyHits(state, entry) {
+  let hits;
+  let onPlayer;
+  switch (entry.cmd) {
+    case 'attack':
+      hits = toList(entry.damage).flatMap(toList);
+      onPlayer = entry.from === 'boss';
+      break;
+    case 'damage':
+    case 'loop_damage':
+    case 'heal':
+      hits = toList(entry.list).flat();
+      onPlayer = entry.to === 'player';
+      break;
+    case 'special':
+    case 'special_npc':
+    case 'summon':
+    case 'super':
+      hits = nestedHits(entry);
+      onPlayer = entry.cmd === 'super';
+      break;
+    default:
+      return;
+  }
+  for (const hit of hits) {
+    const pos = Number(hit?.pos ?? 0);
+    const target = onPlayer ? state.members[state.formation[pos]] : state.bosses[pos];
+    if (target) target.hp = number(hit?.hp, target.hp);
+  }
+}
+
+function applyToBoss(boss, entry) {
+  switch (entry.cmd) {
+    case 'recast':
+      boss.ct = number(entry.value, boss.ct);
+      boss.ctMax = number(entry.max, boss.ctMax);
+      break;
+    case 'boss_gauge':
+      // 变换形态时名字也会跟着换。
+      boss.name = localizedName(entry.name) || boss.name;
+      boss.hp = number(entry.hp, boss.hp);
+      boss.hpMax = number(entry.hpmax, boss.hpMax);
+      boss.ct = number(entry.recast, boss.ct);
+      boss.ctMax = number(entry.recastmax, boss.ctMax);
+      break;
+    case 'modechange':
+      boss.mode = Number(entry.mode) === BOSS_MODE_DELETED ? 1 : number(entry.mode, boss.mode);
+      break;
+    case 'die':
+      boss.alive = false;
+      boss.hp = 0;
+      break;
+    case 'resurrection':
+      boss.alive = true;
+      boss.hpMax = number(entry.hpmax, boss.hpMax);
+      boss.hp = number(entry.hp, boss.hpMax);
+      break;
+  }
+}
+
+function applyToMember(member, entry) {
+  switch (entry.cmd) {
+    case 'recast':
+      member.charge = number(entry.value, member.charge);
+      break;
+    case 'condition':
+      Object.assign(member, readSeals(entry.condition));
+      break;
+    case 'special_change':
+      member.caCost = number(entry.special_skill_recast, member.caCost);
+      break;
+    case 'die':
+    case 'die_back':
+      member.alive = false;
+      member.hp = 0;
+      break;
+    case 'resurrection':
+    case 'resurrection_back':
+      member.alive = true;
+      member.hp = number(entry.hp, member.hp);
+      break;
+  }
+}
+
+function applyStatus(state, status) {
+  if (status.formation) state.formation = toList(status.formation).map(Number);
+  if (status.ability) state.skills = readSkills(status.ability);
+  for (const [index, raw] of toEntries(status.summon)) {
+    const summon = state.summons.find(({ key }) => key === String(index + 1));
+    if (summon && raw?.recast !== undefined) summon.recast = number(raw.recast, null);
+  }
+  const support = state.summons.find(({ key }) => key === 'supporter');
+  if (support && status.supporter) support.recast = number(status.supporter.recast, null);
+  if (status.summon_enable !== undefined) state.summonEnabled = flag(status.summon_enable);
+  state.summonDisabled = flag(status.summon_disable_type);
+  for (const raw of toList(status.is_guard_status)) {
+    const member = state.members[state.formation[Number(raw.pos)]];
+    if (member) Object.assign(member, readGuard(raw));
+  }
+  for (const raw of toList(status.special_skill_activate)) {
+    const member = state.members[state.formation[Number(raw.pos)]];
+    if (member) member.caAllowed = flag(raw.special_skill_activate_flag);
+  }
+  state.chainGauge = number(status.chain_burst_gauge, state.chainGauge);
+  state.chainGaugeMax = number(status.fatal_chain?.limit, state.chainGaugeMax);
+}
+
+function readGuard(raw) {
+  return { guarding: flag(raw.is_guard_status), canGuard: !flag(raw.is_guard_unavailable) };
+}
+
+/* ---------- 现在能用什么 ---------- */
+
+export function isSkillReady(state, skill) {
+  const member = state.members[skill.member];
+  return Boolean(
+    member?.alive && state.formation.includes(skill.member) && skill.recast === 0 && !member.sealedSlots.includes(skill.slot),
+  );
+}
+
+/** 召唤由主角发动：主角必须在前排、活着、没被封印，而且每回合只能一次。 */
+export function readySummons(state) {
+  const leader = state.members[0];
+  const available =
+    state.summonEnabled && !state.summonDisabled && leader?.alive && !leader.summonSealed && state.formation.includes(0);
+  return available ? state.summons.filter(({ recast }) => recast === 0) : [];
+}
+
+export function isFatalChainReady(state) {
+  return state.chainGauge >= FATAL_CHAIN_GAUGE;
+}
+
+/* ---------- 行动结果 ---------- */
+
+/** 这次行动用的是哪个技能 / 召唤石，在状态更新之前查出来。 */
+function findUsed(state, action, request) {
+  if (action === 'ability') {
+    const id = String(request?.ability_id ?? '');
+    const skill = state.skills.find((candidate) => candidate.id === id);
+    return skill ? { type: 'skill', id, iconType: skill.iconType, recastMax: skill.recastMax, member: skill.member, text: skill.text } : null;
+  }
+  if (action === 'summon') {
+    const summon = state.summons.find(({ key }) => key === String(request?.summon_id ?? ''));
+    return summon ? { type: 'summon', id: summon.id } : null;
+  }
+  if (action === 'fatalChain') return { type: 'skill', id: FATAL_CHAIN_ID, recastMax: 0 };
+  return null;
+}
+
+/** 接口不会直接说谁有「必定三连击」，用过相应技能的回合自己记一下。 */
+function rememberSureTa(state, used) {
+  const side = used?.text && parseSkill(used.text, used.iconType).ta;
+  if (!side) return;
+  const targets = side === 'party' ? state.formation : [used.member];
+  for (const index of targets) if (state.members[index]) state.members[index].sureTaTurn = state.turn;
+}
+
+function countAction(total, action, used) {
+  if (action === 'summon') total.shared.summon += 1;
+  if (action === 'fatalChain') total.shared.fatalChain += 1;
+  // 没有 CD 的技能据玩家反馈不计入「使用技能」条件，这里也不算。
+  if (used?.type === 'skill' && used.recastMax > 0) {
+    addContribution(total.shared, createContribution({ skillUse: skillUseOf(used.iconType) }));
+  }
+}
+
+function applyResult(previous, action, request, response) {
+  const state = structuredClone(previous);
+  const used = findUsed(state, action, request);
+  if (request?.lock !== undefined) state.caLocked = flag(request.lock);
+
+  const scenario = toList(response.scenario);
+  const status = response.status ?? {};
+  const tally = tallyScenario(scenario, action);
+  countAction(tally.total, action, used);
+  const actorPids = new Map([...tally.actors.keys()].map((pos) => [pos, state.members[state.formation[pos]]?.pid]));
+
+  const { cancelled, fired } = applyScenario(state, scenario);
+  rememberSureTa(state, used);
+  applyStatus(state, status);
+  state.turn = number(status.turn, state.turn);
+
+  const isNewTurn = state.turn !== previous.turn;
+  const isResolved = ({ pos }) => cancelled.has(pos) || fired.has(pos);
+  const pending = state.omens
+    .filter((omen) => !isResolved(omen))
+    .map((omen) => {
+      const dealt = tally.total.toward(omen.pos);
+      return {
+        ...omen,
+        sinceShown: addContribution(omen.sinceShown, dealt),
+        thisTurn: isNewTurn ? createContribution() : addContribution(omen.thisTurn, dealt),
+      };
+    });
+  const indicated = status.special_skill_indicate;
+  state.omens = continueOmens(indicated ? readOmens(indicated) : pending, pending).filter(
+    ({ pos }) => state.bosses[pos]?.alive ?? true,
+  );
+
+  const ended = {
+    cancelled: previous.omens.filter(({ pos }) => cancelled.has(pos)),
+    fired: previous.omens.filter(({ pos }) => fired.has(pos) && !cancelled.has(pos)),
+  };
+  if (ended.cancelled.length + ended.fired.length > 0) {
+    const describe = (result) => ended[result].map(({ name }) => ({ name, result }));
+    state.resolved = { turn: state.turn, omens: [...describe('cancelled'), ...describe('fired')] };
+  }
+  return {
+    state,
+    appeared: newOmens(state.omens, pending),
+    outcome: { action, used, tally, actorPids, ...ended },
+  };
+}
+
+/**
+ * @param {object|null} previous 上一个状态
+ * @param {{endpoint: string, request: object|null, response: object|null}} event
+ * @returns {{state: object|null, outcome: object|null, appeared: object[]}}
+ *   outcome 只有实际行动才有，供 learner 学习；appeared 是这次新出现的预兆
+ */
+export function reduceBattle(previous, { endpoint, request, response }) {
+  const only = (state) => ({ state, outcome: null, appeared: [] });
+
+  if (endpoint === 'start') return response?.boss ? startBattle(previous, response) : only(previous);
+  if (!previous) return only(null);
+  if (Object.hasOwn(ACTIONS, endpoint)) return response ? applyResult(previous, ACTIONS[endpoint], request, response) : only(previous);
+  switch (endpoint) {
+    case 'result':
+      return only({ ...previous, ended: true });
+    case 'special_skill_setting':
+      return only({ ...previous, caLocked: flag(request?.value) });
+    case 'guard_setting': {
+      const guards = new Map(toEntries(response?.guard_status));
+      const members = previous.members.map((member) =>
+        guards.has(member.index) ? { ...member, ...readGuard(guards.get(member.index)) } : member,
+      );
+      return only({ ...previous, members });
+    }
+    default:
+      return only(previous);
+  }
+}

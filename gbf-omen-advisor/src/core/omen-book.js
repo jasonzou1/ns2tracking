@@ -1,0 +1,65 @@
+/**
+ * 预兆图鉴：记下每个敌人出现过的预兆。
+ * 没有预兆的回合，用它来提醒哪些技能最好留到下一个预兆。
+ */
+import { createContribution } from './contribution.js';
+import { omenKey } from './progress.js';
+
+const MAX_ENEMIES = 60;
+
+/**
+ * @typedef {object} BookEntry
+ * @property {string} name
+ * @property {string} type
+ * @property {string[]} texts     解除条件原文
+ * @property {number} hpPercent   最近一次出现时敌人的 HP
+ * @property {number} cancelled   解除过几次
+ * @property {number} fired       没解掉几次
+ * @property {number} at
+ *
+ * @typedef {Record<string, {at: number, omens: Record<string, BookEntry>}>} OmenBook 以敌人 id 为键
+ */
+
+export function hpPercentOf({ hp, hpMax }) {
+  return hpMax > 0 ? Math.round((hp / hpMax) * 100) : 0;
+}
+
+/** 记录这次行动里新出现的预兆和预兆的结局（原地修改）。 */
+export function recordOmens(book, { state, appeared, outcome }, at) {
+  const update = (omen, change) => {
+    const boss = state.bosses[omen.pos];
+    if (!boss?.enemyId || omen.texts.length === 0) return;
+    const page = (book[boss.enemyId] ??= { at, omens: {} });
+    page.at = at;
+    const key = omenKey(omen);
+    page.omens[key] = { cancelled: 0, fired: 0, ...page.omens[key], name: omen.name, type: omen.type, at, ...change(page.omens[key], boss) };
+  };
+
+  for (const omen of appeared) update(omen, (_, boss) => ({ texts: omen.texts, hpPercent: hpPercentOf(boss) }));
+  for (const result of ['cancelled', 'fired']) {
+    for (const omen of outcome?.[result] ?? []) {
+      update(omen, (known) => ({ texts: known?.texts ?? omen.firstTexts, [result]: (known?.[result] ?? 0) + 1 }));
+    }
+  }
+
+  const enemies = Object.keys(book);
+  if (enemies.length > MAX_ENEMIES) delete book[enemies.reduce((a, b) => (book[a].at <= book[b].at ? a : b))];
+}
+
+/** 图鉴里的预兆还原成「刚出现」的样子，好交给求解器估算。最近见过的排前面。 */
+export function knownOmens(book, boss) {
+  return Object.values(book[boss.enemyId]?.omens ?? {})
+    .sort((a, b) => b.at - a.at)
+    .map((entry) => ({
+      entry,
+      omen: {
+        pos: boss.pos,
+        name: entry.name,
+        type: entry.type,
+        texts: entry.texts,
+        firstTexts: entry.texts,
+        sinceShown: createContribution(),
+        thisTurn: createContribution(),
+      },
+    }));
+}
