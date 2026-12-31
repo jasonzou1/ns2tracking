@@ -1,24 +1,34 @@
 /**
  * 从游戏页面读到的资料。每个文件管一块，互不影响：其中一块读错了，其他的照常更新。
  */
+import { battles } from '../record/battles.js';
+import { room } from '../record/room.js';
+import { artifacts } from './artifacts.js';
+import { characters } from './characters.js';
 import { daily } from './daily.js';
 import { drops } from './drops.js';
+import { dungeon } from './dungeon.js';
 import { elixirs } from './elixirs.js';
 import { events } from './events.js';
 import { expedition } from './expedition.js';
-import { battles } from '../record/battles.js';
-import { room } from '../record/room.js';
+import { gacha } from './gacha.js';
 import { goals } from './goals.js';
 import { layout } from './layout.js';
+import { loadouts } from './loadouts.js';
+import { names } from './names.js';
 import { notices } from './notices.js';
 import { PAGE_NAMES } from './page-names.js';
+import { parties } from './parties.js';
 import { pins } from './pins.js';
 import { players } from './players.js';
 import { points } from './points.js';
+import { profile } from './profile.js';
 import { quests } from './quests.js';
 import { raids, skips } from './raids.js';
 import { outline } from './shape.js';
 import { wallet } from './wallet.js';
+import { war } from './war.js';
+import { weapons } from './weapons.js';
 
 /**
  * @typedef {object} PageEvent
@@ -40,7 +50,18 @@ import { wallet } from './wallet.js';
  */
 
 /** @type {Record<string, Store>} */
-export const STORES = { wallet, points, goals, daily, quests, raids, skips, expedition, elixirs, events, drops, room, battles, players, pins, notices, layout };
+export const STORES = {
+  // 主页、抽卡、活动
+  wallet, points, goals, daily, raids, skips, expedition, elixirs, events, war, gacha, profile,
+  // 编队、神器、武器、肉鸽
+  parties, characters, loadouts, artifacts, weapons, dungeon,
+  // 战斗
+  room, battles, drops, players, pins,
+  // 别的页面要用来对上号的
+  quests, names,
+  // 面板自己的
+  notices, layout,
+};
 
 /** 每个页面最近一次读得怎么样。 */
 export const REPORTS_KEY = 'pageReports';

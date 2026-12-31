@@ -6,28 +6,28 @@ import { deckResponse, startResponse } from './fixtures.js';
 
 describe('读编队页', () => {
   it('取出预测伤害、武器技能合计、加护和前排', () => {
-    assert.deepEqual(readParty(deckResponse(), 5), {
+    const { gear, ...party } = readParty(deckResponse(), 5);
+    const partner = (id, name) => ({ id, name, own: id, element: '火', awakening: '', hasRing: false });
+    assert.deepEqual(party, {
       id: '1-11-3',
       name: '火マグナ',
+      place: '3',
       at: 5,
       estimate: { strong: 224_717, even: 165_581 },
-      effects: [{ icon: 'a.png', value: 300 }, { icon: 'b.png', value: 10 }],
+      effects: [{ icon: 'a.png', value: 300, isMax: false }, { icon: 'b.png', value: 10, isMax: false }],
       aura: { normal: 0, magna: 280 },
-      members: [
-        { id: 'leader', name: '主角' },
-        { id: '3040000001', name: '剣士' },
-        { id: '3040000002', name: '魔法使い' },
-        { id: '3040000003', name: '射手' },
-      ],
-      bench: [{ id: '3040000004', name: '控え' }],
+      members: [{ id: 'leader', name: '主角' }, partner('3040000001', '剣士'), partner('3040000002', '魔法使い'), partner('3040000003', '射手')],
+      bench: [partner('3040000004', '控え')],
+      support: null,
     });
+    assert.deepEqual([gear.weapons.length, gear.summons.length, gear.subSummons.length, gear.leader.skills.length], [13, 5, 2, 0]);
   });
 
   it('改了武器还没保存时，用改过之后的数值', () => {
     const edited = { ...deckResponse().deck.pc.damage_info, assumed_normal_damage: 1, effect_value_info: [{ icon_img: 'c.png', value: '100,000' }] };
     const party = readParty(deckResponse({ edited }), 1);
     assert.equal(party.estimate.even, 1);
-    assert.deepEqual(party.effects, [{ icon: 'c.png', value: 100_000 }]);
+    assert.deepEqual(party.effects, [{ icon: 'c.png', value: 100_000, isMax: false }]);
   });
 
   it('认不出的数据当作没有，不会报错', () => {

@@ -175,8 +175,8 @@ export const guideWith = (omens, hpMax = 1_000_000_000) =>
     omens: omens.map((item) => ({ names: [item.zh], hurt: [], effect: '', level: 'should', ...item })),
   });
 
-/** 编队页接口的返回值。`info` 覆盖预测伤害那部分，`npc` 覆盖同伴。 */
-export function deckResponse({ info = {}, edited = {}, npc, ...deck } = {}) {
+/** 编队页接口的返回值。`info` 覆盖预测伤害那部分，`npc` 覆盖同伴，`pc` 覆盖武器、召唤石这些。 */
+export function deckResponse({ info = {}, edited = {}, npc, pc = {}, ...deck } = {}) {
   const partner = (id, name) => ({ param: { id: Number(id) }, master: { id, name, attribute: 1 } });
   return {
     deck: {
@@ -202,6 +202,7 @@ export function deckResponse({ info = {}, edited = {}, npc, ...deck } = {}) {
         after_damage_info: edited,
         weapons: {},
         summons: {},
+        ...pc,
       },
       npc: npc ?? {
         1: partner('3040000001', '剣士'),

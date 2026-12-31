@@ -2,6 +2,9 @@
  * 编队页：游戏打开编队页时，服务器会返回整支队伍的数据，这里取出计算伤害用得到的部分。
  * 另外记下见过的角色和他们的技能，配队时可以直接选。
  */
+import { elementLabel } from './elements.js';
+import { AWAKENINGS, readGear } from './gear.js';
+import { isOn } from './pages/read.js';
 import { findNumbers, normalizeText } from './text.js';
 
 const MAX_PARTIES = 12;
@@ -14,15 +17,21 @@ export const LEADER = 'leader';
 export const LEADER_NAME = '主角';
 
 /**
+ * @typedef {{id: string, name: string}} PartyMember
+ * @typedef {PartyMember & {own: string, element: string, awakening: string, hasRing: boolean}} Partner own 见 pages/characters.js
+ *
  * @typedef {object} Party
  * @property {string} id
  * @property {string} name
+ * @property {string} place   第几组第几队，伤害试算和选召唤石的页面用它指明是哪支队伍
  * @property {number} at      什么时候读到的
  * @property {{strong: number, even: number}} estimate 预测伤害：对有利属性、对普通属性
- * @property {{icon: string, value: number}[]} effects 武器技能的合计，游戏只给了图标和数值
+ * @property {{icon: string, value: number, isMax: boolean}[]} effects 武器技能的合计，游戏只给了图标和数值
  * @property {{normal: number, magna: number}} aura   加护合计，300 表示 +300%
- * @property {{id: string, name: string}[]} members   前排，第一个是主角
- * @property {{id: string, name: string}[]} bench     后备
+ * @property {(PartyMember|Partner)[]} members 前排，第一个是主角
+ * @property {Partner[]} bench                 后备
+ * @property {import('./gear.js').Gear} gear
+ * @property {{id: string, image: string}|null} support 伤害试算里选的好友召唤石
  *
  * @typedef {object} Character 见过的角色
  * @property {string} name
@@ -44,31 +53,36 @@ export function readParty(response, at) {
   const info = deck?.pc && readDamageInfo(deck.pc);
   if (!info) return null;
   const { weapon_skill_enhance: normal, weapon_skill_enhance_magna: magna } = info.weapon_skill_enhance_param ?? {};
-  const partners = Object.values(deck.npc ?? {}).flatMap((npc, slot) =>
-    npc?.master?.id ? { slot, id: String(npc.master.id), name: normalizeText(npc.master.name) } : [],
-  );
-  const side = (isFront) => partners.filter(({ slot }) => slot < FRONT_PARTNERS === isFront).map(({ id, name }) => ({ id, name }));
+  const partners = Object.values(deck.npc ?? {}).map((npc) => readPartner(npc ?? {}));
   return {
     id: [deck.combination_group_id, deck.combination_id, deck.priority].join('-'),
     name: normalizeText(deck.name) || '未命名队伍',
+    place: String(deck.priority ?? ''),
     at,
     estimate: { strong: number(info.assumed_advantage_damage), even: number(info.assumed_normal_damage) },
-    effects: (info.effect_value_info ?? []).map(({ icon_img: icon, value }) => ({ icon: String(icon), value: number(value) })),
+    effects: (info.effect_value_info ?? []).map(({ icon_img: icon, value, is_max: isMax }) => ({ icon: String(icon), value: number(value), isMax: isOn(isMax) })),
     aura: { normal: number(normal), magna: number(magna) },
-    members: [{ id: LEADER, name: LEADER_NAME }, ...side(true)],
-    bench: side(false),
+    members: [{ id: LEADER, name: LEADER_NAME }, ...partners.slice(0, FRONT_PARTNERS).filter(Boolean)],
+    bench: partners.slice(FRONT_PARTNERS).filter(Boolean),
+    gear: readGear(deck.pc),
+    support: null,
   };
 }
+
+const readPartner = ({ master, param }) =>
+  master?.id ? { id: String(master.id), name: normalizeText(master.name), own: String(param?.id ?? ''), element: elementLabel(master.attribute), awakening: AWAKENINGS[param?.npc_arousal_form] ?? '', hasRing: isOn(param?.has_npcaugment_constant) } : null;
 
 /** 战斗里的编号后面带着立绘，例如 `3040036000_02`。 */
 export const characterId = ({ index, pid }) => (index === 0 ? LEADER : pid.split('_')[0]);
 
-/** 这场战斗带的是哪支队伍：前排同伴一样的里面，最近看过的那支。 @param {Party[]} parties */
-export function findParty(parties, { members }) {
-  const partnersOf = (ids) => ids.slice(1, FRONT_PARTNERS + 1).sort().join();
-  const here = partnersOf(members.map(characterId));
-  return parties.find((party) => partnersOf(party.members.map(({ id }) => id)) === here) ?? null;
+/** 前排同伴一样的里面，最近看过的那支。 @param {Party[]} parties @param {string[]} ids 角色编号，第一个是主角 */
+export function findPartyOf(parties, ids) {
+  const partnersOf = (list) => list.slice(1, FRONT_PARTNERS + 1).sort().join();
+  return parties.find((party) => partnersOf(party.members.map(({ id }) => id)) === partnersOf(ids)) ?? null;
 }
+
+/** 这场战斗带的是哪支队伍。 */
+export const findParty = (parties, { members }) => findPartyOf(parties, members.map(characterId));
 
 /** 武器盘有没有变过，看这一串就知道。 @param {Party} party */
 export const fingerprint = ({ estimate, effects }) => [estimate.strong, estimate.even, ...effects.map(({ value }) => value)].join();

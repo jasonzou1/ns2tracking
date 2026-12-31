@@ -10,13 +10,13 @@ import { createLearned, learn } from '../core/learner.js';
 import { recordOmens } from '../core/omen-book.js';
 import { completePages, editPages, emptyPages, readPage } from '../core/pages/index.js';
 import { addNotices, countUnseen, findNotices } from '../core/pages/notices.js';
-import { charactersIn, findParty, readParty, rememberCharacters, rememberParty } from '../core/party.js';
+import { charactersIn, findParty, rememberCharacters } from '../core/party.js';
 import { recordBattle } from '../core/record/battles.js';
 import { rememberStatusNames } from '../core/status-names.js';
 import { appendLog, isLogged } from './event-log.js';
 
-/** 从战斗和编队页学到的，直接在原地修改。 */
-const createKnowledge = () => ({ learned: createLearned(), book: {}, statusNames: {}, parties: [], roster: {}, evidence: createEvidence() });
+/** 从战斗里学到的，直接在原地修改。 */
+const createKnowledge = () => ({ learned: createLearned(), book: {}, statusNames: {}, roster: {}, evidence: createEvidence() });
 /** 玩家在战斗页上的设置。 */
 const SETTINGS = { rules: {}, anyModes: {}, preferences: {}, priorities: {} };
 /** 关掉浏览器就清空：当前这场战斗。 */
@@ -76,15 +76,15 @@ function onGame({ payload }) {
 function onLogged(event, now) {
   isViewStale = true;
   data.log = appendLog(data.log, event, now);
-  if (event.endpoint === 'deck') onParty(readParty(event.response, now), now);
+  if (event.endpoint === 'deck') onParty(now);
   else onAction(event, now);
   put(Object.fromEntries(Object.keys(createKnowledge()).map((key) => [key, data[key]])));
 }
 
-function onParty(party, now) {
-  if (!party) return;
-  data.parties = rememberParty(data.parties, party);
-  rememberCharacters(data.roster, [...party.members, ...party.bench], now);
+/** 刚读到的那支队伍排在最前面。编队页上没有技能，先记下有这些角色。 */
+function onParty(now) {
+  const [party] = data.parties;
+  if (party) rememberCharacters(data.roster, [...party.members, ...party.bench].map(({ id, name, element = '' }) => ({ id, name, element })), now);
 }
 
 function onAction(event, now) {
