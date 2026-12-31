@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { arrangeSkills } from '../src/core/library/arrange.js';
+import { helpOf } from '../src/core/library/help.js';
 import { createLibrary, splitStates } from '../src/core/library/library.js';
 import { matchCharacter, nameScore, romanize } from '../src/core/library/match.js';
 import { potencyIn } from '../src/core/library/potencies.js';
@@ -110,6 +111,21 @@ describe('换成倍率', () => {
     assert.equal(potency('Gain ATK Up. When HP is 50% or below: 300% Fire damage to a foe.', 'skills'), null);
     // 奥义槽 100% 才放得出奥义，这个条件一定成立。
     assert.equal(potency('At 100% charge bar: 450% Fire damage to a foe. At 200% charge bar: 900% Fire damage to a foe.', 'cas').multiplier, 450);
+  });
+});
+
+describe('对攻击阶段的帮助', () => {
+  const help = (text) => helpOf(readEffects(text).effects);
+  it('奥义槽、必定三连击、立即奥义、多打几轮', () => {
+    assert.deepEqual(help('All allies gain Charge Bar +20%. Gain Charge Bar +10%.').charge, { self: 10, party: 20 });
+    // 「其他人」涨 30%，自己不涨。
+    assert.deepEqual(help('All other allies gain Charge Bar +30%.').charge, { self: -30, party: 30 });
+    assert.deepEqual(help('Gain Double Strike (Attacks twice each turn, Duration: 1 turn). All allies gain Guaranteed TA (Duration: 1 turn).'), {
+      charge: { self: 0, party: 0 }, ta: 'party', instantCa: null, multiAttack: { reach: 'self', count: 2 },
+    });
+  });
+  it('有条件的、付出的代价不算', () => {
+    assert.deepEqual(help('Consume 50% of charge bar. When HP is 50% or below: Gain Charge Bar +30%.').charge, { self: 0, party: 0 });
   });
 });
 

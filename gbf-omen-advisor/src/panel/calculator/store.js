@@ -41,8 +41,8 @@ export async function openStore(onChange, open = openLibrary) {
   model.infer = createInference();
   model.library = null;
   // 资料库有几 MB，读进来之后再把倍率换成资料里的。
-  open().then(({ source }) => {
-    model.library = source;
+  open().then((opened) => {
+    model.library = opened;
     onChange(['library']);
   });
   chrome.storage.local.onChanged.addListener((changes) => {
@@ -85,7 +85,7 @@ export function derive({ parties, roster, learned, evidence, infer, library, set
   const choices = choicesOf(parties);
   const party = choices.find(({ id }) => id === selected) ?? choices[0];
   const inferred = infer(evidence, icons);
-  const known = { icons, traits, potencies, roster, learned, inferred, library, matches };
+  const known = { icons, traits, potencies, roster, learned, inferred, library: library?.source ?? null, matches };
   const setupsOf = (choice) => composeSetups(choice, editsFor(choice, edits[choice.id]), known);
   const setups = setupsOf(party);
   const boss = LIBRARY.find(({ id }) => id === enemy.id) ?? null;

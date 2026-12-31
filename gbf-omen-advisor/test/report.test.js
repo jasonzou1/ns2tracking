@@ -50,7 +50,7 @@ describe('计算结果的说明', () => {
   it('没算进去的、猜的都要说出来', () => {
     const members = [member('主角'), member('剑士', { skills: [skill('斩击', { basis: 'typical', potency: { multiplier: 540, cap: 700_000, hits: 1 } })] }), member('射手', { skills: [] })];
     assert.deepEqual(viewResult(same(setupOf(1_000, { members })), CONDITIONS, null).missing, [
-      '还不知道射手有什么技能，只算了普攻和奥义。带进战斗一次就能认出来。',
+      '还不知道射手有什么技能，只算了普攻和奥义。带进战斗一次，或者选好「资料里是」哪个角色，就能算上。',
       '还没用过剑士「斩击」，先按常见的倍率算。',
     ]);
   });
@@ -69,6 +69,7 @@ describe('倍率', () => {
       [{ basis: 'typical', found: null }, '没有实战记录，按常见的猜'],
       [{ basis: 'none', found: null }, '不打伤害'],
       [{ basis: 'library', found: null, potency: { multiplier: 500, hits: 1 } }, '资料'],
+      [{ basis: 'library', found: null, potency: { multiplier: 0, hits: 1 } }, '资料 · 不打伤害'],
       [{ basis: 'library', found: { multiplier: 470 }, potency: { multiplier: 100, hits: 5, more: [{ multiplier: 300, hits: 2 }], flat: 99_999 } }, '资料 · 打 5 下 · 另加 300% × 2 · 另加固定 99,999 · 反推是 470%'],
     ];
     for (const [strength, text] of cases) assert.equal(describeBasis(strength), text);

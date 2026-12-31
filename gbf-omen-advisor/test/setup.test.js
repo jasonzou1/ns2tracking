@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { IRRELEVANT } from '../src/core/damage/bonuses.js';
-import { choicesOf, composeSetups, editsFor } from '../src/core/damage/setup.js';
+import { choicesOf, composeSetups, editsFor, listedId } from '../src/core/damage/setup.js';
 import { createLearned } from '../src/core/learner.js';
 import { readParty } from '../src/core/party.js';
 import { deckResponse } from './fixtures.js';
@@ -123,6 +123,28 @@ describe('拼出计算器的输入', () => {
 
     const typed = withNewcomer({ roster, library, potencies: { cas: { 9: { multiplier: 600 } }, skills: {} } })[1].ca;
     assert.deepEqual([typed.basis, typed.potency.multiplier, typed.potency.cap], ['typed', 600, 2_020_000]);
+  });
+
+  it('没带进过战斗的角色用资料里的技能；也可以直接换上资料里的角色', () => {
+    const help = { charge: { self: 0, party: 10 }, ta: null, instantCa: null, multiAttack: null };
+    const listed = {
+      id: 'Selma', name: 'Selma', traits: {}, choices: [], versions: [], ca: { multiplier: 500, cap: 1, hits: 1 },
+      skills: [{ name: 'Slash', potency: { multiplier: 300, cap: 5, hits: 1 }, recastMax: 6, ...help }, { name: 'Shout', potency: null, recastMax: 8, ...help }],
+    };
+    const asked = [];
+    const library = (id, seen, chosen) => {
+      asked.push([id, chosen]);
+      return listed;
+    };
+    const lineup = { 1: listedId('Selma') };
+    const [, chosen, plain] = compose({ lineup }, { library }).now.members;
+    assert.deepEqual([chosen.id, chosen.name, chosen.pid], ['lib:Selma', 'Selma', null]);
+    assert.deepEqual(asked[0], ['lib:Selma', { entry: 'Selma' }]);
+    for (const { skills } of [chosen, plain]) assert.deepEqual(skills.map(({ basis, recastMax, charge }) => [basis, recastMax, charge.party]), [['library', 6, 10], ['none', 8, 10]]);
+    assert.equal(chosen.skills[0].id, 'lib:Selma:1');
+    assert.equal(plain.name, '魔法使い');
+    // 资料库还没读进来时先用原来的人。
+    assert.equal(compose({ lineup }).now.members[1].name, '剣士');
   });
 
   it('资料里写着不打伤害的，没有实战记录就不猜', () => {

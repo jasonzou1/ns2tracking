@@ -32,6 +32,10 @@ const BLANK_PARTY = {
   ],
 };
 
+/** 直接从资料库里换上来的角色，编号是这个加上资料库里的编号。 */
+const LISTED = 'lib:';
+export const listedId = (entry) => LISTED + entry;
+
 /** 可以选的队伍，手动填写排在最后。 @param {import('../party.js').Party[]} parties */
 export const choicesOf = (parties) => [...parties, BLANK_PARTY];
 
@@ -102,22 +106,37 @@ function listedAs(id, { name, element = '', skills = [] }, { library, matches = 
   return library(id, seen, matches[id]);
 }
 
+/** 资料库里的技能，没带进过战斗的角色用它。 */
+function toListedSkill({ name, potency, recastMax, charge, ta, instantCa, multiAttack }, id, known) {
+  const skill = { id, name, recastMax, charge, ta, instantCa, multiAttack, damage: 0 };
+  return potency ? { ...skill, ...potencyOf('skills', id, potency.hits, known, potency) } : { ...skill, potency: null, basis: 'none', found: null };
+}
+
 function toMember(original, replacement, party, known) {
-  const id = replacement && known.roster[replacement] ? replacement : original.id;
+  const isKnown = replacement && (known.roster[replacement] || (known.library && replacement.startsWith(LISTED)));
+  const id = isKnown ? replacement : original.id;
   const character = known.roster[id];
   const key = traitsKey(id, party);
   const isBlank = party === BLANK_PARTY && id === original.id;
-  const listed = isBlank ? null : listedAs(id, { ...original, ...character }, known);
+  const listed = id.startsWith(LISTED)
+    ? known.library(id, { name: '' }, { ...known.matches?.[id], entry: id.slice(LISTED.length) })
+    : isBlank
+      ? null
+      : listedAs(id, { ...original, ...character }, known);
+  const skills = character?.skills ?? [];
   return {
     ...TYPICAL_TRAITS,
     ...listed?.traits,
     ...known.traits[key],
     id,
-    name: id === original.id ? original.name : character.name,
+    name: id === original.id ? original.name : (character?.name ?? listed.name),
     pid: character?.pid ?? null,
     listed,
     ca: potencyOf('cas', key, 1, known, listed?.id ? (listed.ca ?? NO_DAMAGE) : null),
-    skills: (character?.skills ?? []).map((skill, i) => toTeamSkill(skill, listed?.skills[i], known)),
+    skills:
+      skills.length > 0
+        ? skills.map((skill, i) => toTeamSkill(skill, listed?.skills[i], known))
+        : (listed?.skills ?? []).map((skill, i) => toListedSkill(skill, `${id}:${i + 1}`, known)),
   };
 }
 

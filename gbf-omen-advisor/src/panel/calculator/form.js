@@ -4,10 +4,13 @@
 import { BATTLE_BUFFS, BONUSES, GROUPS, IRRELEVANT } from '../../core/damage/bonuses.js';
 import { iconName, recognizeIcon } from '../../core/damage/icons.js';
 import { amountOf, describeBasis, viewCheck } from '../../core/damage/report.js';
-import { TYPICAL_TRAITS } from '../../core/damage/setup.js';
+import { listedId, TYPICAL_TRAITS } from '../../core/damage/setup.js';
+import { ELEMENTS } from '../../core/elements.js';
+import { baseName } from '../../core/library/match.js';
 import { NO_MATCH } from '../../core/library/source.js';
 import { formatDamage } from '../../core/labels.js';
 import { LEADER, traitsKey } from '../../core/party.js';
+import { JAPANESE_NAMES } from '../../data/japanese-names.js';
 import { LIBRARY } from '../../data/library.js';
 import { card, foldable, h, table } from '../dom.js';
 import { labeled, numberInput, select } from './fields.js';
@@ -290,7 +293,34 @@ function versionRow({ id, name, listed }, ui) {
   );
 }
 
-function renderMember(slot, current, roster, ui) {
+const LIBRARY_NAMES = 'calc-library-names';
+/** 资料库里全部角色的名字，给输入框做提示。 */
+function libraryNames(library) {
+  const { entries } = library.search('characters', '', { limit: Infinity });
+  const labelOf = ({ name, element }) => [JAPANESE_NAMES[baseName(name)], ELEMENTS[element]?.label].filter(Boolean).join(' · ');
+  return h('datalist', { id: LIBRARY_NAMES }, entries.map((entry) => h('option', { value: entry.name, label: labelOf(entry) })));
+}
+
+/** 换上资料库里的角色，没有的也能试。 */
+function libraryInput(slot, party, library, ui) {
+  const input = h('input', {
+    type: 'search',
+    placeholder: '英文名或日文名',
+    ariaLabel: `第 ${slot + 1} 个位置，从资料里找`,
+    dataset: { focusKey: `calc-library:${slot}` },
+    onchange() {
+      const { entries } = library.search('characters', input.value);
+      const found = entries.find(({ name }) => name === input.value) ?? (entries.length === 1 ? entries[0] : null);
+      input.setCustomValidity(found || input.value === '' ? '' : entries.length === 0 ? '资料里没有这个名字' : `有 ${entries.length} 个，请从列表里选一个`);
+      input.reportValidity();
+      if (found) ui.rebuild((model) => put(editsOf(model, party).lineup, slot, listedId(found.id)));
+    },
+  });
+  input.setAttribute('list', LIBRARY_NAMES);
+  return labeled('从资料里找', input, { className: 'wide' });
+}
+
+function renderMember(slot, current, { roster, library }, ui) {
   const { party, setups } = current;
   const member = setups.now.members[slot];
   const original = party.members[slot];
@@ -307,7 +337,11 @@ function renderMember(slot, current, roster, ui) {
       basis === 'none' ? [] : [potencyRow({ title: name, book: 'skills', key: id }, member.name, ({ setups: { now } }) => now.members[slot].skills[i], ui)],
     ),
   ];
-  const others = Object.entries(roster).filter(([id]) => id !== LEADER && !setups.now.members.some((used, i) => i !== slot && used.id === id) && id !== original.id);
+  const others = Object.entries(roster)
+    .filter(([id]) => id !== LEADER && !setups.now.members.some((used, i) => i !== slot && used.id === id) && id !== original.id)
+    .map(([value, { name }]) => ({ value, label: name }));
+  const isListed = member.id !== original.id && !roster[member.id];
+  if (isListed) others.unshift({ value: member.id, label: member.name });
   return foldable(
     ui,
     `calc-member-${slot}`,
@@ -319,7 +353,7 @@ function renderMember(slot, current, roster, ui) {
         others.length > 0 &&
         labeled(
           '换成',
-          select([{ value: '', label: original.name }, ...others.map(([value, { name }]) => ({ value, label: name }))], {
+          select([{ value: '', label: original.name }, ...others], {
             value: member.id === original.id ? '' : member.id,
             ariaLabel: `第 ${slot + 1} 个位置，换成`,
             focusKey: `calc-lineup:${slot}`,
@@ -327,7 +361,8 @@ function renderMember(slot, current, roster, ui) {
           }),
           { className: 'wide' },
         ),
-      matchRow(member, ui),
+      slot > 0 && library && libraryInput(slot, party, library.library, ui),
+      !isListed && matchRow(member, ui),
       versionRow(member, ui),
       TRAITS.map(({ key, label, max }) =>
         labeled(
@@ -349,7 +384,7 @@ function renderMember(slot, current, roster, ui) {
   );
 }
 
-export function renderLineup(current, roster, ui) {
+export function renderLineup(current, model, ui) {
   return card(
     'lineup',
     h('h2', {}, '角色'),
@@ -358,7 +393,8 @@ export function renderLineup(current, roster, ui) {
       { className: 'detail' },
       '认得出的角色，奥义、技能的倍率和连击率直接用资料库里的；认不出的从实战里反推，越用越准。自己填了就用自己填的，清空恢复自动。有条件才变强的部分没有算进去。',
     ),
-    current.party.members.map((_, slot) => renderMember(slot, current, roster, ui)),
+    model.library && libraryNames(model.library.library),
+    current.party.members.map((_, slot) => renderMember(slot, current, model, ui)),
   );
 }
 

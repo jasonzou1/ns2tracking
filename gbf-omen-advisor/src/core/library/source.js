@@ -1,6 +1,7 @@
 /**
  * 游戏里见到的角色 → 资料库里的倍率、上限和连击率。认不准的由玩家选，选过的记着。
  */
+import { helpOf } from './help.js';
 import { outlineOf } from './library.js';
 import { fitOf } from './match.js';
 import { potencyIn, skillPotency } from './potencies.js';
@@ -23,9 +24,14 @@ function versionLabel({ stage, form }) {
  * @property {object|null} ca     见 potencies.js；不打伤害是 null
  * @property {{id: string, label: string}[]} versions 奥义有几个版本时可以选；只有一个就是空的
  * @property {string} version     用的是哪个版本
- * @property {{potency: object|null, name: string}[]} skills 按顺序
+ * @property {ListedSkill[]} skills 按顺序
  * @property {{da?: number, ta?: number}} traits
+ *
+ * @typedef {ReturnType<typeof helpOf> & {name: string, potency: object|null, recastMax: number}} ListedSkill
  */
+
+/** 一场只能用一次的技能，当作间隔很长。 */
+const ONCE = 99;
 
 /** @param {ReturnType<typeof import('./library.js').createLibrary>} library */
 export function createSource(library) {
@@ -70,7 +76,7 @@ function look(library, id, seen, chosen) {
     ca: used ? potencyIn(used.version.effects, 'cas') : null,
     versions: versions.length > 1 ? versions.map(({ id: key, label }) => ({ id: key, label })) : [],
     version: used?.id ?? '',
-    skills: skills.map((skill) => ({ name: skill.name, potency: skillPotency(skill) })),
+    skills: skills.map((skill) => ({ name: skill.name, potency: skillPotency(skill), recastMax: skill.marks.has('once') ? ONCE : (skill.cooldown.recast ?? 1), ...helpOf(skill.effects) })),
     traits: { ...(entry.da !== null && { da: entry.da }), ...(entry.ta !== null && { ta: entry.ta }) },
   };
 }

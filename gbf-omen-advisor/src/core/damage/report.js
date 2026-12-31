@@ -37,7 +37,7 @@ function describeMissing(members) {
   const strangers = members.filter(({ skills }) => skills.length === 0).map(({ name }) => name);
   const guessed = members.flatMap(({ name, skills }) => skills.filter(({ basis }) => basis === 'typical').map((skill) => `${name}「${skill.name}」`));
   return [
-    strangers.length > 0 && `还不知道${list(strangers)}有什么技能，只算了普攻和奥义。带进战斗一次就能认出来。`,
+    strangers.length > 0 && `还不知道${list(strangers)}有什么技能，只算了普攻和奥义。带进战斗一次，或者选好「资料里是」哪个角色，就能算上。`,
     guessed.length > 0 && `还没用过${list(guessed)}，先按常见的倍率算。`,
   ].filter(Boolean);
 }
@@ -97,8 +97,8 @@ const describeFound = ({ count, low, high, isCapped, isRough }) =>
   [`${count} 次实战反推`, `${Math.round(low)}～${Math.round(high)}%`, isCapped ? '打满过上限' : '上限是猜的', isRough && '武器盘没认全'].filter(Boolean).join(' · ');
 
 /** 资料里除了主要那一下还打什么。 */
-const describeExtra = ({ hits, more = [], flat = 0 }) =>
-  [hits > 1 && `打 ${hits} 下`, ...more.map((part) => `另加 ${part.multiplier}%${part.hits > 1 ? ` × ${part.hits}` : ''}`), flat > 0 && `另加固定 ${formatCount(flat)}`].filter(Boolean);
+const describeExtra = ({ multiplier, hits, more = [], flat = 0 }) =>
+  [multiplier === 0 && flat === 0 && '不打伤害', hits > 1 && `打 ${hits} 下`, ...more.map((part) => `另加 ${part.multiplier}%${part.hits > 1 ? ` × ${part.hits}` : ''}`), flat > 0 && `另加固定 ${formatCount(flat)}`].filter(Boolean);
 
 const BASIS_TEXT = { measured: '还反推不出来，先用实战平均', typical: '没有实战记录，按常见的猜', none: '不打伤害' };
 

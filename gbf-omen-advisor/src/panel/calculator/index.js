@@ -29,7 +29,7 @@ async function start(root) {
   /** 后台写入新数据之后要做的更新。战斗中每次行动都会写，切到别的页时先记着，不去拖慢那一页。 */
   let pending = null;
   const model = await openStore((changed) => {
-    const isRebuild = pending === build || changed.includes('parties') || changed.includes('roster');
+    const isRebuild = pending === build || ['parties', 'roster', 'library'].some((key) => changed.includes(key));
     pending = isRebuild ? build : refresh;
     if (!root.hidden) catchUp();
   });
@@ -75,7 +75,7 @@ async function start(root) {
     current = derive(model);
     syncs = [];
     replaceContent(target, renderTarget(current, ui));
-    replaceContent(settings, renderLineup(current, model.roster, ui), renderBuffs(ui), renderWeapons(current, model.settings.icons, ui));
+    replaceContent(settings, renderLineup(current, model, ui), renderBuffs(ui), renderWeapons(current, model.settings.icons, ui));
     refresh();
   }
 
