@@ -1,7 +1,7 @@
 /**
  * 反推的结果。一次反推要算十几毫秒，所以要用到才算，算过的记着，线索或图标的含义变了才重算。
  */
-import { readEffects } from './bonuses.js';
+import { readEffects } from './icons.js';
 import { infer } from './infer.js';
 
 /**

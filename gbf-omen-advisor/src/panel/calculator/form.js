@@ -2,6 +2,7 @@
  * 计算器的输入部分：打谁、武器盘、角色、增益。
  */
 import { BATTLE_BUFFS, BONUSES, GROUPS, IRRELEVANT } from '../../core/damage/bonuses.js';
+import { iconName, recognizeIcon } from '../../core/damage/icons.js';
 import { amountOf, describeBasis, viewCheck } from '../../core/damage/report.js';
 import { TYPICAL_TRAITS } from '../../core/damage/setup.js';
 import { formatDamage } from '../../core/labels.js';
@@ -147,22 +148,27 @@ function digestTitle(title, keys, read, ui) {
   return h('span', {}, h('strong', {}, title), ' ', digest);
 }
 
-const ICON_OPTIONS = [
-  { value: '', label: '请指定' },
-  { value: IRRELEVANT, label: '和伤害无关' },
+const MEANINGS = [
+  { value: IRRELEVANT, label: '不用算（和伤害无关，或者已经算在攻刃里）' },
   ...Object.entries(BONUSES).map(([value, { label, original }]) => ({ value, label: `${label}（${original}）` })),
 ];
-const fileName = (icon) => icon.split('/').at(-1).replace(/\.\w+$/, '');
 
-/** 游戏只给了图标和数值，图标是什么意思要玩家对照编成页指定一次。 */
+/** 第一个选项是自动认出来的结果。 */
+function iconOptions(icon) {
+  const key = recognizeIcon(icon);
+  const found = key === IRRELEVANT ? '不用算' : BONUSES[key]?.label;
+  return [{ value: '', label: found ? `自动：${found}` : '请指定' }, ...MEANINGS];
+}
+
+/** 游戏只给了图标的文件名和数值，照文件名认，认不出来或者认错的由玩家指定。 */
 function renderIcons({ party, setups: { unknown } }, icons, ui) {
   if (party.effects.length === 0) return null;
   const rows = party.effects.map(({ icon, value }, i) => [
-    `${i + 1}. ${fileName(icon)}`,
+    h('span', { title: icon }, `${i + 1}. ${iconName(icon)}`),
     String(value),
-    select(ICON_OPTIONS, {
+    select(iconOptions(icon), {
       value: icons[icon] ?? '',
-      ariaLabel: `第 ${i + 1} 项 ${fileName(icon)} 是什么`,
+      ariaLabel: `第 ${i + 1} 项 ${iconName(icon)} 是什么`,
       focusKey: `calc-icon:${icon}`,
       onchange: (key) => ui.rebuild(({ settings }) => put(settings.icons, icon, key || undefined)),
     }),
@@ -174,9 +180,15 @@ function renderIcons({ party, setups: { unknown } }, icons, ui) {
       h(
         'p',
         { className: 'warn' },
-        `有 ${unknown.length} 项武器技能合计还不知道是什么。在游戏的武器编成画面点右下角的「i」，对照「スキル効果量」里的顺序和数值指定一次，以后就会自动认出来。`,
+        `有 ${unknown.length} 项武器技能合计认不出来。在游戏的武器编成画面点右下角的「i」，对照「スキル効果量」里的顺序和数值指定一次，以后就记住了。`,
       ),
-    foldable(ui, 'calc-icons', `读到的 ${party.effects.length} 项合计`, table(['图标', '数值', '是什么'], rows)),
+    foldable(
+      ui,
+      'calc-icons',
+      `读到的 ${party.effects.length} 项合计`,
+      h('p', { className: 'note' }, '顺序和游戏里的「スキル効果量」一样。插件不联网，所以只写图标的文件名，是什么是照文件名认的，认错了可以改。'),
+      table(['图标', '数值', '是什么'], rows),
+    ),
   );
 }
 

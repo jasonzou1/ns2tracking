@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "GBF 预兆助手（只读）",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "只读取碧蓝幻想的战斗和编队数据，判断 Boss 预兆该解还是该扛，给出本回合的出手建议、技能翻译和伤害预估，也能计算和比较队伍伤害。不修改、不发送任何游戏数据。",
   "minimum_chrome_version": "114",
   "icons": {

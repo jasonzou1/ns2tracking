@@ -5,8 +5,8 @@ import { measure } from '../contribution.js';
 import { average } from '../learner.js';
 import { fingerprint, LEADER, traitsKey } from '../party.js';
 import { parseSkill } from '../skill-parser.js';
-import { readEffects } from './bonuses.js';
 import { solveEstimate } from './calculator.js';
+import { readEffects } from './icons.js';
 import { typicalPotency } from './infer.js';
 
 const DAMAGE = { kind: 'damage', source: 'any' };

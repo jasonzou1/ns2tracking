@@ -64,25 +64,8 @@ export const BATTLE_BUFFS = ['normal', 'element', 'others', 'da', 'ta', 'crit', 
 
 /** @typedef {Partial<Record<keyof BONUSES, number>>} Totals 各项加成的合计，25 表示 25% */
 
-/** 图标被指定为「和伤害无关」。 */
+/** 图标的意思是「和伤害无关」。 */
 export const IRRELEVANT = 'none';
-
-/**
- * 游戏只给了图标和数值：认得的归到对应的加成，没指定过含义的列出来。
- * @param {{icon: string, value: number}[]} effects
- * @param {Record<string, string>} icons 图标 → 它是哪一项加成
- */
-export function readEffects(effects, icons) {
-  /** @type {Totals} */
-  const weapons = {};
-  const unknown = [];
-  for (const { icon, value } of effects) {
-    const key = icons[icon];
-    if (!key) unknown.push({ icon, value });
-    else if (key !== IRRELEVANT) weapons[key] = (weapons[key] ?? 0) + value;
-  }
-  return { weapons, unknown };
-}
 
 /** 武器技能的合计加上战斗里的增益。同一项相加，只有独立乘区之间是相乘的。 */
 export function combine(/** @type {Totals} */ weapons, /** @type {Totals} */ buffs) {
