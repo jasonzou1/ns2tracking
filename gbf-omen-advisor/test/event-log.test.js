@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { appendLog, sanitize } from '../src/background/event-log.js';
+import { appendLog, isLogged, sanitize } from '../src/background/event-log.js';
 import { deckResponse, omen, startResponse } from './fixtures.js';
 
 describe('诊断记录', () => {
@@ -25,6 +25,13 @@ describe('诊断记录', () => {
     const attack = { endpoint: 'normal_attack_result', response: {} };
     const log = [deck, attack, deck].reduce((lines, event, i) => appendLog(lines, event, i + 1), []);
     assert.deepEqual(log.map((line) => JSON.parse(line)).map(({ at, endpoint }) => [at, endpoint]), [[2, 'normal_attack_result'], [3, 'deck']]);
+  });
+
+  it('只记战斗和编队页的，地址和掉落不记', () => {
+    for (const endpoint of ['start', 'ability_result', 'guard_setting', 'deck', 'result']) assert.ok(isLogged(endpoint), endpoint);
+    for (const endpoint of ['mypage', 'gachaResult', 'artifacts', 'profile', 'get_select_if']) assert.ok(!isLogged(endpoint), endpoint);
+    const [line] = appendLog([], { endpoint: 'result', path: '/resultmulti/content/index/90001', request: null, response: { option: { result_data: { rewards: {} } } } }, 1);
+    assert.deepEqual(JSON.parse(line), { at: 1, endpoint: 'result' });
   });
 
   it('超出容量时丢掉最早的记录', () => {

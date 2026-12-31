@@ -1,0 +1,90 @@
+/**
+ * 从游戏页面读到的资料。每个文件管一块，互不影响：其中一块读错了，其他的照常更新。
+ */
+import { daily } from './daily.js';
+import { drops } from './drops.js';
+import { elixirs } from './elixirs.js';
+import { events } from './events.js';
+import { expedition } from './expedition.js';
+import { goals } from './goals.js';
+import { points } from './points.js';
+import { quests } from './quests.js';
+import { raids, skips } from './raids.js';
+import { outline } from './shape.js';
+import { wallet } from './wallet.js';
+
+/**
+ * @typedef {object} PageEvent
+ * @property {string} endpoint 接口的名字，见 content/page-hook.js
+ * @property {string} path     地址，没有网址和问号后面的部分
+ * @property {object|null} request
+ * @property {object|null} response
+ *
+ * @typedef {object} Context
+ * @property {number} now
+ * @property {Record<string, any>} data 所有资料，只能看
+ * @property {(what: string) => void} miss 应该有却没找到的内容，记下来给玩家看
+ *
+ * @typedef {object} Store
+ * @property {any} initial 还没读到时的样子
+ * @property {Record<string, (state: any, event: PageEvent, context: Context) => any>} on
+ *   接口名 → 新的内容。不能改传进来的，没有变化就原样返回
+ * @property {Record<string, (state: any, payload: any, now: number) => any>} [actions] 玩家在面板上的操作
+ */
+
+/** @type {Record<string, Store>} */
+export const STORES = { wallet, points, goals, daily, quests, raids, skips, expedition, elixirs, events, drops };
+
+/** 每个页面最近一次读得怎么样。 */
+export const REPORTS_KEY = 'pageReports';
+/** 一直读得没问题的页面，隔这么久才更新一次时间。战斗中每次行动都会来，不用次次都记。 */
+const REPORT_EVERY = 60_000;
+
+/** 还没读到任何东西时的资料。 */
+export const emptyPages = () => ({ [REPORTS_KEY]: {}, ...Object.fromEntries(Object.entries(STORES).map(([key, { initial }]) => [key, initial])) });
+
+/** 更新扩展以后可能多出新的项目，补上。 */
+export const completePages = (saved) =>
+  Object.fromEntries(
+    Object.entries(emptyPages()).map(([key, initial]) => {
+      const isRecord = initial !== null && typeof initial === 'object' && !Array.isArray(initial);
+      return [key, isRecord ? { ...initial, ...saved[key] } : (saved[key] ?? initial)];
+    }),
+  );
+
+/** 有没有哪一块要看这个接口。 */
+export const isPage = (endpoint) => Object.values(STORES).some(({ on }) => Object.hasOwn(on, endpoint));
+
+/**
+ * 读一次页面。
+ * @param {Record<string, any>} data
+ * @param {PageEvent} event
+ * @returns {Record<string, any>} 变了的部分
+ */
+export function readPage(data, event, now) {
+  const changes = {};
+  const missing = [];
+  for (const [key, { on }] of Object.entries(STORES)) {
+    if (!Object.hasOwn(on, event.endpoint)) continue;
+    try {
+      const next = on[event.endpoint](data[key], event, { now, data, miss: (what) => missing.push(what) });
+      if (next !== data[key]) changes[key] = next;
+    } catch (error) {
+      missing.push(`${key}：${error?.message ?? error}`);
+    }
+  }
+  const known = data[REPORTS_KEY][event.endpoint];
+  const isKnown = missing.length === 0 && known?.missing.length === 0 && now - known.at < REPORT_EVERY;
+  return isKnown ? changes : { ...changes, [REPORTS_KEY]: { ...data[REPORTS_KEY], [event.endpoint]: reportOn(event, missing, now) } };
+}
+
+function reportOn({ path, response }, missing, at) {
+  if (missing.length === 0) return { at, missing };
+  return { at, missing: [...new Set(missing)], path: path.replace(/\d{5,}/g, '#'), shape: outline(response) };
+}
+
+/** 玩家在面板上改了什么。 @returns {Record<string, any>} 变了的部分 */
+export function editPages(data, { store, action, payload }, now) {
+  const next = STORES[store].actions[action](data[store], payload, now);
+  return next === data[store] ? {} : { [store]: next };
+}

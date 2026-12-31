@@ -33,7 +33,7 @@ function openGamePage() {
 }
 
 describe('采集脚本', () => {
-  it('只认战斗和编队页的接口，地址的几种写法都支持', async () => {
+  it('只认列出来的接口，地址的几种写法都支持', async () => {
     const { succeed, handlers } = openGamePage();
     await null;
     assert.equal(handlers.length, 1);
@@ -48,17 +48,55 @@ describe('采集脚本', () => {
       'result/content/index/12345': 'result',
       'party/deck/1/11?_=1&t=2&uid=3': 'deck',
       'party/deck': 'deck',
+      'rest/raid/get_select_if.json': 'get_select_if',
+      'resultmulti/content/detail/12345': 'resultDetail',
+      'user/content/index?_=1&uid=3': 'mypage',
+      'item/recovery_and_evolution_list_by_filter_mode?t=1': 'recoveryItems',
+      'gacha/list?t=1': 'gachaList',
+      'gacha/provision_ratio/legend/123456/1?t=1': 'gachaRates',
+      'gacha/result//legend/ceiling/123456/1': 'gachaResult',
+      'rest/artifact/list/1?t=1': 'artifacts',
+      'rest/artifact/npc_artifact_skill_usage_analytics/3040000000': 'artifactUsage',
+      'weapon/container_list/1/1': 'weapons',
+      'weapon/list/1': 'weapons',
+      'npc/npc/123': 'character',
+      'party/npc/123': 'character',
+      'vyrnsampo/content/area_index': 'expedition',
+      'vyrnsampo/content/area/3': 'expeditionArea',
+      'rest/arcarum3/dungeon/move_node': 'dungeon',
+      'rest/arcarum3/start_dungeon': 'dungeon',
+      'treasureraid171/top/content/newindex': 'eventTop',
+      'teamraid080/top/content/index': 'eventTop',
+      'rest/interlude/mission/mission_list': 'eventMissions',
+      'teamraid080/gacha/content/index': 'eventBox',
+      'teamraid080/ranking/content/user/1': 'eventRanking',
     };
     for (const [path, endpoint] of Object.entries(wanted)) assert.deepEqual(succeed(base + path), [endpoint], path);
-    const others = ['rest/multiraid/chat_result.json', 'rest/raid/setting?t=1', 'rest/multiraid/lobby_room_data/1', 'rest/raid/start/1', 'user/status', 'gacha/list', 'party/list'];
+    const others = ['rest/multiraid/chat_result.json', 'rest/raid/setting?t=1', 'rest/multiraid/lobby_room_data/1', 'rest/raid/start/1', 'user/status', 'party/list', 'friend/list', 'guild_main/content/index', 'resultmulti/data/12345'];
     for (const path of others) assert.deepEqual(succeed(base + path), [], path);
+  });
+
+  it('资料页只看自己的', async () => {
+    const { succeed } = openGamePage();
+    await null;
+    assert.deepEqual(succeed('/profile/content/index/1234?_=1&uid=1234&t=2'), ['profile']);
+    assert.deepEqual(succeed('/profile/content/index/1234?uid=1234'), ['profile']);
+    for (const other of ['/profile/content/index/99?_=1&uid=1234', '/profile/content/index/1234?uid=12345', '/profile/content/index/1234']) assert.deepEqual(succeed(other), [], other);
+  });
+
+  it('交出去的地址不带网址和账号', async () => {
+    const { succeed, forwarded } = openGamePage();
+    await null;
+    succeed('https://game.granbluefantasy.jp/gacha/provision_ratio/legend/123/2?_=1&t=2&uid=12345678');
+    assert.equal(forwarded[0].path, '/gacha/provision_ratio/legend/123/2');
+    assert.ok(!JSON.stringify(forwarded).includes('12345678'));
   });
 
   it('转交服务器返回的原文，不受游戏改动数据的影响', async () => {
     const { succeed, forwarded } = openGamePage();
     await null;
     succeed('/rest/raid/ability_result.json', { request: '{"ability_id":"101"}', text: '{"scenario":[1,2]}', data: { scenario: [] } });
-    assert.deepEqual(forwarded, [{ endpoint: 'ability_result', request: '{"ability_id":"101"}', response: '{"scenario":[1,2]}' }]);
+    assert.deepEqual(forwarded, [{ endpoint: 'ability_result', path: '/rest/raid/ability_result.json', request: '{"ability_id":"101"}', response: '{"scenario":[1,2]}' }]);
   });
 
   it('自己出错时不会影响游戏', async () => {

@@ -11,6 +11,25 @@ const isLeader = ({ leader }) => Number(leader) === 1;
 /** 编队页的数据很大，又可以随时重新打开，只留最近一次。 */
 const DECK_LINE = /^\{"at":\d+,"endpoint":"deck"/;
 
+/** 只记战斗和编队页的。道具、抽卡、活动这些页面和条件认得对不对没有关系，一概不记。 */
+const LOGGED = new Set([
+  'start',
+  'normal_attack_result',
+  'ability_result',
+  'summon_result',
+  'fatal_chain_result',
+  'group_gauge_action_result',
+  'temporary_item_result',
+  'event_temporary_item_result',
+  'arcarum_temporary_item_result',
+  'user_recovery',
+  'guard_setting',
+  'special_skill_setting',
+  'result',
+  'deck',
+]);
+export const isLogged = (endpoint) => LOGGED.has(endpoint);
+
 export function sanitize(value) {
   if (Array.isArray(value)) return value.map(sanitize);
   if (value === null || typeof value !== 'object') return value;
@@ -19,10 +38,14 @@ export function sanitize(value) {
   return Object.fromEntries(Object.entries(value).flatMap(([key, item]) => (isPrivate(key) ? [] : [[key, sanitize(item)]])));
 }
 
-/** @param {string[]} log 每项是一条 JSON，超出总长度就丢掉最早的 */
-export function appendLog(log, { endpoint, ...event }, at) {
+/**
+ * 地址里有副本编号，结算页里全是掉落，都不记。
+ * @param {string[]} log 每项是一条 JSON，超出总长度就丢掉最早的
+ */
+export function appendLog(log, { endpoint, request, response }, at) {
   const kept = endpoint === 'deck' ? log.filter((line) => !DECK_LINE.test(line)) : log;
-  const next = [...kept, JSON.stringify({ at, endpoint, ...sanitize(event) })];
+  const event = endpoint === 'result' ? {} : sanitize({ request, response });
+  const next = [...kept, JSON.stringify({ at, endpoint, ...event })];
   let size = next.reduce((sum, line) => sum + line.length, 0);
   while (size > MAX_CHARS && next.length > 1) size -= next.shift().length;
   return next;
