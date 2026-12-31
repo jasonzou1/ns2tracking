@@ -5,7 +5,7 @@
  * 固定数值和按 HP 比例的伤害，减伤和防御都挡不住。
  */
 import { rollOf } from '../../damage/formula.js';
-import { matchupOf } from '../elements.js';
+import { matchupOf } from '../../elements.js';
 import { phaseAt } from '../foes.js';
 import { notify } from './events.js';
 import { ally, bodyOf, foe, frontline, isLucky, pop, specOf } from './fight.js';

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { BONUSES } from '../src/core/damage/bonuses.js';
-import { ELEMENTS, matchupOf, REAL_ELEMENTS, weakTo } from '../src/core/practice/elements.js';
+import { ELEMENTS, matchupOf, REAL_ELEMENTS, weakTo } from '../src/core/elements.js';
 import { describeEffect, EFFECT_TYPES, effectRule, TARGETS } from '../src/core/practice/effects.js';
 import { keysOf, libraryFoe, phaseAt } from '../src/core/practice/foes.js';
 import { interpretOmenText } from '../src/core/practice/omen-text.js';

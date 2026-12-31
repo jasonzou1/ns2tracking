@@ -11,7 +11,7 @@ import { namedStatuses } from './status-names.js';
 import { normalizeText } from './text.js';
 
 /** 接口名 → 行动种类。 */
-const ACTIONS = {
+export const ACTIONS = {
   normal_attack_result: 'attack',
   ability_result: 'ability',
   summon_result: 'summon',

@@ -20,7 +20,7 @@ import {
 import { findStatuses } from '../statuses.js';
 import { findNumbers } from '../text.js';
 import { ALL } from './effects.js';
-import { ELEMENTS } from './elements.js';
+import { ELEMENTS } from '../elements.js';
 import { STATUS_BOOK } from './status-book.js';
 
 /** 日文、中文里「变多」的说法。 */

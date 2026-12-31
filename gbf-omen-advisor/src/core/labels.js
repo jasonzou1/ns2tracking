@@ -86,6 +86,9 @@ export function describeHurt(part) {
 /** 完整写出的数字，例如 12,345。 */
 export const formatCount = (value) => Math.round(value).toLocaleString('en-US');
 
+/** 数量大的时候改用万、亿，例如「3.21 亿」；一百万以下照样写完整。 */
+export const formatLarge = (value) => (value < 1e6 ? formatCount(value) : formatDamage(value));
+
 export function describeRange({ from, to }) {
   if (from === 100 && to === 0) return '';
   return to === 0 ? `HP ${from}% 以下 ` : `HP ${from}～${to}% `;

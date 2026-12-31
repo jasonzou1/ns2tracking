@@ -44,7 +44,7 @@ const MARK = { on: 'foe', start: 0, startsRandom: false, min: 0, max: ALL, wraps
  * @property {string} id
  * @property {string} name
  * @property {string} original
- * @property {keyof typeof import('./elements.js').ELEMENTS} element
+ * @property {keyof typeof import('../elements.js').ELEMENTS} element
  * @property {number} hp
  * @property {number} attack    普攻一下打在有利属性的角色身上是多少
  * @property {number} defense

@@ -4,7 +4,7 @@
  */
 import { describeNeed } from '../labels.js';
 import { KINDS } from '../omen-parser.js';
-import { ELEMENTS } from './elements.js';
+import { ELEMENTS } from '../elements.js';
 import { flag, list, number, object, oneOf, optional, orNull, text } from './schema.js';
 import { STATUS_BOOK } from './status-book.js';
 

@@ -3,12 +3,15 @@
  * 全程不联网，数据只留在本机的 `chrome.storage` 里。
  */
 import { buildView } from '../core/advisor.js';
+import { restorable } from '../core/backup.js';
 import { reduceBattle } from '../core/battle-state.js';
 import { createEvidence, observe } from '../core/damage/observe.js';
 import { createLearned, learn } from '../core/learner.js';
 import { recordOmens } from '../core/omen-book.js';
-import { completePages, editPages, readPage } from '../core/pages/index.js';
+import { completePages, editPages, emptyPages, readPage } from '../core/pages/index.js';
+import { addNotices, countUnseen, findNotices } from '../core/pages/notices.js';
 import { charactersIn, findParty, readParty, rememberCharacters, rememberParty } from '../core/party.js';
+import { recordBattle } from '../core/record/battles.js';
 import { rememberStatusNames } from '../core/status-names.js';
 import { appendLog, isLogged } from './event-log.js';
 
@@ -40,6 +43,7 @@ function put(changes) {
 }
 
 async function save() {
+  if (unsaved.has('notices')) showBadge();
   const changes = Object.fromEntries([...unsaved].map((key) => [key, data[key]]));
   unsaved.clear();
   if (Object.keys(changes).length > 0) await chrome.storage.local.set(changes);
@@ -60,11 +64,19 @@ function onGame({ payload }) {
   if (typeof endpoint !== 'string') return;
   const event = { endpoint, path: String(path ?? ''), request: parseJson(request), response: parseJson(response) };
   const now = Date.now();
+  const before = { ...data };
   put(readPage(data, event, now));
-  if (!isLogged(endpoint)) return;
+  if (isLogged(endpoint)) onLogged(event, now);
+  else record(event, { before: data.state, after: data.state, outcome: null }, now);
+  const notices = addNotices(data.notices, findNotices(event, before, data), now);
+  if (notices !== data.notices) put({ notices });
+}
+
+/** 战斗和编队：除了资料，还要学习、重新算建议。 */
+function onLogged(event, now) {
   isViewStale = true;
   data.log = appendLog(data.log, event, now);
-  if (endpoint === 'deck') onParty(readParty(event.response, now), now);
+  if (event.endpoint === 'deck') onParty(readParty(event.response, now), now);
   else onAction(event, now);
   put(Object.fromEntries(Object.keys(createKnowledge()).map((key) => [key, data[key]])));
 }
@@ -78,6 +90,7 @@ function onParty(party, now) {
 function onAction(event, now) {
   rememberStatusNames(data.statusNames, event.response);
   const result = reduceBattle(data.state, event, data.statusNames);
+  record(event, { before: data.state, after: result.state, outcome: result.outcome }, now);
   if (event.endpoint === 'start' && result.state) rememberCharacters(data.roster, charactersIn(result.state), now);
   if (result.outcome) {
     learn(data.learned, result.outcome, now);
@@ -85,6 +98,18 @@ function onAction(event, now) {
   }
   if (result.state) recordOmens(data.book, result, now);
   data.state = result.state;
+}
+
+/** 写进战斗记录。 */
+function record(event, change, now) {
+  const battles = recordBattle(data.battles, event, change, data.room?.choices ?? {}, now);
+  if (battles !== data.battles) put({ battles });
+}
+
+/** 插件图标上的数字：还有几条提醒没看。 */
+function showBadge() {
+  const count = countUnseen(data.notices);
+  chrome.action.setBadgeText({ text: count > 0 ? String(count) : '' });
 }
 
 /** 值为空表示取消设置。 */
@@ -103,6 +128,13 @@ const HANDLERS = {
   setPriority: (entry) => setEntry('priorities', entry),
   /** 面板上改了某一块页面资料，例如加一条神器规则。 */
   edit: (change) => put(editPages(data, change, Date.now())),
+  /** 换成备份里的。伤害计算页的设置由那一页自己管，这里只是代为保存。 */
+  restore({ data: backup }) {
+    const blank = { ...createKnowledge(), ...SETTINGS, ...emptyPages(), calculator: {} };
+    const saved = restorable(backup, blank);
+    put({ ...saved, ...completePages({ ...data, ...saved }) });
+    isViewStale = true;
+  },
   /** 只清从战斗里学到的，玩家自己设的保留。 */
   forgetLearned() {
     put(createKnowledge());

@@ -3,7 +3,7 @@
  *
  * 全部是编的，不是游戏里的真实角色和武器，名字都带「示例」。
  */
-import { ELEMENTS, REAL_ELEMENTS } from '../core/practice/elements.js';
+import { ELEMENTS, REAL_ELEMENTS } from '../core/elements.js';
 import { FORMAT } from '../core/practice/pack.js';
 
 const status = (id, target, rest) => ({ type: 'status', status: id, target, ...rest });

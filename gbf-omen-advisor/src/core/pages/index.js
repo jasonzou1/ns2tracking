@@ -6,7 +6,14 @@ import { drops } from './drops.js';
 import { elixirs } from './elixirs.js';
 import { events } from './events.js';
 import { expedition } from './expedition.js';
+import { battles } from '../record/battles.js';
+import { room } from '../record/room.js';
 import { goals } from './goals.js';
+import { layout } from './layout.js';
+import { notices } from './notices.js';
+import { PAGE_NAMES } from './page-names.js';
+import { pins } from './pins.js';
+import { players } from './players.js';
 import { points } from './points.js';
 import { quests } from './quests.js';
 import { raids, skips } from './raids.js';
@@ -33,7 +40,7 @@ import { wallet } from './wallet.js';
  */
 
 /** @type {Record<string, Store>} */
-export const STORES = { wallet, points, goals, daily, quests, raids, skips, expedition, elixirs, events, drops };
+export const STORES = { wallet, points, goals, daily, quests, raids, skips, expedition, elixirs, events, drops, room, battles, players, pins, notices, layout };
 
 /** 每个页面最近一次读得怎么样。 */
 export const REPORTS_KEY = 'pageReports';
@@ -82,6 +89,13 @@ function reportOn({ path, response }, missing, at) {
   if (missing.length === 0) return { at, missing };
   return { at, missing: [...new Set(missing)], path: path.replace(/\d{5,}/g, '#'), shape: outline(response) };
 }
+
+/** 格式和预想的不一样的页面，最近的在前。 @param {Record<string, {at: number, missing: string[]}>} reports */
+export const describeReports = (reports) =>
+  Object.entries(reports)
+    .filter(([, { missing }]) => missing.length > 0)
+    .map(([endpoint, report]) => ({ endpoint, label: PAGE_NAMES[endpoint] ?? endpoint, ...report }))
+    .sort((a, b) => b.at - a.at);
 
 /** 玩家在面板上改了什么。 @returns {Record<string, any>} 变了的部分 */
 export function editPages(data, { store, action, payload }, now) {

@@ -5,7 +5,7 @@ import { critChanceOf } from '../../damage/calculator.js';
 import { combine } from '../../damage/bonuses.js';
 import { critFactor, hitBeforeCap, rollOf, strikeDamage } from '../../damage/formula.js';
 import { normalStrike, skillStrike } from '../../damage/strikes.js';
-import { ELEMENTS, matchupOf } from '../elements.js';
+import { ELEMENTS, matchupOf } from '../../elements.js';
 import { phaseAt } from '../foes.js';
 import { ally, bodyOf, foe, pop, specOf } from './fight.js';
 import { buffsOf, changeOf, drop, findFlag, hpPercentOf, strengthOf, useUp } from './statuses.js';

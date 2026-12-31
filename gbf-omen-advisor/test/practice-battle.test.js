@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { act, refusal } from '../src/core/practice/battle/index.js';
-import { weakTo } from '../src/core/practice/elements.js';
+import { weakTo } from '../src/core/elements.js';
 import { libraryFoe } from '../src/core/practice/foes.js';
 import { readPack } from '../src/core/practice/pack.js';
 import { createSetup } from '../src/core/practice/setup.js';

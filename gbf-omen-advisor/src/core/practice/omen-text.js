@@ -4,7 +4,7 @@
  * 文字是我们自己写的，说法比较固定，所以一条规则对应一种说法。对不上的部分不会丢掉，
  * 放在 unknown 里，界面上注明没有模拟。攻略没写幅度的，用状态表里的常见值。
  */
-import { ELEMENTS } from './elements.js';
+import { ELEMENTS } from '../elements.js';
 import { ALL } from './effects.js';
 
 /**

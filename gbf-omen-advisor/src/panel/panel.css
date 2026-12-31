@@ -59,15 +59,16 @@ h3 {
 /* ---------- 切换页面 ---------- */
 
 nav {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
   gap: 4px;
   margin-bottom: 10px;
 }
 
-nav button {
-  flex: 1;
-  padding: 6px;
+nav > * {
+  padding: 5px 0;
   font-size: inherit;
+  text-align: center;
 }
 
 button[aria-current='true'] {
@@ -756,8 +757,7 @@ details {
   margin-top: 6px;
 }
 
-main > details,
-#data {
+main > details {
   margin: 0 0 10px;
   padding: 10px 14px;
   border: 1px solid var(--line);
@@ -771,8 +771,7 @@ summary {
   cursor: pointer;
 }
 
-main > details > summary,
-#data > summary {
+main > details > summary {
   color: inherit;
   font-size: inherit;
 }
@@ -796,6 +795,12 @@ button:hover,
   border-color: var(--accent);
 }
 
+button:disabled {
+  border-color: var(--line);
+  opacity: 0.45;
+  cursor: default;
+}
+
 button[aria-pressed='true'] {
   border-color: var(--accent);
   background: var(--accent);
@@ -812,13 +817,6 @@ button[aria-pressed='true'] {
   color: var(--bad);
 }
 
-.buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 8px;
-}
-
 .rule-form label {
   display: grid;
   gap: 2px;
@@ -829,10 +827,6 @@ button[aria-pressed='true'] {
 
 .rule-form select {
   color: var(--text);
-}
-
-#data p {
-  margin-top: 8px;
 }
 
 footer {

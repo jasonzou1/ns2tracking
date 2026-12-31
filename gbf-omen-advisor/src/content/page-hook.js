@@ -48,7 +48,9 @@
     deck: /\/party\/deck/,
     deckSetting: /\/party\/(?:save_)?calculate_setting/,
     job: /\/party\/job_equipped/,
+    jobAuto: /\/job\/fullautosetting\/pc_full_auto_setting/,
     character: /\/(?:party|npc)\/npc\//,
+    characterAuto: /\/npc\/full_auto_ability_setting/,
     characterBonus: /\/npczenith\/content\/index/,
     weapons: /\/weapon\/(?:(?:container_)?list|(?:recycling|decompose)\/list)\//,
     artifacts: /\/rest\/artifact\/list/,
@@ -62,6 +64,7 @@
     recoveryItems: /\/item\/recovery_and_evolution_list_by_filter_mode/,
     gachaList: /\/gacha\/list/,
     gachaRates: /\/gacha\/provision_ratio\/legend\/\d/,
+    gachaCharacters: /\/gacha\/content\/release\/legend\/\d/,
     gachaResult: /\/gacha\/result\/[^?]*legend/,
     // 探险队
     expedition: /\/vyrnsampo\/content\/area_index/,

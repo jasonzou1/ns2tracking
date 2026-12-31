@@ -104,7 +104,7 @@ export function renderView(view, actions) {
       card(
         'plan impossible',
         h('h2', {}, '处理战斗数据时出错了'),
-        h('p', { className: 'detail' }, '刷新游戏页面通常可以恢复。如果反复出现，请在下面下载诊断文件反馈。'),
+        h('p', { className: 'detail' }, '刷新游戏页面通常可以恢复。如果反复出现，请在「设置」里下载诊断文件反馈。'),
         h('pre', {}, view.message),
       ),
     ];

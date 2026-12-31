@@ -5,25 +5,15 @@
     <meta name="viewport" content="width=device-width" />
     <title>GBF 预兆助手</title>
     <link rel="stylesheet" href="panel.css" />
+    <link rel="stylesheet" href="pages/pages.css" />
     <script type="module" src="panel.js"></script>
   </head>
   <body>
-    <nav>
-      <button type="button" data-page="view" aria-current="true">战斗</button>
-      <button type="button" data-page="calculator" aria-current="false">伤害计算</button>
-    </nav>
-    <main id="view"></main>
+    <nav></nav>
+    <div id="notices" role="status" hidden></div>
+    <main id="view" hidden></main>
     <main id="calculator" hidden></main>
-    <details id="data">
-      <summary>数据与诊断</summary>
-      <p>
-        所有数据只存在这台电脑上，不会上传。条件认错、建议明显不对时，可以把诊断文件发给开发者核对；里面是最近的战斗数据，已去掉账号和其他玩家的信息。
-      </p>
-      <p class="buttons">
-        <a id="export" class="button" download="gbf-omen-advisor-log.json">下载诊断文件</a>
-        <button id="forget" type="button">清空学习记录</button>
-      </p>
-    </details>
-    <footer>只读取战斗和编队数据，不替你操作，也不向游戏发送任何东西。</footer>
+    <main id="page" hidden></main>
+    <footer>只读取游戏发来的数据，不替你操作，也不向游戏发送任何东西。</footer>
   </body>
 </html>

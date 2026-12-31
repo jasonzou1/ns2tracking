@@ -1,63 +1,60 @@
 /**
- * 侧边栏入口：后台算好的内容一更新就重新显示，玩家的设置发回后台。
+ * 侧边栏入口：切换页面，把玩家的操作发回后台。
  */
 import { openCalculator } from './calculator/index.js';
-import { replaceContent } from './dom.js';
+import { h, replaceContent } from './dom.js';
+import { openNoticeBar } from './notice-bar.js';
+import { history } from './pages/history.js';
+import { home } from './pages/home.js';
+import { createHost } from './pages/host.js';
+import { players } from './pages/players.js';
+import { settings } from './pages/settings.js';
+import { status } from './pages/status.js';
 import { renderView } from './render.js';
 
-const root = document.querySelector('#view');
-const actions = {
-  send: (message) => chrome.runtime.sendMessage(message),
-  /** 展开过的折叠区，重新显示时保持展开。 */
-  openSections: new Set(),
-};
+const send = (message) => chrome.runtime.sendMessage(message);
+const [view, calculator, pageRoot] = ['view', 'calculator', 'page'].map((id) => document.getElementById(id));
 
-const show = (view = { phase: 'waiting' }) => replaceContent(root, ...renderView(view, actions));
+/* ---------- 战斗页：后台算好的内容一更新就重新显示 ---------- */
 
-chrome.storage.session.onChanged.addListener(({ view }) => {
-  if (view) show(view.newValue);
+/** 展开过的折叠区，重新显示时保持展开。 */
+const actions = { send, openSections: new Set() };
+const showBattle = (content = { phase: 'waiting' }) => replaceContent(view, ...renderView(content, actions));
+
+chrome.storage.session.onChanged.addListener(({ view: changed }) => {
+  if (changed) showBattle(changed.newValue);
 });
-chrome.storage.session.get('view').then(({ view }) => show(view));
+chrome.storage.session.get('view').then(({ view: content }) => showBattle(content));
 
 /* ---------- 切换页面 ---------- */
 
-const tabs = [...document.querySelectorAll('nav button')];
-for (const tab of tabs) {
-  tab.addEventListener('click', () => {
-    for (const other of tabs) {
-      const isCurrent = other === tab;
-      other.ariaCurrent = String(isCurrent);
-      document.querySelector(`#${other.dataset.page}`).hidden = !isCurrent;
-    }
-    if (tab.dataset.page === 'calculator') openCalculator(document.querySelector('#calculator'));
-  });
+const host = createHost(pageRoot, send);
+
+/** 没有写 `page` 的，自己管自己的显示。 */
+const TABS = [
+  { id: 'battle', label: '战斗', title: '这一回合怎么打', root: view },
+  { id: 'status', label: '战况', title: '这一场打得怎么样、敌我身上的状态、房间里的人', page: status },
+  { id: 'history', label: '记录', title: '打过的战斗、掉落统计', page: history },
+  { id: 'calculator', label: '计算', title: '伤害计算', root: calculator, open: () => openCalculator(calculator) },
+  { id: 'home', label: '主页', title: '资源、点数、今天打了什么、活动', page: home },
+  { id: 'players', label: '玩家', title: '标记过的玩家', page: players },
+  { id: 'settings', label: '设置', title: '提醒、主页怎么排、数据与诊断', page: settings },
+];
+
+const buttons = TABS.map((tab) => h('button', { type: 'button', title: tab.title, onclick: () => open(tab) }, tab.label));
+document.querySelector('nav').append(...buttons);
+
+function open(tab) {
+  buttons.forEach((button, i) => (button.ariaCurrent = String(TABS[i] === tab)));
+  for (const root of [view, calculator]) root.hidden = root !== tab.root;
+  if (tab.page) host.show(tab.page);
+  else host.hide();
+  tab.open?.();
+  chrome.storage.session.set({ tab: tab.id });
 }
 
-/* ---------- 数据与诊断 ---------- */
+openNoticeBar(document.getElementById('notices'), send);
 
-/** 每次展开时重新生成下载内容。 */
-document.querySelector('#data').addEventListener('toggle', async (event) => {
-  if (!event.target.open) return;
-  const link = document.querySelector('#export');
-  const { log = [], view = null } = await chrome.storage.session.get(['log', 'view']);
-  const { version } = chrome.runtime.getManifest();
-  const content = { version, view, events: log.map((line) => JSON.parse(line)) };
-  URL.revokeObjectURL(link.href);
-  link.href = URL.createObjectURL(new Blob([JSON.stringify(content, null, 1)], { type: 'application/json' }));
-});
-
-/** 清空不能撤销，要点两下才执行。 */
-const forget = document.querySelector('#forget');
-const FORGET_LABEL = forget.textContent;
-forget.addEventListener('click', () => {
-  if (forget.classList.toggle('confirming')) {
-    forget.textContent = '再点一次确认清空';
-  } else {
-    forget.textContent = FORGET_LABEL;
-    actions.send({ type: 'forgetLearned' });
-  }
-});
-forget.addEventListener('blur', () => {
-  forget.classList.remove('confirming');
-  forget.textContent = FORGET_LABEL;
-});
+/** 关掉侧边栏再打开，回到刚才那一页。 */
+const { tab: last } = await chrome.storage.session.get('tab');
+open(TABS.find(({ id }) => id === last) ?? TABS[0]);

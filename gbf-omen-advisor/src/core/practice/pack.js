@@ -7,7 +7,7 @@ import { typicalPotency } from '../damage/infer.js';
 import { toGuideBoss } from '../../data/library.js';
 import { SKILL_LEVELS, WEAPON_SKILLS } from '../../data/weapon-skills.js';
 import { conditionRule, effectRule, foeWhenRule, levelRule, whenRule } from './effects.js';
-import { REAL_ELEMENTS } from './elements.js';
+import { REAL_ELEMENTS } from '../elements.js';
 import { check, flag, list, number, object, oneOf, optional, orNull, record, text } from './schema.js';
 import { readSkillText } from './skill-text.js';
 import { EXTRA_MODS, STATUS_BOOK } from './status-book.js';
