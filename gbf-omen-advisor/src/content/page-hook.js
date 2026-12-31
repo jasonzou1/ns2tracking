@@ -11,6 +11,7 @@
   /** 大部分接口以 `.json` 结尾，奥义开关（special_skill_setting）没有。 */
   const BATTLE_API = /\/rest\/(?:multi)?raid\/([a-z_]+)(?:\.json)?(?:\?|$)/;
   const RESULT_PAGE = /\/result(?:multi)?\/content\/index\//;
+  const PARTY_PAGE = /\/party\/deck/;
   const WANTED = new Set([
     'start',
     'normal_attack_result',
@@ -39,8 +40,8 @@
         forward('result', null, null);
         return;
       }
-      const endpoint = BATTLE_API.exec(url)?.[1];
-      if (!WANTED.has(endpoint)) return;
+      const endpoint = PARTY_PAGE.test(url) ? 'deck' : BATTLE_API.exec(url)?.[1];
+      if (endpoint !== 'deck' && !WANTED.has(endpoint)) return;
 
       const request = typeof settings.data === 'string' ? settings.data : null;
       // 优先用原文：游戏的回调先执行，data 对象可能已经被它改过。

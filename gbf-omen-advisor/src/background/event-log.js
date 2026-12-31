@@ -6,6 +6,8 @@ const PRIVATE_KEYS = /user|nick|viewer|member|platform|guild|friend|mvp|chat|tok
 /** 这些回放指令里会出现其他玩家的名字。 */
 const PRIVATE_COMMANDS = new Set(['battlelog', 'chat_stamp', 'line_message']);
 const MAX_CHARS = 3_000_000;
+/** 编队页的数据很大，又可以随时重新打开，只留最近一次。 */
+const DECK_LINE = /^\{"at":\d+,"endpoint":"deck"/;
 
 export function sanitize(value) {
   if (Array.isArray(value)) return value.map(sanitize);
@@ -17,8 +19,9 @@ export function sanitize(value) {
 }
 
 /** @param {string[]} log 每项是一条 JSON，超出总长度就丢掉最早的 */
-export function appendLog(log, event, at) {
-  const next = [...log, JSON.stringify({ at, ...sanitize(event) })];
+export function appendLog(log, { endpoint, ...event }, at) {
+  const kept = endpoint === 'deck' ? log.filter((line) => !DECK_LINE.test(line)) : log;
+  const next = [...kept, JSON.stringify({ at, endpoint, ...sanitize(event) })];
   let size = next.reduce((sum, line) => sum + line.length, 0);
   while (size > MAX_CHARS && next.length > 1) size -= next.shift().length;
   return next;

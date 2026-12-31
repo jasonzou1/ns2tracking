@@ -1,0 +1,83 @@
+/**
+ * 编队页：游戏打开编队页时，服务器会返回整支队伍的数据，这里取出计算伤害用得到的部分。
+ * 另外记下见过的角色和他们的技能，配队时可以直接选。
+ */
+import { findNumbers, normalizeText } from './text.js';
+
+const MAX_PARTIES = 12;
+const MAX_CHARACTERS = 80;
+/** 前排除了主角还有三个人，后面的是后备。 */
+const FRONT_PARTNERS = 3;
+
+/** 主角没有角色编号，用这个代替。 */
+export const LEADER = 'leader';
+const LEADER_NAME = '主角';
+
+/**
+ * @typedef {object} Party
+ * @property {string} id
+ * @property {string} name
+ * @property {number} at      什么时候读到的
+ * @property {{strong: number, even: number}} estimate 预测伤害：对有利属性、对普通属性
+ * @property {{icon: string, value: number}[]} effects 武器技能的合计，游戏只给了图标和数值
+ * @property {{normal: number, magna: number}} aura   加护合计，300 表示 +300%
+ * @property {{id: string, name: string}[]} members   前排，第一个是主角
+ * @property {{id: string, name: string}[]} bench     后备
+ *
+ * @typedef {object} Character 见过的角色
+ * @property {string} name
+ * @property {string|null} pid 学习记录里用的编号，没一起进过战斗时是 null
+ * @property {{id: string, name: string, text: string, iconType: number, recastMax: number}[]} skills
+ * @property {number} at
+ */
+
+const number = (value) => findNumbers(normalizeText(value))[0]?.value ?? 0;
+
+/** 改过武器还没保存时，新的数值在 after_damage_info 里，平时是空的。 */
+function readDamageInfo({ damage_info: saved, after_damage_info: edited }) {
+  return Object.keys(edited ?? {}).length > 0 ? edited : saved;
+}
+
+/** @returns {Party|null} 不是编队页的数据，或者格式和预想的不一样 */
+export function readParty(response, at) {
+  const deck = response?.deck;
+  const info = deck?.pc && readDamageInfo(deck.pc);
+  if (!info) return null;
+  const { weapon_skill_enhance: normal, weapon_skill_enhance_magna: magna } = info.weapon_skill_enhance_param ?? {};
+  const partners = Object.values(deck.npc ?? {}).flatMap((npc, slot) =>
+    npc?.master?.id ? { slot, id: String(npc.master.id), name: normalizeText(npc.master.name) } : [],
+  );
+  const side = (isFront) => partners.filter(({ slot }) => slot < FRONT_PARTNERS === isFront).map(({ id, name }) => ({ id, name }));
+  return {
+    id: [deck.combination_group_id, deck.combination_id, deck.priority].join('-'),
+    name: normalizeText(deck.name) || '未命名队伍',
+    at,
+    estimate: { strong: number(info.assumed_advantage_damage), even: number(info.assumed_normal_damage) },
+    effects: (info.effect_value_info ?? []).map(({ icon_img: icon, value }) => ({ icon: String(icon), value: number(value) })),
+    aura: { normal: number(normal), magna: number(magna) },
+    members: [{ id: LEADER, name: LEADER_NAME }, ...side(true)],
+    bench: side(false),
+  };
+}
+
+/** 最近看过的排在前面。 @param {Party[]} parties */
+export const rememberParty = (parties, party) => [party, ...parties.filter(({ id }) => id !== party.id)].slice(0, MAX_PARTIES);
+
+/** 这场战斗里的角色，连同技能。战斗里的编号后面带着立绘，例如 `3040036000_02`。 */
+export const charactersIn = ({ members, skills }) =>
+  members.map(({ index, pid, name }) => ({
+    id: index === 0 ? LEADER : pid.split('_')[0],
+    name: index === 0 ? LEADER_NAME : name,
+    pid,
+    skills: skills.filter(({ member }) => member === index).map(({ id, name, text, iconType, recastMax }) => ({ id, name, text, iconType, recastMax })),
+  }));
+
+/**
+ * 记下见过的角色（原地修改）。编队页上只有名字，技能要进过战斗才知道，所以和以前记的合并。
+ * @param {Record<string, Character>} roster
+ */
+export function rememberCharacters(roster, characters, at) {
+  for (const { id, ...character } of characters) roster[id] = { pid: null, skills: [], ...roster[id], ...character, at };
+  const oldestFirst = Object.keys(roster).sort((a, b) => roster[a].at - roster[b].at);
+  for (const id of oldestFirst.slice(0, -MAX_CHARACTERS)) delete roster[id];
+}

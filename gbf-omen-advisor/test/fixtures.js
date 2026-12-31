@@ -172,3 +172,43 @@ export const guideWith = (omens, hpMax = 1_000_000_000) =>
     tips: [],
     omens: omens.map((item) => ({ names: [item.zh], hurt: [], effect: '', level: 'should', ...item })),
   });
+
+/** 编队页接口的返回值。`info` 覆盖预测伤害那部分，`npc` 覆盖同伴。 */
+export function deckResponse({ info = {}, edited = {}, npc, ...deck } = {}) {
+  const partner = (id, name) => ({ param: { id: Number(id) }, master: { id, name, attribute: 1 } });
+  return {
+    deck: {
+      group_name: 'セットA',
+      combination_group_id: 1,
+      combination_id: 11,
+      priority: '3',
+      name: '火マグナ',
+      pc: {
+        damage_info: {
+          assumed_normal_damage: 165_581,
+          assumed_advantage_damage: 224_717,
+          assumed_normal_damage_attribute: 1,
+          assumed_advantage_damage_attribute: 4,
+          hp: 30_000,
+          effect_value_info: [
+            { icon_img: 'a.png', value: '300%', is_max: false },
+            { icon_img: 'b.png', value: '10%', is_max: false },
+          ],
+          weapon_skill_enhance_param: { weapon_skill_enhance: 0, weapon_skill_enhance_magna: 280, weapon_skill_enhance_evil: 0 },
+          ...info,
+        },
+        after_damage_info: edited,
+        weapons: {},
+        summons: {},
+      },
+      npc: npc ?? {
+        1: partner('3040000001', '剣士'),
+        2: partner('3040000002', '魔法使い'),
+        3: partner('3040000003', '射手'),
+        4: partner('3040000004', '控え'),
+        5: {},
+      },
+      ...deck,
+    },
+  };
+}

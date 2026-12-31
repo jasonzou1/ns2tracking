@@ -6,10 +6,20 @@ import { buildView } from '../core/advisor.js';
 import { reduceBattle } from '../core/battle-state.js';
 import { createLearned, learn } from '../core/learner.js';
 import { recordOmens } from '../core/omen-book.js';
+import { charactersIn, readParty, rememberCharacters, rememberParty } from '../core/party.js';
 import { appendLog } from './event-log.js';
 
-/** 长期保存：学到的数据和玩家的设置。 */
-const LOCAL_DEFAULTS = { learned: createLearned(), book: {}, rules: {}, anyModes: {}, preferences: {}, priorities: {} };
+/** 长期保存：学到的数据、玩家的设置，以及伤害计算要用的队伍和角色。 */
+const LOCAL_DEFAULTS = {
+  learned: createLearned(),
+  book: {},
+  rules: {},
+  anyModes: {},
+  preferences: {},
+  priorities: {},
+  parties: [],
+  roster: {},
+};
 /** 关掉浏览器就清空：当前这场战斗。 */
 const SESSION_DEFAULTS = { state: null, log: [] };
 
@@ -44,8 +54,19 @@ function onBattle({ payload }) {
   const event = { endpoint, request: parseJson(request), response: parseJson(response) };
   const now = Date.now();
   data.log = appendLog(data.log, event, now);
+  if (endpoint === 'deck') onParty(readParty(event.response, now), now);
+  else onAction(event, now);
+}
 
+function onParty(party, now) {
+  if (!party) return;
+  data.parties = rememberParty(data.parties, party);
+  rememberCharacters(data.roster, [...party.members, ...party.bench], now);
+}
+
+function onAction(event, now) {
   const result = reduceBattle(data.state, event);
+  if (event.endpoint === 'start' && result.state) rememberCharacters(data.roster, charactersIn(result.state), now);
   if (result.outcome) learn(data.learned, result.outcome, now);
   if (result.state) recordOmens(data.book, result, now);
   data.state = result.state;

@@ -33,7 +33,7 @@ function openGamePage() {
 }
 
 describe('采集脚本', () => {
-  it('只认战斗接口，地址的几种写法都支持', async () => {
+  it('只认战斗和编队页的接口，地址的几种写法都支持', async () => {
     const { succeed, handlers } = openGamePage();
     await null;
     assert.equal(handlers.length, 1);
@@ -46,9 +46,11 @@ describe('采集脚本', () => {
       'rest/raid/special_skill_setting': 'special_skill_setting',
       'resultmulti/content/index/12345?t=1': 'result',
       'result/content/index/12345': 'result',
+      'party/deck/1/11?_=1&t=2&uid=3': 'deck',
+      'party/deck': 'deck',
     };
     for (const [path, endpoint] of Object.entries(wanted)) assert.deepEqual(succeed(base + path), [endpoint], path);
-    const others = ['rest/multiraid/chat_result.json', 'rest/raid/setting?t=1', 'rest/multiraid/lobby_room_data/1', 'rest/raid/start/1', 'user/status', 'gacha/list'];
+    const others = ['rest/multiraid/chat_result.json', 'rest/raid/setting?t=1', 'rest/multiraid/lobby_room_data/1', 'rest/raid/start/1', 'user/status', 'gacha/list', 'party/list'];
     for (const path of others) assert.deepEqual(succeed(base + path), [], path);
   });
 

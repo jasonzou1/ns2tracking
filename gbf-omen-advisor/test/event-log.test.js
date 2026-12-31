@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { appendLog, sanitize } from '../src/background/event-log.js';
-import { omen, startResponse } from './fixtures.js';
+import { deckResponse, omen, startResponse } from './fixtures.js';
 
 describe('诊断记录', () => {
   it('去掉账号、昵称和其他玩家的信息，保留战斗数据', () => {
@@ -17,6 +17,13 @@ describe('诊断记录', () => {
     const text = JSON.stringify(sanitize(event));
     for (const secret of ['90001', '12345678', 'テスト騎空士', '别人']) assert.ok(!text.includes(secret), secret);
     for (const kept of ['敵に30回ダメージ', '試練の竜', '五連斬', '"cmd":"attack"']) assert.ok(text.includes(kept), kept);
+  });
+
+  it('编队页的数据只留最近一次', () => {
+    const deck = { endpoint: 'deck', response: deckResponse() };
+    const attack = { endpoint: 'normal_attack_result', response: {} };
+    const log = [deck, attack, deck].reduce((lines, event, i) => appendLog(lines, event, i + 1), []);
+    assert.deepEqual(log.map((line) => JSON.parse(line)).map(({ at, endpoint }) => [at, endpoint]), [[2, 'normal_attack_result'], [3, 'deck']]);
   });
 
   it('超出容量时丢掉最早的记录', () => {

@@ -1,0 +1,218 @@
+/**
+ * 伤害计算器：给定队伍、武器盘、敌人和增减益，算出一下打多少、几回合一共打多少。
+ * 和战斗中的预测不同，这里全按公式算，所以没进战斗也能比较两套配置。
+ */
+import { WEAPON_SKILLS, amountsOf } from '../../data/weapon-skills.js';
+import { adjust, combine } from './bonuses.js';
+import { CURVES } from './curves.js';
+import { chainDamage, critFactor, hitBeforeCap, MATCHUPS, rollOf, strikeDamage } from './formula.js';
+import { simulate, summarize } from './simulate.js';
+
+const FULL_CHARGE = 100;
+/** 给武器技能排序时要算很多遍，每遍少模拟几次；前后用的是同一串随机数，差别仍然准。 */
+const RANKING_RUNS = 150;
+/** 编成页的预测伤害按训练木人算。 */
+const DUMMY_DEFENSE = 10;
+
+/**
+ * @typedef {import('./bonuses.js').Totals} Totals
+ *
+ * @typedef {object} Member 一个前排角色
+ * @property {string} id
+ * @property {string} name
+ * @property {number} power        攻击力是主角的百分之几
+ * @property {number} da           自己的二连率，不含武器和增益
+ * @property {number} ta
+ * @property {number} caMultiplier 奥义倍率，450 表示 450%
+ * @property {'ca'|'caEternal'|'caTranscended'} caCurve 奥义的上限，见 CURVES
+ * @property {number} charge       开始时的奥义槽
+ * @property {{damage: number, recastMax: number, charge: {self: number, party: number}, ta: string|null, instantCa: string|null}[]} skills
+ *   转好就用；damage 是实战里的平均伤害
+ *
+ * @typedef {object} Setup 一支队伍和它的武器盘
+ * @property {number} attack 主角的攻击力
+ * @property {Totals} weapons 武器技能的合计
+ * @property {Member[]} members 第一个是主角
+ *
+ * @typedef {object} Conditions 打谁、身上有什么
+ * @property {keyof MATCHUPS} matchup
+ * @property {number} defense
+ * @property {number} defenseDown
+ * @property {Totals} buffs
+ * @property {number} turns
+ */
+
+const factor = (percent) => 1 + percent / 100;
+/** 两个互相独立的加成合成一个百分比。 */
+const compound = (a, b) => (factor(a) * factor(b) - 1) * 100;
+
+/** 普攻一下的参数。 */
+function normalStrike(raw, { cap = 0, attackCap = 0, amplify = 0, attackAmplify = 0, supplement = 0, echo = 0 }) {
+  return { raw, curve: CURVES.attack, capUp: cap + attackCap, amplify: compound(amplify, attackAmplify), supplement, echo };
+}
+
+/** 奥义一次的参数，`raw` 是同一个人普攻一下衰减之前的伤害。 */
+function chargeStrike(raw, { caMultiplier, caCurve }, { cap = 0, amplify = 0, supplement = 0, caDamage = 0, caCap = 0, caSupplement = 0 }) {
+  return {
+    raw: (raw * caMultiplier * factor(caDamage)) / 100,
+    curve: CURVES[caCurve],
+    capUp: cap + caCap,
+    amplify,
+    supplement: supplement + caSupplement,
+    supplementFirst: true,
+  };
+}
+
+function strikesOf({ attack }, member, bonuses, enemy) {
+  const raw = hitBeforeCap({ attack: (attack * member.power) / 100, bonuses, ...enemy });
+  return { normal: normalStrike(raw, bonuses), charged: chargeStrike(raw, member, bonuses) };
+}
+
+/** 没打折的伤害是到上限所需的几倍；超过 1 之后再加攻击力几乎没用。 */
+const reachOf = ({ raw, curve, capUp }) => raw / (curve.at(-1)[0] * factor(capUp));
+
+/* ---------- 模拟用的队伍 ---------- */
+
+const MAX_SWINGS = 3;
+/**
+ * 每次出手都掷同样多的骰子：一个决定打几下，每一下再各要两个（浮动、暴击）。
+ * 这样比较两套配置时，随机的部分能对上，差别只来自配置本身。
+ */
+const throwDice = (random) => ({
+  combo: random(),
+  hits: Array.from({ length: MAX_SWINGS }, () => ({ roll: rollOf(random), luck: random() * 100 })),
+});
+
+/** 游戏先判定三连，没中再判定二连。 */
+function countSwings(combo, da, ta) {
+  const triple = ta / 100;
+  if (combo < triple) return 3;
+  return combo < triple + ((1 - triple) * da) / 100 ? 2 : 1;
+}
+
+function toActor(member, setup, bonuses, enemy) {
+  const { normal, charged } = strikesOf(setup, member, bonuses, enemy);
+  const { da = 0, ta = 0, crit = 0 } = bonuses;
+  const strike = (base, { roll, luck }) => strikeDamage(luck < crit ? { ...base, raw: base.raw * critFactor(enemy.matchup) } : base, roll);
+  return {
+    charge: member.charge,
+    chargeMax: FULL_CHARGE,
+    caCost: FULL_CHARGE,
+    caAllowed: true,
+    attack(random, sureTa) {
+      const { combo, hits } = throwDice(random);
+      const swings = sureTa ? MAX_SWINGS : countSwings(combo, member.da + da, member.ta + ta);
+      return { swings, damage: hits.slice(0, swings).reduce((sum, hit) => sum + strike(normal, hit), 0) };
+    },
+    ca: (random) => strike(charged, throwDice(random).hits[0]),
+    skills: member.skills.map((skill) => ({ ...skill, recast: 0, damage: () => skill.damage })),
+  };
+}
+
+function runTeam(setup, { matchup, defense, defenseDown, buffs, turns }, runs) {
+  const bonuses = combine(setup.weapons, buffs);
+  const enemy = { matchup, defense, defenseDown };
+  const { chainCap: capUp = 0, chainDamage: damageUp = 0 } = bonuses;
+  const actors = setup.members.map((member) => toActor(member, setup, bonuses, enemy));
+  return simulate({ actors, chain: (random, dealt) => chainDamage(dealt, matchup, { capUp, damageUp }) }, { turns, runs });
+}
+
+/* ---------- 结果 ---------- */
+
+/**
+ * @param {Setup} setup
+ * @param {Conditions} conditions
+ */
+export function calculate(setup, conditions) {
+  const { matchup, defense, defenseDown, buffs, turns } = conditions;
+  const bonuses = combine(setup.weapons, buffs);
+  const canCrit = bonuses.crit > 0 && critFactor(matchup) > 1;
+  const result = runTeam(setup, conditions);
+  return {
+    /** turns 回合的总伤害，八成的情况落在 low～high 之间。 */
+    total: summarize(result.cumulative.at(-1)),
+    members: setup.members.map((member, i) => {
+      const { normal, charged } = strikesOf(setup, member, bonuses, { matchup, defense, defenseDown });
+      return {
+        /** 单次的伤害，不算随机浮动；不会暴击时 critHit 是 null。 */
+        hit: strikeDamage(normal),
+        critHit: canCrit ? strikeDamage({ ...normal, raw: normal.raw * critFactor(matchup) }) : null,
+        hitReach: reachOf(normal),
+        caHit: strikeDamage(charged),
+        caReach: reachOf(charged),
+        /** turns 回合里平均各打了多少。 */
+        ...result.actors[i],
+      };
+    }),
+    chain: result.chain,
+    turns,
+  };
+}
+
+const averageOf = (setup, conditions) => summarize(runTeam(setup, conditions, RANKING_RUNS).cumulative.at(-1)).average;
+
+/**
+ * 每种武器技能再加一个，总伤害能提升百分之几，从高到低排。
+ * @param {Setup} setup
+ * @param {Conditions} conditions
+ * @param {{level: number, hpPercent: number, aura: {normal: number, magna: number}}} situation
+ */
+export function rankSkills(setup, conditions, situation) {
+  const before = averageOf(setup, conditions);
+  return WEAPON_SKILLS.flatMap((skill) => {
+    const amounts = amountsOf(skill, situation);
+    if (!amounts) return [];
+    const after = averageOf({ ...setup, weapons: adjust(setup.weapons, amounts) }, conditions);
+    return { id: skill.id, label: skill.label, amounts, gain: (after / before - 1) * 100 };
+  }).sort((a, b) => b.gain - a.gain);
+}
+
+/* ---------- 编成页的预测伤害 ---------- */
+
+/** 编成页的预测伤害：主角普攻一下打训练木人，连击、追击和浮动都不算。暴击率满 100% 时才算暴击。 */
+function assumedStrike(attack, weapons, matchup) {
+  const raw = hitBeforeCap({ attack, bonuses: weapons, matchup, defense: DUMMY_DEFENSE });
+  return normalStrike(raw * (weapons.crit >= 100 ? critFactor(matchup) : 1), { ...weapons, echo: 0 });
+}
+
+/** 按公式算出来的预测伤害，用来和编成页显示的核对。 */
+export const assumedDamage = ({ attack, weapons }, matchup) => strikeDamage(assumedStrike(attack, weapons, matchup));
+
+const SEARCH_STEPS = 50;
+
+/** 反推打折之前的伤害。已经顶到上限时，攻击力翻倍数字也几乎不动，反推不出来，返回 null。 */
+function rawOf(damage, strike) {
+  let [low, high] = [0, strike.curve.at(-1)[0] * factor(strike.capUp)];
+  if (damage >= strikeDamage({ ...strike, raw: high })) return null;
+  for (let i = 0; i < SEARCH_STEPS; i += 1) {
+    const middle = (low + high) / 2;
+    if (strikeDamage({ ...strike, raw: middle }) < damage) low = middle;
+    else high = middle;
+  }
+  return high;
+}
+
+/**
+ * 从编成页的两个预测伤害反推主角的攻击力，以及属性攻击一共加了多少（页面上没有直接写）。
+ * 武器技能的合计没填全也没关系，差的部分会算进攻击力里，乘出来的伤害不变。
+ * @param {{strong: number, even: number}} estimate 打有利属性、打普通属性
+ * @param {Totals} weapons
+ * @param {number} [element] 玩家自己填的属性攻击，填了就不再反推
+ * @returns {{attack: number|null, element: number|null}} 反推不出来的是 null
+ */
+export function solveEstimate({ strong, even }, weapons, element) {
+  // 攻击力 10 打防御值 10，得到的正好是各项加成的乘积。
+  const unit = (matchup, percent) => assumedStrike(10, { ...weapons, element: percent }, matchup);
+  const rawEven = rawOf(even, unit('even', 0));
+  if (rawEven === null || !(even > 0)) return { attack: null, element: null };
+
+  let percent = element ?? null;
+  const rawStrong = percent === null ? rawOf(strong, unit('strong', 0)) : null;
+  if (rawStrong !== null) {
+    // 有利比普通多了 0.5 份：strong : even = (1.5 + e) : (1 + e)。
+    const perCrit = rawStrong / (weapons.crit >= 100 ? critFactor('strong') : 1);
+    const share = (perCrit - rawEven) / 0.5;
+    percent = share > 0 ? Math.max(0, Math.round((rawEven / share - 1) * 1000) / 10) : null;
+  }
+  return { attack: Math.round((rawEven * 10) / unit('even', percent ?? weapons.element ?? 0).raw), element: percent };
+}
