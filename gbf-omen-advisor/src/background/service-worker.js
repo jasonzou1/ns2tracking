@@ -21,9 +21,10 @@ async function load() {
   data ??= { ...(await chrome.storage.local.get(LOCAL_DEFAULTS)), ...(await chrome.storage.session.get(SESSION_DEFAULTS)) };
 }
 
-async function save() {
+/** 诊断记录和学习数据比较大，等面板更新之后再存，不拖慢显示。 */
+async function saveRest() {
   const { state, log, ...settings } = data;
-  await chrome.storage.session.set({ state, log, view: buildView(data) });
+  await chrome.storage.session.set({ log });
   await chrome.storage.local.set(settings);
 }
 
@@ -69,11 +70,12 @@ async function handle(message) {
   await load();
   try {
     HANDLERS[message.type](message);
-    await save();
+    await chrome.storage.session.set({ state: data.state, view: buildView(data) });
   } catch (error) {
     // 原始数据已经在诊断记录里，把错误显示出来，方便导出后定位。
-    await chrome.storage.session.set({ log: data.log, view: { phase: 'error', message: String(error?.stack ?? error) } });
+    await chrome.storage.session.set({ view: { phase: 'error', message: String(error?.stack ?? error) } });
   }
+  await saveRest();
 }
 
 let queue = Promise.resolve();

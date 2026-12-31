@@ -91,9 +91,17 @@ function contributionFromText(effect, source, damage, mode) {
   });
 }
 
-/** 有实战样本就用样本，没有就用说明推断的贡献。 */
+/**
+ * 有实战样本就用样本，没有就用说明推断的贡献。
+ * 驱散例外：敌人当时没有强化的话样本就是 0，这不代表技能不能驱散，所以不低于说明写的数量。
+ */
 function gainOf(samples, guessed, conditions, mode) {
-  return conditions.map((condition) => (samples?.length > 0 ? estimate(samples, condition, mode) : measure(condition, guessed)));
+  return conditions.map((condition) => {
+    const fromText = measure(condition, guessed);
+    if (!samples?.length) return fromText;
+    const observed = estimate(samples, condition, mode);
+    return condition.kind === 'dispel' ? Math.max(observed, fromText) : observed;
+  });
 }
 
 function buildSkill(skill, pos, { learned, preferences }, { conditions, needs, mode, typicalSkill }) {
@@ -164,7 +172,7 @@ function buildMember(member, pos, { state, learned }, { conditions, mode }) {
   const triples = attacks.filter((sample) => sample.ta > 0);
   const taGain =
     triples.length > 0
-      ? gainOf(triples, null, conditions, mode)
+      ? gainOf(triples, guessedAttack, conditions, mode)
       : conditions.map((condition, i) => (condition.kind === 'ta' ? 1 : (attackGain[i] * 3) / Math.max(swings, 1)));
 
   const guessedCa = createContribution({ hits: evenHits(1, GUESSED_DAMAGE.ca[mode], 'ca'), caCount: 1 });

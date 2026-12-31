@@ -56,6 +56,21 @@ describe('从实战结果学习', () => {
     assert.equal(estimate(learned.chain.samples, DAMAGE, 'average'), 7_000_000);
   });
 
+  it('战斗已经被别人打完、或者操作没被接受时，不当成打出 0', () => {
+    const learned = play([useSkill(101, 5), ['ability_result', { ability_id: '101' }, [{ cmd: 'finished' }]], ['ability_result', { ability_id: '101' }, []]]);
+    assert.equal(learned.skills['101'].samples.length, 1);
+  });
+
+  it('条目太多时忘掉最久没用的', () => {
+    const learned = createLearned();
+    const { state } = reduceBattle(null, { endpoint: 'start', request: null, response: startResponse() });
+    const [, request, scenario] = useSkill(101, 1);
+    const { outcome } = reduceBattle(state, { endpoint: 'ability_result', request, response: abilityResponse(scenario) });
+    for (let id = 1; id <= 201; id += 1) learn(learned, { ...outcome, used: { type: 'skill', id: `s${id}` } }, id);
+    assert.equal(Object.keys(learned.skills).length, 200);
+    assert.equal(learned.skills.s1, undefined);
+  });
+
   it('保守估计取偏低值，且不会高于平均', () => {
     const { samples } = play([0, 10, 10, 10, 10].map((count) => useSkill(101, count))).skills['101'];
     assert.equal(estimate(samples, HITS, 'average'), 8);

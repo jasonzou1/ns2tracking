@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { reduceBattle } from '../src/core/battle-state.js';
+import { createContribution } from '../src/core/contribution.js';
 import { createLearned } from '../src/core/learner.js';
 import { evaluateOmen } from '../src/core/progress.js';
 import { CA_TOGGLE_COST, evaluatePlan, isSatisfied, solve, solveProblem } from '../src/core/solver.js';
@@ -89,6 +90,13 @@ describe('求解器', () => {
   it('保守估计不够、平均够时标为不稳', () => {
     // 灼热可能 miss，只有一个技能能上。
     assert.equal(solveFor(['灼熱効果を付与']).verdict, 'risky');
+  });
+
+  it('驱散技能在敌人没有强化时用过，不会因此被当成不能驱散', () => {
+    const learned = createLearned();
+    learned.skills['203'] = { at: 1, samples: [createContribution()] };
+    const solution = solveFor(['敵の強化効果を1つ消去'], { learned });
+    assert.deepEqual([solution.verdict, skillsOf(solution)], ['safe', ['203']]);
   });
 
   it('没有条件的预兆无法解除，认不出的条件不硬猜', () => {

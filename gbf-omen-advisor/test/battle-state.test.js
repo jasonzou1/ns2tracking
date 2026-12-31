@@ -112,6 +112,22 @@ describe('战斗状态', () => {
     assert.deepEqual(guarded.members.map(({ guarding }) => guarding).slice(0, 4), [false, true, false, false]);
   });
 
+  it('战斗已经被别人打完时标记结束，这次操作不计入进度', () => {
+    const texts = ['アビリティを3回使用'];
+    const { state } = reduceBattle(null, { endpoint: 'start', request: null, response: startResponse({ special_skill_indicate: [omen(texts)] }) });
+    const event = { endpoint: 'ability_result', request: { ability_id: '101' } };
+    const used = reduceBattle(state, { ...event, response: abilityResponse([{ cmd: 'ability', to: 'player', pos: 0 }]) });
+    assert.deepEqual([used.state.ended, used.state.omens[0].sinceShown.skillUse.total], [false, 1]);
+    const late = reduceBattle(state, { ...event, response: { scenario: [{ cmd: 'finished' }] } });
+    assert.deepEqual([late.state.ended, late.outcome, late.state.omens[0].sinceShown.skillUse.total], [true, null, 0]);
+  });
+
+  it('空白的条件文字当作没有', () => {
+    const response = startResponse({ special_skill_indicate: [omen(['', '<br>', '敵に5回ダメージを与える'])] });
+    const { state } = reduceBattle(null, { endpoint: 'start', request: null, response });
+    assert.deepEqual(state.omens[0].texts, ['敵に5回ダメージを与える']);
+  });
+
   it('没有开场数据时忽略后续结果，坏数据不会弄丢状态', () => {
     assert.equal(reduceBattle(null, { endpoint: 'ability_result', request: {}, response: {} }).state, null);
     const { state } = start();

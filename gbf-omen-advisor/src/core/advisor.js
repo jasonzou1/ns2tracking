@@ -280,7 +280,8 @@ export function buildView(context) {
   const { state } = context;
   if (!state) return { phase: 'waiting' };
 
-  const omens = state.omens.map((omen) => evaluateOmen(omen, context));
+  // 战斗结束后就不用再给建议了。
+  const omens = state.ended ? [] : state.omens.map((omen) => evaluateOmen(omen, context));
   return {
     phase: state.ended ? 'ended' : 'battle',
     turn: state.turn,
@@ -290,7 +291,7 @@ export function buildView(context) {
     resolved: state.resolved.turn === state.turn ? state.resolved.omens : [],
     omens: omens.map((omen) => viewOmen(context, omen)),
     plan: omens.length > 0 ? viewPlan(context, omens) : null,
-    known: omens.length === 0 ? viewKnownOmens(context) : [],
+    known: omens.length === 0 && !state.ended ? viewKnownOmens(context) : [],
     party: viewSkills(context),
   };
 }

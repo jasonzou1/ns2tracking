@@ -5,8 +5,9 @@
 import { measure } from './contribution.js';
 
 const MAX_SAMPLES = 5;
-const MAX_HITS_PER_SAMPLE = 120;
-const MAX_ENTRIES = 400;
+/** 下面两个上限让学习数据再怎么积累也装得进浏览器给的本地存储（10 MB）。 */
+const MAX_HITS_PER_SAMPLE = 60;
+const MAX_ENTRIES = 200;
 
 /**
  * @typedef {import('./contribution.js').Contribution} Contribution

@@ -23,6 +23,9 @@ const ACTIONS = {
 /** FC 槽攒到 100 就能放（上限可能是 200）。 */
 const FATAL_CHAIN_GAUGE = 100;
 
+/** 表示战斗已经结束的指令：打赢了、别人先打完了、时间到。 */
+const BATTLE_OVER = new Set(['win', 'finished', 'time_up']);
+
 /** 可能发生在后备角色身上的指令，用队伍下标 `index` 而不是前排位置 `pos` 指定角色。 */
 const COMMANDS_BY_INDEX = new Set(['die_back', 'resurrection', 'resurrection_back']);
 
@@ -129,7 +132,7 @@ function readOmens(rawList) {
     comment: normalizeText(raw.special_skill_comment),
     isCtMax: flag(raw.is_ct_max),
     targets: flag(raw.is_target_all) ? 'all' : toList(raw.target_character_pos).map(Number),
-    texts: toList(raw.interrupt_display_text).map(String),
+    texts: toList(raw.interrupt_display_text).map(String).filter(normalizeText),
   }));
 }
 
@@ -185,7 +188,7 @@ function applyScenario(state, scenario) {
     const pos = Number(entry.pos);
     if (entry.cmd === 'special_skill_interrupt') cancelled.add(pos);
     if (entry.cmd === 'super') fired.add(pos);
-    if (entry.cmd === 'win') state.ended = true;
+    if (BATTLE_OVER.has(entry.cmd)) state.ended = true;
     if (entry.cmd === 'chain_burst_gauge') state.chainGauge = number(entry.value, state.chainGauge);
     // `replace`：后备角色顶上来。
     if (entry.cmd === 'replace') state.formation[pos] = Number(entry.npc);
@@ -373,9 +376,11 @@ function applyResult(previous, action, request, response) {
   if (request?.lock !== undefined) state.caLocked = flag(request.lock);
 
   const scenario = toList(response.scenario);
+  // 出手时战斗已经被别人打完，或者服务器没接受这次操作：什么都没发生，不能当成「打出 0」。
+  const isExecuted = scenario.length > 0 && !scenario.some(({ cmd }) => cmd === 'finished');
   const status = response.status ?? {};
   const tally = tallyScenario(scenario, action);
-  countAction(tally.total, action, used);
+  if (isExecuted) countAction(tally.total, action, used);
   const actorPids = new Map([...tally.actors.keys()].map((pos) => [pos, state.members[state.formation[pos]]?.pid]));
 
   const { cancelled, fired } = applyScenario(state, scenario);
@@ -411,7 +416,7 @@ function applyResult(previous, action, request, response) {
   return {
     state,
     appeared: newOmens(state.omens, pending),
-    outcome: { action, used, tally, actorPids, ...ended },
+    outcome: isExecuted ? { action, used, tally, actorPids, ...ended } : null,
   };
 }
 

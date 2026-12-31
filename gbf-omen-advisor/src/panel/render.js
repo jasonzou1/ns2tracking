@@ -21,11 +21,11 @@ function foldable({ openSections }, id, title, ...children) {
 
 /* ---------- 顶部：敌人状态 ---------- */
 
-function renderHeader({ turn, bosses, phase }) {
+function renderHeader({ turn, bosses }) {
   return h(
     'header',
     {},
-    h('p', { className: 'turn' }, phase === 'ended' ? '战斗已结束' : `第 ${turn} 回合`),
+    h('p', { className: 'turn' }, `第 ${turn} 回合`),
     bosses.map(({ name, hpPercent, ct, ctMax }) =>
       h(
         'div',
@@ -183,7 +183,7 @@ function renderOmen(omen, actions) {
 
 function renderKeep({ verdict, keep }) {
   if (verdict === 'unknown') return '条件还没认出来';
-  if (verdict === 'impossible') return '以现在的队伍估计解不掉';
+  if (verdict === 'impossible') return '按现在的 CD，下次出现时估计解不掉';
   if (keep.length === 0) return '不用特意留技能';
   return `建议先留着：${keep.map(({ actor, name }) => `${actor}「${name}」`).join('、')}`;
 }
@@ -274,6 +274,13 @@ export function renderView(view, actions) {
         h('p', { className: 'detail' }, '刷新游戏页面通常可以恢复。如果反复出现，请在下面下载诊断文件反馈。'),
         h('pre', {}, view.message),
       ),
+    ];
+  }
+  if (view.phase === 'ended') {
+    return [
+      renderHeader(view),
+      ...renderResolved(view.resolved),
+      card('quiet', h('h2', {}, '战斗已结束'), h('p', { className: 'detail' }, '下一场战斗开始后，这里会自动更新。')),
     ];
   }
   return [

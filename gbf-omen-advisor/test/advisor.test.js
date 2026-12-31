@@ -116,6 +116,14 @@ describe('面板内容', () => {
     assert.ok(view.plan.notes.some((note) => note.includes('限时 6 回合')));
   });
 
+  it('战斗结束后不再给建议', () => {
+    const session = createSession();
+    session.start(['敵の強化効果を1つ消去']);
+    const late = session.skill(203, [{ cmd: 'finished' }]);
+    assert.deepEqual([late.phase, late.plan, late.omens, late.known], ['ended', null, [], []]);
+    assert.equal(session.start(null, { raid_id: 90002 }).phase, 'battle', '下一场照常');
+  });
+
   it('没有预兆时，提示为见过的预兆留技能', () => {
     const session = createSession();
     session.start(['敵の強化効果を1つ消去']);

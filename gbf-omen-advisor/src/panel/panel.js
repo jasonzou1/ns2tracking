@@ -10,15 +10,12 @@ const actions = {
   openSections: new Set(),
 };
 
-async function refresh() {
-  const { view } = await chrome.storage.session.get('view');
-  root.replaceChildren(...renderView(view ?? { phase: 'waiting' }, actions));
-}
+const show = (view = { phase: 'waiting' }) => root.replaceChildren(...renderView(view, actions));
 
-chrome.storage.session.onChanged.addListener((changes) => {
-  if (changes.view) refresh();
+chrome.storage.session.onChanged.addListener(({ view }) => {
+  if (view) show(view.newValue);
 });
-refresh();
+chrome.storage.session.get('view').then(({ view }) => show(view));
 
 /* ---------- 数据与诊断 ---------- */
 
