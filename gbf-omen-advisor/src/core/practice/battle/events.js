@@ -1,0 +1,32 @@
+/**
+ * 发生了某件事，谁的被动、敌人的哪条机制要跟着发动。这里只排队，处理在 settle.js。
+ */
+import { bodyOf, foe, frontline, specOf } from './fight.js';
+
+/** 前排队员的被动。 @param {number[]} [units] 只通知这几个人 */
+export function notify(fight, event, units = frontline(fight)) {
+  for (const unit of units) {
+    fight.setup.units[unit].passives.forEach((passive, index) => {
+      if (passive.on === event) fight.queue.push({ do: 'passive', unit, index });
+    });
+  }
+}
+
+/** 敌人的机制。 @param {number} [move] 和哪个预兆有关 */
+export function notifyFoe(fight, index, event, move) {
+  specOf(fight, foe(index)).rules.forEach((rule, i) => {
+    if (rule.on === event && (!rule.moves || rule.moves.includes(move))) fight.queue.push({ do: 'rule', foe: index, index: i });
+  });
+}
+
+/** 每回合、整场各最多发动几次。能发动就记一次。 */
+export function takeLimit(body, key, { perTurn = Infinity, total = Infinity }) {
+  const used = body.limits[key] ?? { turn: 0, total: 0 };
+  if (used.turn >= perTurn || used.total >= total) return false;
+  body.limits[key] = { turn: used.turn + 1, total: used.total + 1 };
+  return true;
+}
+
+export function resetTurnLimits(fight, who) {
+  for (const used of Object.values(bodyOf(fight, who).limits)) used.turn = 0;
+}

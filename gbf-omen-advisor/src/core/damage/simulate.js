@@ -22,7 +22,7 @@ export function createRandom(seed) {
 }
 
 /** 三连击两轮的话，充能也算两轮。 */
-function chargeFrom(swings) {
+export function chargeFrom(swings) {
   let gained = 0;
   for (let i = 0; i < swings; i += 1) gained += CHARGE_BY_SWING[i % CHARGE_BY_SWING.length];
   return gained;

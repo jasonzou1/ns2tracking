@@ -58,7 +58,7 @@ function strikesOf({ attack }, member, bonuses, enemy) {
   };
 }
 
-const critChanceOf = ({ crit = 0 }, matchup) => (critFactor(matchup) > 1 ? Math.min(1, crit / 100) : 0);
+export const critChanceOf = ({ crit = 0 }, matchup) => (critFactor(matchup) > 1 ? Math.min(1, crit / 100) : 0);
 
 /* ---------- 模拟用的队伍 ---------- */
 
@@ -81,12 +81,13 @@ const typicalDamage = (strike, critChance, matchup) => strikeDamage(strike) * (1
 const typicalUse = ({ potency, damage }, strike, critChance, matchup) => (strike ? potency.hits * typicalDamage(strike, critChance, matchup) : damage);
 
 /** 打两下、三下的机会，0～1。游戏先判定三连，没中再判定二连。 */
-function comboOdds(da, ta) {
+export function comboOdds(da, ta) {
   const triple = Math.min(1, ta / 100);
   return { triple, double: (1 - triple) * Math.min(1, da / 100) };
 }
 
-function countSwings(combo, { triple, double }) {
+/** @param {number} combo 0～1 的随机数 */
+export function countSwings(combo, { triple, double }) {
   if (combo < triple) return 3;
   return combo < triple + double ? 2 : 1;
 }
