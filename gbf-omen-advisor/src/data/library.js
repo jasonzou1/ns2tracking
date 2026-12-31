@@ -46,8 +46,11 @@ function variantsOf(cancel) {
 
 /** @param {GuideOmen[]} earlier 同一个敌人排在前面的条目 */
 function toGuideOmen({ cancel, when, why = '', once = false, pace = null, ...omen }, earlier) {
-  const link = (trigger) =>
-    trigger.type === 'after' ? { type: 'after', prior: earlier.findLast(({ names }) => names.includes(trigger.name)) } : trigger;
+  const link = (trigger) => {
+    if (trigger.type !== 'after') return trigger;
+    const { name, ...rest } = trigger;
+    return { ...rest, prior: earlier.findLast(({ names }) => names.includes(name)) };
+  };
   return {
     ...omen,
     keys: omen.names.map(nameKey),

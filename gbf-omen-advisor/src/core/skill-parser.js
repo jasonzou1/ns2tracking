@@ -81,13 +81,13 @@ function sideOf(clause) {
   return best.side;
 }
 
-function countHits(clause) {
+export function countHits(clause) {
   if (!DAMAGE.test(clause) && !MULTI_HIT.test(clause)) return 0;
   if (NOT_AN_ATTACK.test(clause)) return 0;
   return firstNumber(MULTI_HIT.exec(clause)) ?? 1;
 }
 
-function countDispels(clause) {
+export function countDispels(clause) {
   const match = DISPEL_JA.exec(clause) ?? DISPEL_ZH.exec(clause) ?? DISPEL_EN.exec(clause);
   if (!match) return /ディスペル|\bdispel\b/i.test(clause) ? 1 : 0;
   if (/全て|すべて|全部|所有|all/i.test(match[1] ?? '')) return ALL_BUFFS;
@@ -105,11 +105,42 @@ const NOTE_SEPARATOR = /[◆●★]/;
 /** 「回避时追加……」「HP50%以下时……」这类补充不一定触发，估计时不算进去。 */
 const CONDITIONAL = /[時时](?:[、,:に]|追加|额外|$)|たびに|度に|毎に|每次|场合|場合|处于|状[態态][の的]|消[耗费費]|\bwhen(?:ever)?\b|\bif\b/i;
 
+/** 「敵の攻撃/防御DOWN」：斜线两边共用一个 DOWN，拆开之前先补全。 */
+const SHARED_CHANGE = /(攻撃|攻击)(力)?[/・](防御)(力)?([^/]{0,4}?)(UP|DOWN)/g;
+
 /** 拆成分句，丢掉有触发条件的补充说明。 */
 function splitClauses(rawText) {
-  const [main, ...notes] = digitizeKanji(normalizeText(rawText)).split(NOTE_SEPARATOR);
+  const text = digitizeKanji(normalizeText(rawText)).replace(SHARED_CHANGE, '$1$6/$3$5$6');
+  const [main, ...notes] = text.split(NOTE_SEPARATOR);
   return [main, ...notes.filter((note) => !CONDITIONAL.test(note))].flatMap((part) => part.split(CLAUSE_SEPARATOR));
 }
+
+/**
+ * 每个分句说的是谁：没提到的沿用上一句的，一开始看技能的颜色。
+ * @returns {{clause: string, side: 'enemy'|'party'|'self', mentioned: 'enemy'|'party'|'self'|null}[]}
+ */
+export function clausesOf(rawText, iconType) {
+  let side = iconType === 1 || iconType === 4 ? 'enemy' : 'self';
+  return splitClauses(rawText).map((clause) => {
+    const mentioned = sideOf(clause);
+    side = mentioned ?? side;
+    return { clause, side, mentioned };
+  });
+}
+
+/** 分句里提到的奥义槽上升量，没有就是 0。 */
+export const chargeIn = (clause) => (CHARGE_BAR.test(clause) && !CHARGE_LOSS_OR_RATE.test(clause) ? Number(/(\d+)\s*%/.exec(clause)?.[1] ?? 10) : 0);
+
+export const mentionsHeal = (clause) => HEAL.test(clause);
+export const mentionsSureTa = (clause) => SURE_TA.test(clause);
+export const mentionsInstantCa = (clause) => INSTANT_CA.test(clause);
+export const mentionsExtraAttack = (clause) => EXTRA_ATTACK.test(clause);
+export const mentionsOmenCancel = (clause) => CANCEL_OMEN.test(clause);
+export const isPlain = (clause) => /無属性|无属性|\bplain\b/i.test(clause);
+/** 「2回発動」：整个技能重复几次，没写是 1。 */
+export const repeatIn = (clause) => (/\btwice\b/i.test(clause) ? 2 : (firstNumber(REPEAT.exec(clause)) ?? 1));
+/** 提到的防守手段，见 DEFENSES。 */
+export const defensesIn = (clause) => Object.keys(DEFENSE_WORDS).filter((defense) => DEFENSE_WORDS[defense].test(clause));
 
 /**
  * @param {string} rawText 技能说明原文
@@ -132,16 +163,13 @@ export function parseSkill(rawText, iconType) {
     cancelsOmen: false,
   };
 
-  let side = iconType === 1 || iconType === 4 ? 'enemy' : 'self';
   let repeat = 1;
-  for (const clause of splitClauses(rawText)) {
-    const mentioned = sideOf(clause);
-    side = mentioned ?? side;
+  for (const { clause, side, mentioned } of clausesOf(rawText, iconType)) {
     const ownSide = side === 'party' ? 'party' : 'self';
 
-    repeat = Math.max(repeat, /\btwice\b/i.test(clause) ? 2 : firstNumber(REPEAT.exec(clause)) ?? 1);
-    if (CANCEL_OMEN.test(clause)) effect.cancelsOmen = true;
-    if (EXTRA_ATTACK.test(clause)) {
+    repeat = Math.max(repeat, repeatIn(clause));
+    if (mentionsOmenCancel(clause)) effect.cancelsOmen = true;
+    if (mentionsExtraAttack(clause)) {
       effect.extraAttack = ownSide;
       continue;
     }
@@ -150,9 +178,9 @@ export function parseSkill(rawText, iconType) {
     const dispels = mentioned === null || mentioned === 'enemy' ? countDispels(clause) : 0;
     effect.hits += hits;
     effect.dispels += dispels;
-    if (hits > 0 && /無属性|无属性|\bplain\b/i.test(clause)) effect.plain = true;
+    if (hits > 0 && isPlain(clause)) effect.plain = true;
 
-    const defenses = Object.keys(DEFENSE_WORDS).filter((defense) => DEFENSE_WORDS[defense].test(clause));
+    const defenses = defensesIn(clause);
     effect.defenses.push(...defenses.filter((defense) => !effect.defenses.includes(defense)));
 
     if (side === 'enemy') {
@@ -161,12 +189,10 @@ export function parseSkill(rawText, iconType) {
       effect.statuses.push(...statuses);
       effect.debuffs += countDebuffs(clause, statuses);
     } else {
-      if (CHARGE_BAR.test(clause) && !CHARGE_LOSS_OR_RATE.test(clause)) {
-        effect.charge[ownSide] += Number(/(\d+)\s*%/.exec(clause)?.[1] ?? 10);
-      }
-      if (HEAL.test(clause)) effect.heal = true;
-      if (INSTANT_CA.test(clause)) effect.instantCa = ownSide;
-      if (SURE_TA.test(clause)) effect.ta = ownSide;
+      effect.charge[ownSide] += chargeIn(clause);
+      if (mentionsHeal(clause)) effect.heal = true;
+      if (mentionsInstantCa(clause)) effect.instantCa = ownSide;
+      if (mentionsSureTa(clause)) effect.ta = ownSide;
     }
   }
 

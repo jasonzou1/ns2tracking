@@ -1,0 +1,543 @@
+/**
+ * 资料包：角色、武器、召唤石、Boss 的数据，一个 JSON 文件。怎么写见 docs/practice-pack.md。
+ * 这里检查写得对不对，并补上没写的项目。
+ */
+import { BONUSES } from '../damage/bonuses.js';
+import { typicalPotency } from '../damage/infer.js';
+import { toGuideBoss } from '../../data/library.js';
+import { SKILL_LEVELS, WEAPON_SKILLS } from '../../data/weapon-skills.js';
+import { conditionRule, effectRule, foeWhenRule, levelRule, whenRule } from './effects.js';
+import { REAL_ELEMENTS } from './elements.js';
+import { check, flag, list, number, object, oneOf, optional, orNull, record, text } from './schema.js';
+import { readSkillText } from './skill-text.js';
+import { EXTRA_MODS, STATUS_BOOK } from './status-book.js';
+
+export const FORMAT = 'gbf-practice-pack';
+const VERSION = 1;
+
+/** 技能的种类，和游戏里图标的四种颜色一一对应。 */
+export const SKILL_TYPES = { damage: 1, heal: 2, buff: 3, debuff: 4 };
+
+const positive = number({ min: 0 });
+const whole = number({ min: 0, integer: true });
+const percent = number({ min: 0, max: 100 });
+const effects = optional(list(effectRule), []);
+/** 图片：缓存图片的键（`npc/m/3040036000_01`），省略时按编号自动找。 */
+const image = optional(text);
+/** 哪些项目加多少，键是 bonuses.js 的加成，或者 hp。 */
+const mods = record((value, at, report) => {
+  const key = /「([^」]+)」$/.exec(at)?.[1];
+  if (key !== 'hp' && !BONUSES[key]) report(at, `没有这种加成，可以用：hp、${Object.keys(BONUSES).join('、')}`);
+  return number()(value, at, report);
+});
+
+/* ---------- 角色 ---------- */
+
+const chargeAttack = object({
+  name: optional(text, '奥义'),
+  /** 倍率和上限不知道时按常见的算。 */
+  multiplier: optional(positive),
+  cap: optional(number({ min: 1 })),
+  text: optional(text),
+  effects: optional(list(effectRule)),
+});
+
+const skill = object({
+  name: text,
+  text: optional(text),
+  type: optional(oneOf(Object.keys(SKILL_TYPES)), 'damage'),
+  recast: optional(whole, 0),
+  /** 开场要等几回合才能用。 */
+  opening: optional(whole, 0),
+  /** 一场战斗最多用几次。 */
+  uses: optional(number({ min: 1, integer: true })),
+  /** 不写就按说明文字推测。 */
+  effects: optional(list(effectRule)),
+  image,
+});
+
+/** 被动什么时候发动。 */
+export const UNIT_EVENTS = {
+  battleStart: '战斗开始',
+  turnStart: '每回合开始',
+  turnEnd: '每回合结束',
+  attack: '自己普攻之后',
+  ta: '自己三连击之后',
+  ca: '自己放奥义之后',
+  allyCa: '队友放奥义之后',
+  chain: '奥义连锁之后',
+  skill: '自己用技能之后',
+  damaged: '自己受到伤害之后',
+  foeSpecial: '敌人放特殊技之后',
+  omenCancelled: '解除预兆之后',
+  down: '有队员倒下之后',
+};
+
+const limit = optional(object({ perTurn: optional(number({ min: 1, integer: true })), total: optional(number({ min: 1, integer: true })) }), {});
+
+const passive = object({
+  name: optional(text, '被动'),
+  text: optional(text),
+  on: oneOf(Object.keys(UNIT_EVENTS)),
+  when: optional(whenRule),
+  limit,
+  effects,
+});
+
+const character = object({
+  id: text,
+  name: text,
+  /** any：跟随主手武器的属性，主角就是这样。 */
+  element: optional(oneOf([...REAL_ELEMENTS, 'any']), 'any'),
+  /** 主角只能放在第一个位置。 */
+  leader: optional(flag, false),
+  attack: optional(positive, 10_000),
+  hp: optional(number({ min: 1 }), 2_000),
+  da: optional(positive, 7),
+  ta: optional(positive, 3),
+  chargeMax: optional(number({ min: 100 }), 100),
+  ca: optional(chargeAttack, {}),
+  skills: optional(list(skill), []),
+  passives: optional(list(passive), []),
+  image,
+});
+
+/* ---------- 武器和召唤石 ---------- */
+
+/** 用现成的武器技能（use），或者自己写加多少（mods）。 */
+const weaponSkill = object({
+  name: optional(text),
+  use: optional(oneOf(WEAPON_SKILLS.map(({ id }) => id))),
+  level: optional(oneOf(SKILL_LEVELS), 15),
+  /** 受哪种加护增强：神石（normal）或方阵（magna）。 */
+  aura: optional(oneOf(['normal', 'magna'])),
+  mods: optional(mods),
+});
+
+const weapon = object({
+  id: text,
+  name: text,
+  element: oneOf(REAL_ELEMENTS),
+  attack: optional(positive, 2_500),
+  hp: optional(positive, 200),
+  skills: optional(list(weaponSkill), []),
+  /** 拿在主手时主角的奥义。 */
+  ca: optional(chargeAttack),
+  image,
+});
+
+/** 加护：normal、magna 是增强武器技能多少，mods 是直接加多少。 */
+const aura = object({
+  element: optional(oneOf([...REAL_ELEMENTS, 'any']), 'any'),
+  normal: optional(positive, 0),
+  magna: optional(positive, 0),
+  mods: optional(mods, {}),
+});
+
+const summon = object({
+  id: text,
+  name: text,
+  element: oneOf(REAL_ELEMENTS),
+  attack: optional(positive, 2_500),
+  hp: optional(positive, 800),
+  aura: optional(list(aura), []),
+  subAura: optional(list(aura), []),
+  call: optional(
+    object({
+      name: optional(text),
+      text: optional(text),
+      effects: optional(list(effectRule)),
+      /** null：一场只能召唤一次。 */
+      recast: optional(orNull(whole), 9),
+      opening: optional(whole, 0),
+    }),
+    {},
+  ),
+  image,
+});
+
+/* ---------- Boss ---------- */
+
+const conditions = list(conditionRule);
+
+/** 解除条件：null 是解不掉；{variants} 是每次用其中一组。 */
+const cancel = (value, at, report) => {
+  if (value === null) return null;
+  return Array.isArray(value) ? conditions(value, at, report) : object({ variants: list(conditions) })(value, at, report);
+};
+
+/** 除了时机，还要满足这些才会出现。 */
+const needsRule = object({
+  level: optional(levelRule),
+  /** 敌人身上有、没有这个状态。 */
+  status: optional(text),
+  without: optional(text),
+  /** 前面这么多次机会先跳过。 */
+  skip: optional(whole),
+});
+const needs = optional(needsRule);
+const range = { from: optional(percent, 100), to: optional(percent, 0), needs };
+
+const TRIGGERS = {
+  /** 一开战就直接发动，不出预兆。 */
+  opening: { needs },
+  hp: { percents: list(percent), needs },
+  ct: range,
+  every: { turns: number({ min: 1, integer: true }), offset: optional(whole, 0), ...range },
+  turn: { turn: number({ min: 1, integer: true }), needs },
+  /** name 是另一个预兆的名字；missed：只有没解掉时才接着来。 */
+  after: { name: text, missed: optional(flag), needs },
+  /** 我方打出的伤害或次数每累计到这么多，下回合就来。anyOf 里任何一条满足都算。 */
+  dealt: { anyOf: conditions, once: optional(flag), needs },
+  /** 全队一回合受到这么多伤害的下一回合。 */
+  hurt: { amount: positive, needs },
+  /** 计数到了这么多；at 是负数时，是降到这么多。resets：放完之后计数清零。 */
+  level: { name: text, at: number(), resets: optional(flag), needs },
+  /** 漏掉这么多次 CT 预兆。 */
+  missed: { count: number({ min: 1, integer: true }), needs },
+  /** 抢在攻击之前解掉 CT 预兆时，有几率出现。 */
+  early: { chance: percent, needs },
+  /** 过了这么多回合，而且 HP 在范围里。 */
+  past: { turn: number({ min: 1, integer: true }), ...range },
+  /** 没法自动判断，只能手动让它出现。 */
+  special: { text, needs },
+};
+
+const trigger = (value, at, report) => {
+  if (!Object.hasOwn(TRIGGERS, value?.type)) {
+    report(at, `不认识的时机「${value?.type}」，可以用：${Object.keys(TRIGGERS).join('、')}`);
+    return value;
+  }
+  return object({ type: text, ...TRIGGERS[value.type] })(value, at, report);
+};
+
+const hurt = object({
+  target: oneOf(['all', 'random', 'single']),
+  count: optional(number({ min: 1, integer: true })),
+  /** 以敌人的一次普攻为 1。 */
+  times: optional(positive),
+  amount: optional(positive),
+  maxHp: optional(percent),
+  currentHp: optional(percent),
+  ko: optional(flag),
+  exceptLeader: optional(flag),
+  pierce: optional(flag),
+  /** 按这个计数翻倍。 */
+  perLevel: optional(text),
+  /** 按这个人身上的弱体数量翻倍。 */
+  perDebuff: optional(flag),
+  /** 计数都在范围里才有这份伤害。 */
+  needs: optional(list(levelRule)),
+});
+
+/** 持续好几回合的预兆。 */
+const lasting = object({
+  turns: number({ min: 1, integer: true }),
+  /** 期间敌人还打不打人。 */
+  attacks: optional(flag, false),
+  /** 期间敌人身上的状态。 */
+  statuses: optional(list(effectRule), []),
+  /** 每回合结束时发生的事。 */
+  each: optional(list(effectRule), []),
+  /** 对敌人用这几类技能会被反击。 */
+  punish: optional(object({ skills: list(oneOf(Object.keys(SKILL_TYPES))), effects: list(effectRule) })),
+});
+
+const strike = object({
+  ignoresCut: optional(flag),
+  ignoresDefense: optional(flag),
+  sureHit: optional(flag),
+  noRevive: optional(flag),
+  everyone: optional(flag),
+  alsoAttacks: optional(flag),
+  aim: optional(oneOf(['lowestHp', 'highestHp'])),
+});
+
+const omenFields = {
+  name: text,
+  names: optional(list(text)),
+  when: (value, at, report) => (Array.isArray(value) ? list(trigger)(value, at, report) : trigger(value, at, report)),
+  cancel,
+  hurt: optional(list(hurt), []),
+  /** 文字说明；没写 effects 时按它推测。 */
+  effect: optional(text),
+  effects: optional(list(effectRule)),
+  strike: optional(strike),
+  once: optional(flag, false),
+  lasting: optional(lasting),
+  /** 每出现这么多次，要求就再加一倍。 */
+  harderEvery: optional(number({ min: 1, integer: true })),
+};
+
+const normalAttack = object({
+  target: optional(oneOf(['all', 'random', 'single']), 'single'),
+  /** 随机或单体时打几下。 */
+  hits: optional(number({ min: 1, integer: true }), 1),
+  da: optional(percent, 0),
+  ta: optional(percent, 0),
+});
+
+/** Boss 身上的事件，见 foes.js。 */
+export const FOE_EVENTS = {
+  battleStart: '战斗开始',
+  turnEnd: '每回合结束',
+  special: '放了特殊技',
+  missed: 'CT 预兆没解掉',
+  cancelled: '预兆被解除',
+  hp: 'HP 降到这些百分比',
+  each: '我方每累计这么多',
+  skill: '我方用技能',
+  fatalChain: '我方用 FC',
+};
+
+const foeRule = object({
+  on: oneOf(Object.keys(FOE_EVENTS)),
+  /** on 是 hp 时用。 */
+  percents: optional(list(percent)),
+  /** on 是 each 时用：每满足一次这个条件就发生一次。 */
+  each: optional(conditionRule),
+  /** 只看这几个预兆。 */
+  omens: optional(list(text)),
+  when: optional(foeWhenRule),
+  limit,
+  effects,
+});
+
+/** 有名字的计数，例如「灭焰」。 */
+const mark = object({
+  name: text,
+  /** 作用在敌人身上，还是我方全队身上。 */
+  on: optional(oneOf(['foe', 'party']), 'foe'),
+  start: optional(number(), 0),
+  /** 开场随机是哪一级。 */
+  startsRandom: optional(flag, false),
+  min: optional(number(), 0),
+  max: optional(number(), 10),
+  /** 超过 max 之后回到 min，用来写轮流变换的形态。 */
+  wraps: optional(flag, false),
+  /** 每一级叫什么，例如形态的名字。 */
+  labels: optional(record(text)),
+  /** 每一级加多少，键见 status-book.js 的 EXTRA_MODS 和 bonuses.js。 */
+  perLevel: optional(record(number()), {}),
+  /** 正好在这一级时加多少。 */
+  mods: optional(record(record(number())), {}),
+  /** 到了这一级时发生的事。 */
+  reach: optional(list(object({ at: number(), effects })), []),
+});
+
+const phase = { attack: optional(positive), defense: optional(number({ min: 1 })), normal: optional(orNull(normalAttack)), ct: optional(number({ min: 1, integer: true })) };
+
+const bossFields = {
+  id: text,
+  name: text,
+  names: optional(list(text)),
+  element: optional(oneOf([...REAL_ELEMENTS, 'none'])),
+  hp: number({ min: 1 }),
+  /** 普攻一下，打在有利属性的角色身上是多少。 */
+  attack: optional(positive),
+  defense: optional(number({ min: 1 })),
+  /** 弱体耐性，百分比。 */
+  resist: optional(number()),
+  /** 对这些弱体免疫。 */
+  immune: optional(list(text)),
+  /** CT 要攒几格；null 是没有 CT。 */
+  ct: optional(orNull(number({ min: 1, integer: true }))),
+  /** 放了 HP 预兆之后 CT 不清零。 */
+  keepsCt: optional(flag),
+  /** null 是没有普攻。 */
+  normal: optional(orNull(normalAttack)),
+  /** HP 降到 below 以下之后改成什么样。 */
+  phases: optional(list(object({ below: percent, ...phase })), []),
+  marks: optional(list(mark), []),
+  rules: optional(list(foeRule), []),
+  /** 这个预兆结束之前，HP 不会低于 at%。 */
+  locks: optional(list(object({ at: percent, until: text })), []),
+  tips: optional(list(text), []),
+  /** 哪些数值是假设的、哪些机制没有模拟。 */
+  notes: optional(list(text), []),
+  image,
+};
+
+const boss = object({ ...bossFields, omens: optional(list(object(omenFields)), []) });
+
+/** 策略库里的 Boss 只要补充这些，见 boss-profiles.js。 */
+export const profileRule = object({
+  ...bossFields,
+  id: optional(text),
+  name: optional(text),
+  hp: optional(number({ min: 1 })),
+  /** 键是预兆的中文名，同名的写成「名字#第几条」。 */
+  omens: optional(
+    record(
+      object({
+        ...omenFields,
+        name: optional(text),
+        when: optional(omenFields.when),
+        cancel: optional(cancel),
+        hurt: optional(list(hurt)),
+        once: optional(flag),
+        /** 加在原有的每个时机上。 */
+        needs,
+        /** 在按文字推测的效果后面再加这些。 */
+        extra: optional(list(effectRule)),
+        /** 没有模拟的部分，省略时用文字里没认出来的。 */
+        unknown: optional(list(text)),
+      }),
+    ),
+    {},
+  ),
+});
+
+/* ---------- 整个资料包 ---------- */
+
+const pack = object({
+  format: oneOf([FORMAT]),
+  version: number({ max: VERSION }),
+  name: optional(text, '未命名的资料包'),
+  note: optional(text),
+  characters: optional(list(character), []),
+  weapons: optional(list(weapon), []),
+  summons: optional(list(summon), []),
+  bosses: optional(list(boss), []),
+  /** 自己定义的状态，写法和状态表一样。 */
+  statuses: optional(
+    record(
+      object({
+        label: text,
+        side: oneOf(['good', 'bad']),
+        value: optional(number()),
+        turns: optional(orNull(number({ min: 1, integer: true })), 3),
+        uses: optional(number({ min: 1, integer: true })),
+        unit: optional((value) => value),
+        mods: optional(record((value, at, report) => {
+          const key = /「([^」]+)」$/.exec(at)?.[1];
+          if (!EXTRA_MODS[key] && !BONUSES[key]) report(at, `没有这个项目，可以用：${[...Object.keys(EXTRA_MODS), ...Object.keys(BONUSES)].join('、')}`);
+          return number()(value, at, report);
+        })),
+        flags: optional(list(text)),
+        perTurn: optional(oneOf(['damage', 'loss', 'heal', 'charge'])),
+      }),
+    ),
+    {},
+  ),
+});
+
+/** 资料里所有的对象，连嵌套的一起。 */
+function* walk(node) {
+  if (typeof node !== 'object' || node === null) return;
+  if (!Array.isArray(node)) yield node;
+  for (const child of Object.values(node)) yield* walk(child);
+}
+
+/** Boss 里提到的预兆和计数都要存在，否则机制永远不会发动。 */
+function checkBoss({ name, omens, rules, marks, locks }, problems) {
+  const names = new Set(omens.flatMap((omen) => [omen.name, ...(omen.names ?? [])]));
+  const mentioned = [...rules.flatMap((rule) => rule.omens ?? []), ...locks.map(({ until }) => until), ...omens.flatMap(({ when }) => [when].flat().flatMap((trigger) => (trigger.type === 'after' ? [trigger.name] : [])))];
+  for (const other of new Set(mentioned)) if (!names.has(other.replace(/#\d+$/, ''))) problems.push(`Boss「${name}」：没有叫「${other}」的预兆`);
+
+  const parts = [...walk([omens, rules, marks])];
+  const changes = parts.filter(({ type, amount, set, at }) => type === 'level' && at === undefined && (amount !== undefined || set !== undefined));
+  const levels = new Set([...marks, ...changes].map((mark) => mark.name));
+  const needed = parts.flatMap(({ type, at, level, needs, perLevel, name: own }) => [
+    type === 'level' && at !== undefined && own,
+    level?.name,
+    typeof perLevel === 'string' && perLevel,
+    ...(Array.isArray(needs) ? needs.map((need) => need.name) : []),
+  ]);
+  for (const other of new Set(needed.filter(Boolean))) {
+    if (!levels.has(other)) problems.push(`Boss「${name}」：没有叫「${other}」的计数，先在 marks 里写上，或者用效果让它增加`);
+  }
+}
+
+/** 编号不能重复，用到的状态要认得。 */
+function crossCheck(value, problems) {
+  for (const [kind, label] of [['characters', '角色'], ['weapons', '武器'], ['summons', '召唤石'], ['bosses', 'Boss']]) {
+    const seen = new Set();
+    for (const { id, name } of value[kind]) {
+      if (seen.has(id)) problems.push(`${label}「${name}」的编号「${id}」和前面的重复`);
+      seen.add(id);
+    }
+  }
+  const known = (id) => Object.hasOwn(STATUS_BOOK, id) || Object.hasOwn(value.statuses, id);
+  for (const [kind, label] of [['characters', '角色'], ['summons', '召唤石'], ['weapons', '武器'], ['bosses', 'Boss']]) {
+    for (const item of value[kind]) {
+      for (const { type, status } of walk(item)) if (type === 'status' && !known(status)) problems.push(`${label}「${item.name}」：没有「${status}」这种状态`);
+    }
+  }
+  for (const boss of value.bosses) checkBoss(boss, problems);
+}
+
+/* ---------- 补上没写的 ---------- */
+
+/** 没写倍率、上限的伤害，按常见的算。 */
+function fillPotency(effect) {
+  if (effect.type !== 'damage' || [effect.amount, effect.maxHp, effect.currentHp].some((value) => value !== undefined)) return effect;
+  const typical = typicalPotency('skills', effect.hits);
+  return { ...effect, multiplier: effect.multiplier ?? typical.multiplier, cap: effect.cap ?? typical.cap };
+}
+
+/** 有 effects 就用，没有就按说明文字推测。 */
+const effectsOf = ({ effects: written, text: words }, iconType) => (written ?? (words ? readSkillText(words, iconType) : [])).map(fillPotency);
+
+export function completeSkill(value) {
+  return { ...value, effects: effectsOf(value, SKILL_TYPES[value.type]), isGuessed: !value.effects && Boolean(value.text) };
+}
+
+export function completeCa({ name = '奥义', multiplier, cap, ...rest } = {}) {
+  const typical = typicalPotency('cas');
+  // 奥义的说明里也写着「造成伤害」，那一份已经由倍率表示了。
+  const extra = effectsOf(rest, SKILL_TYPES.damage).filter((effect) => rest.effects || effect.type !== 'damage');
+  return { name, multiplier: multiplier ?? typical.multiplier, cap: cap ?? typical.cap, effects: extra, ...(rest.text && { text: rest.text }) };
+}
+
+export const completeCharacter = ({ ca, skills = [], passives = [], ...rest }) => ({
+  da: 7,
+  ta: 3,
+  chargeMax: 100,
+  leader: false,
+  element: 'any',
+  ...rest,
+  ca: completeCa(ca),
+  skills: skills.map(completeSkill),
+  passives: passives.map((entry) => ({ ...entry, effects: entry.effects.map(fillPotency) })),
+});
+
+function completeSummon({ call, ...rest }) {
+  const isEmpty = !call.effects && !call.text;
+  return {
+    ...rest,
+    call: {
+      ...call,
+      name: call.name ?? rest.name,
+      effects: isEmpty ? [fillPotency({ type: 'damage', target: 'foes', hits: 1, element: rest.element })] : effectsOf(call, SKILL_TYPES.damage),
+    },
+  };
+}
+
+/**
+ * @typedef {ReturnType<typeof readPack>['pack']} Pack
+ * @param {unknown} json
+ * @returns {{pack: object|null, problems: string[]}} 有问题时 pack 是 null
+ */
+export function readPack(json) {
+  if (json?.format !== FORMAT) return { pack: null, problems: [`这不是练习场的资料包：文件开头要有 "format": "${FORMAT}"`] };
+  const { value, problems } = check(pack, json, '资料包');
+  if (problems.length === 0) crossCheck(value, problems);
+  if (problems.length > 0) return { pack: null, problems };
+  return {
+    pack: {
+      ...value,
+      characters: value.characters.map(completeCharacter),
+      weapons: value.weapons.map(({ ca, ...rest }) => ({ ...rest, ...(ca && { ca: completeCa(ca) }) })),
+      summons: value.summons.map(completeSummon),
+      bosses: value.bosses.map(({ omens, name, names = [name], ...rest }) => ({
+        ...rest,
+        guide: toGuideBoss({ id: rest.id, names, zh: name, hp: [rest.hp], tips: rest.tips, omens: omens.map(toLibraryOmen) }),
+      })),
+    },
+    problems,
+  };
+}
+
+/** 资料包里的预兆换成策略库的写法。 */
+const toLibraryOmen = ({ name, names = [name], effect = '', ...omen }) => ({ ...omen, names: [...new Set([...names, name])], zh: name, effect });
