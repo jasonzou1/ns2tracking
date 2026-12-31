@@ -47,15 +47,18 @@ export const BONUSES = {
   amplify: { group: 'cap', label: '与伤提升', original: '与ダメージUP', hint: '在上限之后再乘，例如天司武器' },
   attackAmplify: { group: 'cap', label: '普攻与伤提升', original: '通常攻撃与ダメージ上昇', limit: 30 },
   supplement: { group: 'cap', label: '与伤加算', original: '与ダメージ上昇', limit: 100_000, isFlat: true, hint: '每打一下固定增加的伤害' },
+  attackSupplement: { group: 'cap', label: '普攻与伤加算', original: '通常攻撃の与ダメージ上昇', isFlat: true },
 
   caDamage: { group: 'charge', label: '奥义伤害', original: '奥義ダメージ', limit: 120 },
   caCap: { group: 'charge', label: '奥义上限', original: '奥義ダメージ上限', limit: 100 },
+  caAmplify: { group: 'charge', label: '奥义与伤提升', original: '奥義与ダメージUP' },
   caSupplement: { group: 'charge', label: '奥义与伤加算', original: '奥義与ダメージ上昇', limit: 1_000_000, isFlat: true },
   chainDamage: { group: 'charge', label: '连锁伤害', original: 'チェインバーストダメージ', limit: 120 },
   chainCap: { group: 'charge', label: '连锁上限', original: 'チェインバーストダメージ上限', limit: 100 },
 
   skillDamage: { group: 'skill', label: '技能伤害', original: 'アビリティダメージ' },
   skillCap: { group: 'skill', label: '技能上限', original: 'アビリティダメージ上限', limit: 100 },
+  skillAmplify: { group: 'skill', label: '技能与伤提升', original: 'アビリティ与ダメージUP' },
   skillSupplement: { group: 'skill', label: '技能与伤加算', original: 'アビリティ与ダメージ上昇', limit: 200_000, isFlat: true },
 };
 

@@ -35,6 +35,7 @@ export const LEADER_NAME = '主角';
  *
  * @typedef {object} Character 见过的角色
  * @property {string} name
+ * @property {string} [element] 「火」这样的写法
  * @property {string|null} pid 学习记录里用的编号，没一起进过战斗时是 null
  * @property {{id: string, name: string, text: string, iconType: number, recastMax: number}[]} skills
  * @property {number} at
@@ -98,6 +99,7 @@ export const charactersIn = ({ members, skills }) =>
   members.map((member) => ({
     id: characterId(member),
     name: member.index === 0 ? LEADER_NAME : member.name,
+    ...(elementLabel(member.element) && { element: elementLabel(member.element) }),
     pid: member.pid,
     skills: skills.filter((skill) => skill.member === member.index).map(({ id, name, text, iconType, recastMax }) => ({ id, name, text, iconType, recastMax })),
   }));

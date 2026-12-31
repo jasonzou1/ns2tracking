@@ -7,6 +7,7 @@ import { createEvidence } from '../../core/damage/observe.js';
 import { createInference } from '../../core/damage/potency.js';
 import { choicesOf, composeSetups, editsFor } from '../../core/damage/setup.js';
 import { createLearned } from '../../core/learner.js';
+import { openLibrary } from '../library.js';
 
 const defaultSettings = () => ({
   /** 选中的队伍，空的是最近看过的那支。 */
@@ -17,6 +18,8 @@ const defaultSettings = () => ({
   traits: {},
   /** 奥义和技能的倍率、上限。 */
   potencies: { cas: {}, skills: {} },
+  /** 玩家选过的：角色 id → 资料库里的编号和奥义版本。 */
+  matches: {},
   /** 高难战斗里防御 DOWN 基本都会叠满，所以默认按满的算。 */
   enemy: { id: '', matchup: 'strong', defenseDown: 50 },
   buffs: {},
@@ -27,12 +30,21 @@ const defaultSettings = () => ({
 
 const WATCHED = { parties: [], roster: {}, learned: createLearned(), evidence: createEvidence() };
 
-/** @param {(changed: string[]) => void} onChange 后台写入了新的数据 */
-export async function openStore(onChange) {
+/**
+ * @param {(changed: string[]) => void} onChange 后台写入了新的数据，或者资料库读好了
+ * @param {typeof openLibrary} [open]
+ */
+export async function openStore(onChange, open = openLibrary) {
   const { calculator, ...model } = await chrome.storage.local.get({ ...WATCHED, calculator: {} });
   model.settings = { ...defaultSettings(), ...calculator };
   moveChargeAttacks(model.settings);
   model.infer = createInference();
+  model.library = null;
+  // 资料库有几 MB，读进来之后再把倍率换成资料里的。
+  open().then(({ source }) => {
+    model.library = source;
+    onChange(['library']);
+  });
   chrome.storage.local.onChanged.addListener((changes) => {
     const changed = Object.keys(WATCHED).filter((key) => changes[key]);
     if (changed.length === 0) return;
@@ -68,12 +80,12 @@ export function putPotency(book, key, field, value) {
 }
 
 /** 由数据算出界面要用的东西。 */
-export function derive({ parties, roster, learned, evidence, infer, settings }) {
-  const { selected, edits, icons, traits, potencies, enemy, buffs, turns, hpPercent, skillLevel } = settings;
+export function derive({ parties, roster, learned, evidence, infer, library, settings }) {
+  const { selected, edits, icons, traits, potencies, matches, enemy, buffs, turns, hpPercent, skillLevel } = settings;
   const choices = choicesOf(parties);
   const party = choices.find(({ id }) => id === selected) ?? choices[0];
   const inferred = infer(evidence, icons);
-  const known = { icons, traits, potencies, roster, learned, inferred };
+  const known = { icons, traits, potencies, roster, learned, inferred, library, matches };
   const setupsOf = (choice) => composeSetups(choice, editsFor(choice, edits[choice.id]), known);
   const setups = setupsOf(party);
   const boss = LIBRARY.find(({ id }) => id === enemy.id) ?? null;

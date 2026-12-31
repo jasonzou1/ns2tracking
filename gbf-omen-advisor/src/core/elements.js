@@ -16,6 +16,9 @@ export const ELEMENTS = {
 /** 游戏数据里的编号是什么属性，认不出来时是空的。 */
 export const elementLabel = (id) => Object.values(ELEMENTS).find((element) => element.id === Number(id) && element.id > 0)?.label ?? '';
 
+/** 「火」→ fire，认不出来时是空的。 */
+export const elementOf = (label) => Object.keys(ELEMENTS).find((element) => ELEMENTS[element].label === label) ?? '';
+
 /** 角色和武器能有的属性。 */
 export const REAL_ELEMENTS = Object.keys(ELEMENTS).filter((element) => element !== 'none');
 

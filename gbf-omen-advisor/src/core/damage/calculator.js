@@ -51,11 +51,14 @@ const DUMMY_DEFENSE = 10;
 
 function strikesOf({ attack }, member, bonuses, enemy) {
   const raw = hitBeforeCap({ attack: (attack * member.power) / 100, bonuses, ...enemy });
+  /** 追加伤害都按技能的上限和加成算。 */
+  const more = ({ more: parts = [] }) => parts.map(({ hits, ...part }) => ({ hits, strike: skillStrike(raw, part, bonuses) }));
   return {
     normal: normalStrike(raw, bonuses),
     charged: chargeStrike(raw, member.ca.potency, bonuses),
+    chargedMore: more(member.ca.potency),
     /** 和 member.skills 一一对应，不知道倍率的是 null。 */
-    skills: member.skills.map(({ potency }) => potency && skillStrike(raw, potency, bonuses)),
+    skills: member.skills.map(({ potency }) => potency && { ...skillStrike(raw, potency, bonuses), more: more(potency) }),
   };
 }
 
@@ -78,8 +81,12 @@ const critical = (strike, matchup) => ({ ...strike, raw: strike.raw * critFactor
 /** 一下平均打多少：不算随机浮动，暴击按机会平均。 */
 const typicalDamage = (strike, critChance, matchup) => strikeDamage(strike) * (1 - critChance) + strikeDamage(critical(strike, matchup)) * critChance;
 
+/** 主要那一下以外的追加伤害，加上固定的伤害。 */
+const extraDamage = ({ flat = 0 }, more, critChance, matchup) => more.reduce((sum, { hits, strike }) => sum + hits * typicalDamage(strike, critChance, matchup), flat);
+
 /** 用一次技能平均打多少。 */
-const typicalUse = ({ potency, damage }, strike, critChance, matchup) => (strike ? potency.hits * typicalDamage(strike, critChance, matchup) : damage);
+const typicalUse = ({ potency, damage }, strike, critChance, matchup) =>
+  strike ? potency.hits * typicalDamage(strike, critChance, matchup) + extraDamage(potency, strike.more, critChance, matchup) : damage;
 
 /** 打两下、三下的机会，0～1。游戏先判定三连，没中再判定二连。 */
 export function comboOdds(da, ta) {
@@ -94,10 +101,11 @@ export function countSwings(combo, { triple, double }) {
 }
 
 function toActor(member, isLeader, setup, bonuses, enemy) {
-  const { normal, charged, skills } = strikesOf(setup, member, bonuses, enemy);
+  const { normal, charged, chargedMore, skills } = strikesOf(setup, member, bonuses, enemy);
   const { da = 0, ta = 0 } = bonuses;
   const odds = comboOdds(member.da + da, member.ta + ta);
   const critChance = critChanceOf(bonuses, enemy.matchup);
+  const caExtra = extraDamage(member.ca.potency, chargedMore, critChance, enemy.matchup);
   const strike = (base, { roll, luck }) => strikeDamage(luck < critChance ? critical(base, enemy.matchup) : base, roll);
   return {
     charge: member.charge,
@@ -110,7 +118,7 @@ function toActor(member, isLeader, setup, bonuses, enemy) {
       const swings = sureTa ? MAX_SWINGS : countSwings(combo, odds);
       return { swings, damage: hits.slice(0, swings).reduce((sum, hit) => sum + strike(normal, hit), 0) };
     },
-    ca: (random) => strike(charged, throwDice(random).hits[0]),
+    ca: (random) => strike(charged, throwDice(random).hits[0]) + caExtra,
     skills: member.skills.map((skill, i) => {
       const damage = typicalUse(skill, skills[i], critChance, enemy.matchup);
       return { ...skill, recast: 0, damage: () => damage };
@@ -143,14 +151,14 @@ export function calculate(setup, conditions) {
     /** turns 回合的总伤害，八成的情况落在 low～high 之间。 */
     total: summarize(result.cumulative.at(-1)),
     members: setup.members.map((member, i) => {
-      const { normal, charged, skills } = strikesOf(setup, member, bonuses, { matchup, defense, defenseDown });
+      const { normal, charged, chargedMore, skills } = strikesOf(setup, member, bonuses, { matchup, defense, defenseDown });
       const { triple, double } = comboOdds(member.da + da, member.ta + ta);
       return {
         hit: typical(normal),
         hitReach: reachOf(normal),
         /** 普攻一轮平均打多少，连击算在内。 */
         round: typical(normal) * (1 + double + 2 * triple),
-        caHit: typical(charged),
+        caHit: typical(charged) + extraDamage(member.ca.potency, chargedMore, critChance, matchup),
         caReach: reachOf(charged),
         /** 每个技能用一次打多少。 */
         skillUses: skills.map((strike, slot) => ({

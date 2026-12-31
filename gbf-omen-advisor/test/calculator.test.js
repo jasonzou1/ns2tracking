@@ -9,10 +9,23 @@ import { amountsOf, WEAPON_SKILLS } from '../src/data/weapon-skills.js';
 const near = (actual, expected, tolerance) =>
   assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} 应该接近 ${expected}（±${tolerance}）`);
 const member = (extra = {}) => ({ id: 'x', name: '角色', power: 100, da: 0, ta: 0, charge: 0, ca: { potency: { multiplier: 450, cap: 1_685_000 } }, skills: [], ...extra });
+/** 只打伤害、没有别的作用的技能。 */
+const slash = (potency) => ({ potency, damage: 0, recastMax: 9, charge: { self: 0, party: 0 }, ta: null, instantCa: null });
 const CONDITIONS = { matchup: 'even', defense: 10, defenseDown: 0, buffs: {}, turns: 1 };
 const run = (setup, conditions = {}) => calculate({ attack: 10_000, weapons: {}, members: [member()], ...setup }, { ...CONDITIONS, ...conditions });
 
 describe('加成的合并', () => {
+  it('只对普攻、奥义或技能有效的与伤提升和加算，不影响其他两种', () => {
+    const parts = (weapons) => {
+      const { hit, caHit, skillUses } = run({ weapons, members: [member({ skills: [slash({ multiplier: 100, cap: 700_000, hits: 1 })] })] }).members[0];
+      return [hit, caHit, skillUses[0].damage].map(Math.round);
+    };
+    const [hit, ca, skill] = parts({});
+    assert.deepEqual(parts({ attackSupplement: 500 }), [hit + 500, ca, skill]);
+    assert.deepEqual(parts({ caAmplify: 20 }), [hit, Math.round(ca * 1.2), skill]);
+    assert.deepEqual(parts({ skillAmplify: 20 }), [hit, ca, Math.round(skill * 1.2)]);
+  });
+
   it('同一项相加，独立乘区之间相乘', () => {
     const total = combine({ normal: 100, others: 20 }, { normal: 30, others: 50, da: 10 });
     assert.deepEqual({ ...total, others: Math.round(total.others) }, { normal: 130, others: 80, da: 10 });
@@ -119,8 +132,23 @@ describe('伤害计算', () => {
     near(members[0].attack, 1_000, 20);
   });
 
+  it('奥义和技能的追加伤害、固定伤害都算进一次里', () => {
+    const more = [{ multiplier: 100, cap: 700_000, hits: 3 }];
+    const potency = { multiplier: 200, cap: 700_000, hits: 1 };
+    const useOf = (extra) => {
+      const { caHit, skillUses } = run({
+        members: [member({ ca: { potency: { multiplier: 450, cap: 1_685_000, ...extra } }, skills: [slash({ ...potency, ...extra })] })],
+      }).members[0];
+      return [caHit, skillUses[0].damage];
+    };
+    const [ca, use] = useOf({});
+    // 普攻一下 1000（攻击力 1 万、防御 10），追加 3 下各 100%。
+    assert.deepEqual(useOf({ more }), [ca + 3_000, use + 3_000]);
+    assert.deepEqual(useOf({ flat: 99_999 }), [ca + 99_999, use + 99_999]);
+  });
+
   it('知道倍率的技能按公式算，每一下各自衰减', () => {
-    const skill = { potency: { multiplier: 300, cap: 81_000, hits: 4 }, damage: 0, recastMax: 9, charge: { self: 0, party: 0 }, ta: null, instantCa: null };
+    const skill = slash({ multiplier: 300, cap: 81_000, hits: 4 });
     const useOf = (attack, weapons = {}) => run({ attack, weapons, members: [member({ skills: [skill] })] }).members[0].skillUses[0];
     assert.equal(useOf(10_000).damage, 4 * 3_000);
     assert.equal(useOf(10_000, { skillDamage: 20 }).damage, 4 * 3_600);

@@ -68,6 +68,8 @@ describe('倍率', () => {
       [{ basis: 'measured', found: null }, '还反推不出来，先用实战平均'],
       [{ basis: 'typical', found: null }, '没有实战记录，按常见的猜'],
       [{ basis: 'none', found: null }, '不打伤害'],
+      [{ basis: 'library', found: null, potency: { multiplier: 500, hits: 1 } }, '资料'],
+      [{ basis: 'library', found: { multiplier: 470 }, potency: { multiplier: 100, hits: 5, more: [{ multiplier: 300, hits: 2 }], flat: 99_999 } }, '资料 · 打 5 下 · 另加 300% × 2 · 另加固定 99,999 · 反推是 470%'],
     ];
     for (const [strength, text] of cases) assert.equal(describeBasis(strength), text);
   });

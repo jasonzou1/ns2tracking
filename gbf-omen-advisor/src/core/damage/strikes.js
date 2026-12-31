@@ -7,7 +7,7 @@ import { CURVES, curveFor } from './curves.js';
 
 const factor = (percent) => 1 + percent / 100;
 /** 两个互相独立的加成合成一个百分比。 */
-const compound = (a, b) => (factor(a) * factor(b) - 1) * 100;
+const compound = (a, b) => a + b + (a * b) / 100;
 
 /**
  * @typedef {import('./formula.js').Strike} Strike
@@ -16,22 +16,24 @@ const compound = (a, b) => (factor(a) * factor(b) - 1) * 100;
  * @typedef {object} Potency 一个奥义或技能有多强
  * @property {number} multiplier 倍率，450 表示普攻一下的 450%
  * @property {number} cap        没有任何上限提升时，一下最多打多少
+ * @property {(Potency & {hits: number})[]} [more] 主要那一下以外的追加伤害
+ * @property {number} [flat]     固定的伤害，不随攻击力变
  */
 
 /** 普攻一下。 @returns {Strike} */
 export function normalStrike(raw, /** @type {Totals} */ bonuses) {
-  const { cap = 0, attackCap = 0, amplify = 0, attackAmplify = 0, supplement = 0, echo = 0 } = bonuses;
-  return { raw, curve: CURVES.attack, capUp: cap + attackCap, amplify: compound(amplify, attackAmplify), supplement, echo };
+  const { cap = 0, attackCap = 0, amplify = 0, attackAmplify = 0, supplement = 0, attackSupplement = 0, echo = 0 } = bonuses;
+  return { raw, curve: CURVES.attack, capUp: cap + attackCap, amplify: compound(amplify, attackAmplify), supplement: supplement + attackSupplement, echo };
 }
 
 /** 奥义一次。 @returns {Strike} */
 export function chargeStrike(raw, /** @type {Potency} */ { multiplier, cap }, /** @type {Totals} */ bonuses) {
-  const { cap: capUp = 0, amplify = 0, supplement = 0, caDamage = 0, caCap = 0, caSupplement = 0 } = bonuses;
+  const { cap: capUp = 0, amplify = 0, caAmplify = 0, supplement = 0, caDamage = 0, caCap = 0, caSupplement = 0 } = bonuses;
   return {
     raw: (raw * multiplier * factor(caDamage)) / 100,
     curve: curveFor('ca', cap),
     capUp: capUp + caCap,
-    amplify,
+    amplify: compound(amplify, caAmplify),
     supplement: supplement + caSupplement,
     supplementFirst: true,
   };
@@ -39,12 +41,12 @@ export function chargeStrike(raw, /** @type {Potency} */ { multiplier, cap }, /*
 
 /** 技能一下。打好几下的技能，每一下各自衰减。 @returns {Strike} */
 export function skillStrike(raw, /** @type {Potency} */ { multiplier, cap }, /** @type {Totals} */ bonuses) {
-  const { cap: capUp = 0, amplify = 0, supplement = 0, skillDamage = 0, skillCap = 0, skillSupplement = 0 } = bonuses;
+  const { cap: capUp = 0, amplify = 0, skillAmplify = 0, supplement = 0, skillDamage = 0, skillCap = 0, skillSupplement = 0 } = bonuses;
   return {
     raw: (raw * multiplier * factor(skillDamage)) / 100,
     curve: curveFor('skill', cap),
     capUp: capUp + skillCap,
-    amplify,
+    amplify: compound(amplify, skillAmplify),
     supplement: supplement + skillSupplement,
     supplementFirst: true,
   };

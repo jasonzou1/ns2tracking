@@ -2,6 +2,7 @@
  * 把编队页读到的队伍、见过的角色、玩家自己填的数值，拼成计算器要的输入。
  */
 import { measure } from '../contribution.js';
+import { elementOf } from '../elements.js';
 import { average } from '../learner.js';
 import { fingerprint, LEADER, traitsKey } from '../party.js';
 import { parseSkill } from '../skill-parser.js';
@@ -10,6 +11,8 @@ import { readEffects } from './icons.js';
 import { typicalPotency } from './infer.js';
 
 const DAMAGE = { kind: 'damage', source: 'any' };
+/** 资料里写着不打伤害的奥义。 */
+const NO_DAMAGE = { ...typicalPotency('cas', 1), multiplier: 0, hits: 1 };
 
 /** 不知道的先按常见的 SSR 角色算，玩家可以改。 */
 export const TYPICAL_TRAITS = { power: 100, da: 7, ta: 3, charge: 0 };
@@ -46,11 +49,13 @@ export const choicesOf = (parties) => [...parties, BLANK_PARTY];
  * @property {Record<'cas'|'skills', Record<string, Partial<Potency>>>} potencies 玩家填过的倍率和上限，键同反推的线索
  * @property {ReturnType<ReturnType<typeof import('./potency.js').createInference>>} inferred 实战反推的倍率
  * @property {import('../learner.js').Learned} learned
+ * @property {ReturnType<typeof import('../library/source.js').createSource>|null} [library] 资料库；还没读进来是 null
+ * @property {Record<string, {entry?: string, version?: string}>} [matches] 玩家选过的：角色 id → 资料库里的编号和奥义版本，见 source.js
  *
  * @typedef {import('./strikes.js').Potency} Potency
  *
- * @typedef {'typed'|'inferred'|'measured'|'typical'|'none'} Basis 倍率是怎么知道的：
- *   玩家填的、实战反推的、反推不了所以用实战平均、还没用过所以按常见的猜、不打伤害
+ * @typedef {'typed'|'library'|'inferred'|'measured'|'typical'|'none'} Basis 倍率是怎么知道的：
+ *   玩家填的、资料库里查到的、实战反推的、反推不了所以用实战平均、还没用过所以按常见的猜、不打伤害
  */
 
 /** 武器盘变了之后，以前填的合计就不适用了；换上的角色照旧。 @returns {Edits} */
@@ -65,37 +70,54 @@ export function editsFor(party, saved) {
   };
 }
 
-/** 奥义或技能有多强：玩家填的优先，其次是反推的，再没有就按常见的猜。填了一半的，另一半照旧。 */
-function potencyOf(book, key, hits, { potencies, inferred }) {
+/**
+ * 奥义或技能有多强：玩家填的优先，其次是资料库里的、反推的，再没有就按常见的猜。填了一半的，另一半照旧。
+ * @param {object|null} [listed] 资料库里查到的
+ */
+function potencyOf(book, key, hits, { potencies, inferred }, listed) {
   const [typed, found] = [potencies[book][key], inferred(book, key)];
-  const basis = (typed && 'typed') || (found && 'inferred') || 'typical';
-  const { multiplier, cap } = { ...(found ?? typicalPotency(book, hits)), ...typed };
-  return { potency: { multiplier, cap, hits: found?.hits ?? hits }, basis, found };
+  const basis = (typed && 'typed') || (listed && 'library') || (found && 'inferred') || 'typical';
+  const base = listed ?? { ...typicalPotency(book, hits), hits, ...found };
+  const { multiplier, cap, hits: times, more, flat } = { ...base, ...typed };
+  return { potency: { multiplier, cap, hits: times, ...(more && { more }), ...(flat && { flat }) }, basis, found };
 }
 
-function toTeamSkill({ id, name, text, iconType, recastMax }, known) {
+function toTeamSkill({ id, name, text, iconType, recastMax }, listed, known) {
   const { charge, ta, instantCa, multiAttack, hits } = parseSkill(text, iconType);
   const skill = { id, name, recastMax, charge, ta, instantCa, multiAttack, damage: 0 };
-  const strength = potencyOf('skills', id, Math.max(1, hits), known);
+  const strength = potencyOf('skills', id, Math.max(1, hits), known, listed?.potency);
   if (strength.basis !== 'typical') return { ...skill, ...strength };
   const samples = known.learned.skills[id]?.samples ?? [];
+  // 资料里写着不打伤害，也没有实战记录：不用猜。
+  if (samples.length === 0 && listed && listed.potency === null) return { ...skill, potency: null, basis: 'none', found: null };
   if (samples.length === 0) return hits > 0 ? { ...skill, ...strength } : { ...skill, potency: null, basis: 'none', found: null };
   const damage = average(samples, (sample) => measure(DAMAGE, sample));
   return { ...skill, damage, potency: null, basis: damage > 0 ? 'measured' : 'none', found: null };
+}
+
+/** 资料库里的这个角色。主角和手动填写的位置没有。 */
+function listedAs(id, { name, element = '', skills = [] }, { library, matches = {} }) {
+  if (!library || id === LEADER || name === undefined) return null;
+  const seen = { name, element: elementOf(element), skills: skills.map(({ text, iconType, recastMax }) => ({ recastMax, hits: parseSkill(text, iconType).hits })) };
+  return library(id, seen, matches[id]);
 }
 
 function toMember(original, replacement, party, known) {
   const id = replacement && known.roster[replacement] ? replacement : original.id;
   const character = known.roster[id];
   const key = traitsKey(id, party);
+  const isBlank = party === BLANK_PARTY && id === original.id;
+  const listed = isBlank ? null : listedAs(id, { ...original, ...character }, known);
   return {
     ...TYPICAL_TRAITS,
+    ...listed?.traits,
     ...known.traits[key],
     id,
     name: id === original.id ? original.name : character.name,
     pid: character?.pid ?? null,
-    ca: potencyOf('cas', key, 1, known),
-    skills: (character?.skills ?? []).map((skill) => toTeamSkill(skill, known)),
+    listed,
+    ca: potencyOf('cas', key, 1, known, listed?.id ? (listed.ca ?? NO_DAMAGE) : null),
+    skills: (character?.skills ?? []).map((skill, i) => toTeamSkill(skill, listed?.skills[i], known)),
   };
 }
 

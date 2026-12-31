@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { derive, editsOf, openStore, putPotency, save } from '../src/panel/calculator/store.js';
+import { derive, editsOf, openStore as open, putPotency, save } from '../src/panel/calculator/store.js';
 import { readParty, rememberCharacters } from '../src/core/party.js';
 import { makeClues } from './clues.js';
 import { deckResponse } from './fixtures.js';
@@ -20,6 +20,10 @@ function fakeStorage(stored) {
   globalThis.chrome = { storage: { local } };
   return local;
 }
+
+/** 资料库一直没读完。 */
+const loading = () => new Promise(() => {});
+const openStore = (onChange, openLibrary = loading) => open(onChange, openLibrary);
 
 const PARTY = readParty(deckResponse(), 1);
 const roster = {};
@@ -69,6 +73,24 @@ describe('计算器的数据', () => {
 
     putPotency(model.settings.potencies.cas, '3040000001', 'multiplier', 750);
     assert.deepEqual([partner().basis, partner().potency.multiplier], ['typed', 750]);
+  });
+
+  it('资料库读好之后倍率换成资料里的，玩家选过的角色和奥义版本也传进去', async () => {
+    fakeStorage({ parties: [PARTY], roster, calculator: { matches: { 3040000001: { entry: 'A' } } } });
+    const asked = [];
+    const source = (id, seen, chosen) => {
+      asked.push([id, chosen]);
+      return { id: 'A', name: 'A', choices: [], versions: [], traits: {}, ca: { multiplier: 500, cap: 1, hits: 1 }, skills: [] };
+    };
+    let ready;
+    const changes = [];
+    const model = await openStore((changed) => changes.push(...changed), () => new Promise((resolve) => (ready = resolve)));
+    const basis = () => derive(model).setups.now.members[1].ca.basis;
+    assert.equal(basis(), 'typical');
+    ready({ source });
+    await Promise.resolve();
+    assert.deepEqual([basis(), changes], ['library', ['library']]);
+    assert.deepEqual(asked[0], ['3040000001', { entry: 'A' }]);
   });
 
   it('选中的队伍和改动按队伍记，别的队伍用改动之前的样子来比', async () => {

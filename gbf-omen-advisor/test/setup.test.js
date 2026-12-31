@@ -99,6 +99,38 @@ describe('拼出计算器的输入', () => {
     assert.ok(flurry[1].cap < slash[1].cap);
   });
 
+  it('资料库里查到的倍率排在反推前面，连击率也用资料里的；玩家填的还是优先', () => {
+    const listed = {
+      id: 'Newcomer', name: 'Newcomer', isChosen: false, choices: [], versions: [], version: '0', traits: { da: 10, ta: 5 },
+      ca: { multiplier: 500, cap: 2_020_000, hits: 1 },
+      skills: [{ name: 'Slash', potency: { multiplier: 200, cap: 400_000, hits: 2, more: [{ multiplier: 50, cap: 80_000, hits: 3 }] } }, { name: 'Shout', potency: null }],
+    };
+    const asked = [];
+    const library = (...call) => {
+      asked.push(call);
+      return call[0] === '9' ? listed : null;
+    };
+    const roster = { 9: { ...ROSTER[9], element: '火' } };
+    const inferred = () => ({ multiplier: 80, low: 75, high: 85, cap: 100_000, isCapped: false, hits: 5, count: 2, isRough: false });
+    const [, member] = withNewcomer({ roster, library, inferred, matches: { 9: { version: '0' } }, traits: { 9: { ta: 8 } } });
+    assert.deepEqual([member.da, member.ta], [10, 8]);
+    assert.deepEqual([member.ca.basis, member.ca.potency.multiplier, member.ca.found.multiplier], ['library', 500, 80]);
+    assert.deepEqual([member.skills[0].basis, member.skills[0].potency], ['library', listed.skills[0].potency]);
+    // 第三个技能资料里没有，照旧用反推的。
+    assert.deepEqual([member.skills[2].basis, member.skills[2].potency.multiplier], ['inferred', 80]);
+    assert.deepEqual(asked.find(([id]) => id === '9'), ['9', { name: '新人', element: 'fire', skills: [{ recastMax: 5, hits: 1 }, { recastMax: 7, hits: 0 }, { recastMax: 3, hits: 5 }] }, { version: '0' }]);
+    assert.ok(!asked.some(([id]) => id === 'leader'), '主角不查');
+
+    const typed = withNewcomer({ roster, library, potencies: { cas: { 9: { multiplier: 600 } }, skills: {} } })[1].ca;
+    assert.deepEqual([typed.basis, typed.potency.multiplier, typed.potency.cap], ['typed', 600, 2_020_000]);
+  });
+
+  it('资料里写着不打伤害的，没有实战记录就不猜', () => {
+    const library = (id) => (id === '9' ? { id: 'Newcomer', traits: {}, choices: [], versions: [], ca: null, skills: [{ name: 'Slash', potency: null }] } : null);
+    const [, member] = withNewcomer({ library });
+    assert.deepEqual([member.ca.basis, member.ca.potency.multiplier, member.skills[0].basis], ['library', 0, 'none']);
+  });
+
   it('用过但没有伤害的技能不当作会打伤害', () => {
     const learned = createLearned();
     learned.skills['73'] = { at: 1, samples: [{ hits: [] }] };

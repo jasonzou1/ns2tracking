@@ -5,6 +5,7 @@ import { BATTLE_BUFFS, BONUSES, GROUPS, IRRELEVANT } from '../../core/damage/bon
 import { iconName, recognizeIcon } from '../../core/damage/icons.js';
 import { amountOf, describeBasis, viewCheck } from '../../core/damage/report.js';
 import { TYPICAL_TRAITS } from '../../core/damage/setup.js';
+import { NO_MATCH } from '../../core/library/source.js';
 import { formatDamage } from '../../core/labels.js';
 import { LEADER, traitsKey } from '../../core/party.js';
 import { LIBRARY } from '../../data/library.js';
@@ -251,6 +252,44 @@ function potencyRow({ title, book, key }, owner, find, ui) {
   return [[title, h('br', {}), basis], field('multiplier', '倍率', 1), field('cap', '上限', CAP_UNIT)];
 }
 
+const AUTO = 'auto';
+
+/** 这个角色用资料库里的哪一条。认不准的时候，让玩家从可能的几个里选。 */
+function matchRow({ id, name, listed }, ui) {
+  if (!listed || (listed.choices.length === 0 && !listed.isChosen)) return null;
+  const { id: found, isChosen, choices } = listed;
+  const options = found && !choices.some((choice) => choice.id === found) ? [{ id: found, name: listed.name }, ...choices] : choices;
+  const auto = isChosen ? '自动' : found ? `自动：${listed.name}` : '请选择是哪个版本';
+  return labeled(
+    '资料里是',
+    select([{ value: AUTO, label: auto }, ...options.map((choice) => ({ value: choice.id, label: choice.name })), { value: NO_MATCH, label: '不用资料' }], {
+      value: isChosen ? (found ?? NO_MATCH) : AUTO,
+      ariaLabel: `${name}，资料里是`,
+      focusKey: `calc-match:${id}`,
+      onchange: (value) => ui.rebuild(({ settings }) => put(settings.matches, id, value === AUTO ? undefined : { entry: value })),
+    }),
+    { className: 'wide' },
+  );
+}
+
+/** 资料里的奥义有几个版本时，选现在是哪个。 */
+function versionRow({ id, name, listed }, ui) {
+  if (!listed || listed.versions.length === 0) return null;
+  return labeled(
+    '奥义版本',
+    select(
+      listed.versions.map((version) => ({ value: version.id, label: version.label })),
+      {
+        value: listed.version,
+        ariaLabel: `${name}，奥义版本`,
+        focusKey: `calc-version:${id}`,
+        onchange: (value) => ui.rebuild(({ settings }) => put(settings.matches, id, { ...settings.matches[id], version: value })),
+      },
+    ),
+    { className: 'wide' },
+  );
+}
+
 function renderMember(slot, current, roster, ui) {
   const { party, setups } = current;
   const member = setups.now.members[slot];
@@ -288,6 +327,8 @@ function renderMember(slot, current, roster, ui) {
           }),
           { className: 'wide' },
         ),
+      matchRow(member, ui),
+      versionRow(member, ui),
       TRAITS.map(({ key, label, max }) =>
         labeled(
           label,
@@ -295,7 +336,7 @@ function renderMember(slot, current, roster, ui) {
             {
               max,
               ariaLabel: `${member.name}，${label}`,
-              hint: () => String(TYPICAL_TRAITS[key]),
+              hint: () => String(member.listed?.traits[key] ?? TYPICAL_TRAITS[key]),
               read: ({ setups: { now } }) => now.members[slot][key],
               write: (model, value) => put(traitsOf(model), key, value),
             },
@@ -315,7 +356,7 @@ export function renderLineup(current, roster, ui) {
     h(
       'p',
       { className: 'detail' },
-      '奥义和技能的倍率会从实战里反推，越用越准。知道准确数值的话可以自己填，清空就恢复自动。攻击力比例和连击率没填的，按常见的 SSR 角色算。',
+      '认得出的角色，奥义、技能的倍率和连击率直接用资料库里的；认不出的从实战里反推，越用越准。自己填了就用自己填的，清空恢复自动。有条件才变强的部分没有算进去。',
     ),
     current.party.members.map((_, slot) => renderMember(slot, current, roster, ui)),
   );

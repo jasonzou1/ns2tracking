@@ -19,6 +19,10 @@ export const EXTRA_MODS = {
   success: '弱体成功率',
   hostility: '敌对心',
   miss: '打空的机会',
+  evade: '回避率',
+  healingCap: '回复上限',
+  special: '特殊技伤害',
+  critSupplement: '暴击时的与伤加算',
   attackCut: '普攻减伤',
   skillCut: '技能减伤',
   caCut: '奥义减伤',
@@ -42,12 +46,24 @@ export const FLAGS = {
   sureTa: '必定三连击',
   caReady: '奥义槽没满也能放奥义',
   again: '攻击两轮',
+  thrice: '攻击三轮',
+  flurry: '普攻每一下拆成几段',
+  attackAll: '普攻打全体',
+  caAgain: '奥义连放两次',
+  drains: '攻击时吸收 HP',
+  spent: '打出伤害时用掉',
   nullify: '伤害无效',
   dodge: '回避全部攻击',
   mirror: '回避单体攻击',
   shield: '护盾，挡掉一定的伤害',
   endure: '受到致命伤害时剩 1 HP',
   revive: '倒下后自动复活',
+  armored: '有几率少受伤害',
+  mitigates: '每下伤害固定减少',
+  absorbs: '受到的伤害回复一部分',
+  repels: '减轻伤害并反射，挨打时用掉',
+  counters: '挨打或回避时反击',
+  taunts: '单体攻击一定打自己',
   cover: '替队友挡单体攻击',
   coverAll: '替全队挡全体攻击',
   immune: '挡掉弱体',
@@ -67,6 +83,7 @@ export const FLAGS = {
   exploits: '总是打弱点属性',
   converts: '受到的伤害变成指定的属性',
   strips: '普攻会消除强化',
+  noSpecial: '不能放特殊技',
 };
 
 /**
@@ -75,9 +92,13 @@ export const FLAGS = {
  * @property {'good'|'bad'} side
  * @property {Record<string, number>} [mods] 影响哪些数值，实际变化 = 这里的系数 × 状态的数值
  * @property {string[]} [flags]              见 FLAGS
- * @property {'damage'|'loss'|'heal'|'charge'} [perTurn] 每回合结束时：
- *   按最大 HP 的百分比掉血、掉固定的 HP、回复固定的 HP、增减奥义槽
+ * @property {'damage'|'loss'|'heal'|'charge'|'vigor'} [perTurn] 每回合结束时：
+ *   按最大 HP 的百分比掉血、掉固定的 HP、回复固定的 HP、增减奥义槽、回复 HP（已经满了就涨奥义槽）
  * @property {number} [value]  没写数值时用这个
+ * @property {number} [amount] 第二个数值：value 是几率时，这里是幅度
+ * @property {'high'|'low'} [byHp] 数值随 HP 变化：HP 越高（低）越接近 value，另一头是 least
+ * @property {number} [least]
+ * @property {string} [text]  补充说明
  * @property {number|null} [turns] 没写回合数时用这个，null 是一直持续
  * @property {number} [uses]   触发这么多次就消失
  * @property {string} [unit]   显示数值时的单位，省略表示数值不用显示
@@ -92,6 +113,12 @@ export const STATUS_BOOK = {
   /* ---------- 攻击 ---------- */
   atkUp: good('攻击 UP', percent(20, { attack: 1 })),
   othersUp: good('攻击 UP（独立乘区）', percent(20, { others: 1 })),
+  perpetuity: good('攻击 UP（Perpetuity 乘区）', percent(20, { others: 1 })),
+  exAtkUp: good('攻击 UP（EX 乘区）', percent(10, { ex: 1 })),
+  sharp: good('攻击大幅 UP', { ...percent(100, { others: 1 }), flags: ['spent'], uses: 1 }),
+  stamina: good('浑身', { ...percent(30, { others: 1 }), least: 10, byHp: 'high' }),
+  enmity: good('背水', { ...percent(30, { others: 1 }), least: 5, byHp: 'low' }),
+  hype: good('亢奋', { ...percent(10, { normal: 1 }), text: '每级攻击提升，游戏没写幅度，按 10% 算' }),
   elementAtkUp: good('属性攻击 UP', percent(20, { element: 1 })),
   daUp: good('二连率 UP', percent(30, { da: 1 })),
   taUp: good('三连率 UP', percent(20, { ta: 1 })),
@@ -101,30 +128,55 @@ export const STATUS_BOOK = {
   capUp: good('伤害上限 UP', percent(10, { cap: 1 })),
   attackCapUp: good('普攻上限 UP', percent(10, { attackCap: 1 })),
   amplify: good('与伤提升', percent(10, { amplify: 1 })),
+  attackAmplify: good('普攻与伤提升', percent(10, { attackAmplify: 1 })),
+  skillAmplify: good('技能与伤提升', percent(10, { skillAmplify: 1 })),
+  caAmplify: good('奥义与伤提升', percent(10, { caAmplify: 1 })),
   supplement: good('与伤加算', { value: 30_000, mods: { supplement: 1 }, unit: '' }),
+  attackSupplement: good('普攻与伤加算', { value: 30_000, mods: { attackSupplement: 1 }, unit: '' }),
+  skillSupplement: good('技能与伤加算', { value: 30_000, mods: { skillSupplement: 1 }, unit: '' }),
+  caSupplement: good('奥义与伤加算', { value: 200_000, mods: { caSupplement: 1 }, unit: '' }),
+  keen: good('暴击附带与伤加算', { value: 50_000, mods: { critSupplement: 1 }, unit: '' }),
   caDamageUp: good('奥义伤害 UP', percent(50, { caDamage: 1 })),
   caCapUp: good('奥义上限 UP', percent(15, { caCap: 1 })),
+  specialCaCapUp: good('奥义特殊上限 UP', percent(30, { caCap: 1 })),
   chainDamageUp: good('连锁伤害 UP', percent(50, { chainDamage: 1 })),
+  chainCapUp: good('连锁上限 UP', percent(30, { chainCap: 1 })),
   skillDamageUp: good('技能伤害 UP', percent(50, { skillDamage: 1 })),
   skillCapUp: good('技能上限 UP', percent(30, { skillCap: 1 })),
   successUp: good('弱体成功率 UP', percent(20, { success: 1 })),
   sureDa: good('必定二连击', { flags: ['sureDa'], turns: 1 }),
   sureTa: good('必定三连击', { flags: ['sureTa'], turns: 1 }),
   again: good('再行动', { flags: ['again'], turns: 1 }),
+  thrice: good('攻击三轮', { flags: ['thrice'], turns: 1 }),
+  flurry: good('乱击', { value: 3, flags: ['flurry'], turns: 1, unit: ' 段' }),
+  attackAll: good('普攻打全体', { flags: ['attackAll'] }),
+  caAgain: good('奥义再发动', { flags: ['caAgain'], uses: 1, turns: null }),
+  drainUp: good('攻击吸收 HP', { value: 500, flags: ['drains'], unit: '' }),
   caReady: good('立即奥义', { flags: ['caReady'], turns: 1, uses: 1 }),
   chargeGainUp: good('奥义槽上升量 UP', percent(20, { chargeGain: 1 })),
   chargeRegen: good('每回合奥义槽上升', { value: 10, perTurn: 'charge', unit: '%' }),
+  crest: good('属性刻印', { turns: null }),
 
   /* ---------- 防守 ---------- */
   defUp: good('防御 UP', percent(30, { defense: 1 })),
   cut: good('全属性减伤', { ...percent(50, { cut: 1 }), turns: 1 }),
   elementCut: good('属性减伤', { ...percent(50, { cut: 1 }), turns: 1 }),
+  elementResist: good('属性伤害减轻', percent(20, { elementTaken: -1 })),
+  armored: good('有几率减伤', { value: 70, amount: 30, flags: ['armored'], unit: '%' }),
+  mitigation: good('每下伤害减少', { value: 2000, flags: ['mitigates'], unit: '' }),
+  absorb: good('吸收伤害', { value: 30, flags: ['absorbs'], turns: 1, unit: '%' }),
+  repel: good('减伤并反射', { value: 20, flags: ['repels'], uses: 3, unit: '%' }),
+  dodgeUp: good('回避率 UP', percent(20, { evade: 1 })),
+  counter: good('反击', { value: 200, flags: ['counters'], uses: 3, unit: '%' }),
   resistUp: good('弱体耐性 UP', percent(50, { resist: 1 })),
   hpUp: good('最大 HP UP', percent(20, { hp: 1 })),
   healingUp: good('回复量 UP', percent(20, { healing: 1 })),
+  healingCapUp: good('回复上限 UP', percent(20, { healingCap: 1 })),
   hostilityUp: good('敌对心 UP', percent(100, { hostility: 1 })),
   hostilityDown: good('敌对心 DOWN', percent(100, { hostility: -1 })),
+  fullHostility: good('单体攻击集中', { flags: ['taunts'], turns: 1 }),
   regen: good('再生', { value: 1000, perTurn: 'heal', unit: '' }),
+  revitalize: good('活性', { value: 500, perTurn: 'vigor', unit: '', text: 'HP 已满时奥义槽 +10%' }),
   nullify: good('伤害无效', { flags: ['nullify'], uses: 1 }),
   dodge: good('完全回避', { flags: ['dodge'], turns: 1 }),
   mirror: good('幻影', { flags: ['mirror'], uses: 1, turns: null }),
@@ -134,6 +186,7 @@ export const STATUS_BOOK = {
   cover: good('援护', { flags: ['cover'], turns: 1 }),
   coverAll: good('全体援护', { flags: ['cover', 'coverAll'], turns: 1 }),
   immune: good('弱体无效', { flags: ['immune'], uses: 1, turns: null }),
+  immuneAll: good('弱体完全无效', { flags: ['immune'], turns: 1 }),
   dispelGuard: good('驱散无效', { flags: ['dispelGuard'], uses: 1, turns: null }),
 
   /* ---------- 削弱 ---------- */
@@ -142,6 +195,9 @@ export const STATUS_BOOK = {
   elementAtkDown: bad('属性攻击下降', percent(20, { element: -1 })),
   elementDefDown: bad('属性防御下降', percent(20, { elementTaken: 1 })),
   multiDown: bad('连击率下降', percent(50, { da: -1, ta: -0.5 })),
+  daDown: bad('二连率下降', percent(30, { da: -1 })),
+  taDown: bad('三连率下降', percent(30, { ta: -1 })),
+  specialDown: bad('特殊技伤害下降', percent(20, { special: -1 })),
   resistDown: bad('弱体耐性下降', percent(20, { resist: -1 })),
   healingDown: bad('回复量下降', percent(50, { healing: -1 })),
   chargeGainDown: bad('奥义槽上升量下降', percent(50, { chargeGain: -1 })),
@@ -160,6 +216,13 @@ export const STATUS_BOOK = {
   suffocation: bad('窒息', { value: 10, perTurn: 'damage', unit: '%' }),
   waterPrison: bad('水牢', { value: 10, perTurn: 'damage', flags: ['noHeal'], mods: {}, unit: '%' }),
   doom: bad('绝命', { flags: ['doomed'], turns: 2 }),
+  corrosion: bad('侵蚀', { value: 5, perTurn: 'damage', mods: { resist: -1 }, unit: '%' }),
+  singed: bad('灼伤等级', { value: 10_000, perTurn: 'damage', unit: '', text: '等级越高每回合掉血越多' }),
+  toxicosis: bad('中毒等级', { value: 10_000, perTurn: 'damage', unit: '', text: '等级越高每回合掉血越多' }),
+  tune: bad('调律等级', { value: 10_000, perTurn: 'damage', unit: '', text: '等级越高每回合掉血越多' }),
+  glaciate: bad('冰冻等级', percent(5, { da: -1, ta: -1 })),
+  thunderstruck: bad('感电等级', percent(5, { da: -1, ta: -1 })),
+  foxflame: bad('狐火', { value: 10, perTurn: 'damage', mods: { miss: 1 }, unit: '%' }),
 
   /* ---------- 限制行动 ---------- */
   blind: bad('暗闇', percent(30, { miss: 1 })),
@@ -187,6 +250,8 @@ export const STATUS_BOOK = {
 
   /* ---------- 敌人专用 ---------- */
   fear: bad('恐惧', { flags: ['noCt'] }),
+  staredStiff: bad('蛇瞪', { ...percent(10, { taken: 1 }), flags: ['noSpecial', 'hesitates'], turns: 2 }),
+  onslaught: bad('视为 BREAK', { turns: 3 }),
   slow: bad('减速', { value: 1, flags: ['slows'], turns: 1, unit: ' 格 CT' }),
   gravity: bad('最大 CT 增加', { value: 1, flags: ['longCt'], unit: '' }),
   haste: good('高扬', { flags: ['haste'] }),

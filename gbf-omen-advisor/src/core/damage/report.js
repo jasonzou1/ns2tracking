@@ -96,11 +96,17 @@ export function viewResult({ now, next, isChanged }, conditions, hpMax) {
 const describeFound = ({ count, low, high, isCapped, isRough }) =>
   [`${count} 次实战反推`, `${Math.round(low)}～${Math.round(high)}%`, isCapped ? '打满过上限' : '上限是猜的', isRough && '武器盘没认全'].filter(Boolean).join(' · ');
 
+/** 资料里除了主要那一下还打什么。 */
+const describeExtra = ({ hits, more = [], flat = 0 }) =>
+  [hits > 1 && `打 ${hits} 下`, ...more.map((part) => `另加 ${part.multiplier}%${part.hits > 1 ? ` × ${part.hits}` : ''}`), flat > 0 && `另加固定 ${formatCount(flat)}`].filter(Boolean);
+
 const BASIS_TEXT = { measured: '还反推不出来，先用实战平均', typical: '没有实战记录，按常见的猜', none: '不打伤害' };
 
 /** 倍率和上限是怎么知道的。 @param {{basis: import('./setup.js').Basis, found: import('./potency.js').Found|null}} strength */
-export function describeBasis({ basis, found }) {
-  if (basis === 'typed') return found ? `自己填的 · 反推是 ${found.multiplier}%` : '自己填的';
+export function describeBasis({ basis, found, potency }) {
+  const checked = found ? `反推是 ${found.multiplier}%` : null;
+  if (basis === 'typed') return ['自己填的', checked].filter(Boolean).join(' · ');
+  if (basis === 'library') return ['资料', ...describeExtra(potency), checked].filter(Boolean).join(' · ');
   return basis === 'inferred' ? describeFound(found) : BASIS_TEXT[basis];
 }
 
