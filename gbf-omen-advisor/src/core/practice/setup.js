@@ -2,10 +2,11 @@
  * 编队：把角色、武器盘、召唤石合成每个队员的攻击、HP 和各项加成，再加上敌人，就是战斗引擎要的 Setup。
  *
  * 每个队员的攻击 = 自己的 + 全部武器的 + 主召唤和副召唤的；HP 也一样，再乘上武器技能的 HP 加成。
- * 好友召唤石只提供加护和召唤，数值不计入。武器技能只对同属性的队员有用。
+ * 好友召唤石只提供加护和召唤，数值不计入。武器技能没写对谁有用的，只对同属性的队员有用。
  */
 import { SKILL_LEVELS, WEAPON_SKILLS, amountsOf } from '../../data/weapon-skills.js';
-import { adjust } from '../damage/bonuses.js';
+import { adjust, BONUSES } from '../damage/bonuses.js';
+import { belongs } from './effects.js';
 import { STATUS_BOOK } from './status-book.js';
 
 /** 前排 4 个，后备 2 个。 */
@@ -23,6 +24,7 @@ const SUPPORT = SUMMON_SLOTS - 1;
  * @property {(string|null)[]} summons 主召唤、副召唤 4 个、好友召唤
  * @property {'weapons'|'totals'} grid 按武器盘算，还是直接用合计
  * @property {Totals} totals
+ * @property {10|15|20} [skillLevel] 资料库里的武器，技能当作几级
  * @property {Record<number, {attack?: number, hp?: number}>} typed 按游戏里显示的数值填的攻击和 HP
  *
  * @typedef {object} Totals 不排武器，直接填合计
@@ -31,7 +33,7 @@ const SUPPORT = SUMMON_SLOTS - 1;
  * @property {number} hp
  * @property {import('../damage/bonuses.js').Totals} bonuses
  *
- * @typedef {object} Catalog 能选的东西，都按编号查
+ * @typedef {object} Catalog 能选的东西，都按编号查，见 catalog.js
  * @property {Record<string, object>} characters
  * @property {Record<string, object>} weapons
  * @property {Record<string, object>} summons
@@ -51,6 +53,7 @@ const SUPPORT = SUMMON_SLOTS - 1;
  * @property {Options} options
  */
 
+export const DEFAULT_SKILL_LEVEL = 15;
 /** @type {Options} */
 export const DEFAULT_OPTIONS = { foeHpPercent: 100, startCharge: 0, othersDamage: 0, potions: { green: 3, blue: 1 }, turnSeconds: 20 };
 
@@ -69,28 +72,39 @@ export function aurasFor(element, summons) {
 
 const skillOf = (id) => WEAPON_SKILLS.find((skill) => skill.id === id);
 
+/** 对这个队员有用的武器技能。没写对谁有用的，只对和武器同属性的队员有用。 */
+const skillsFor = (unit, weapons) =>
+  weapons.flatMap((weapon, slot) =>
+    (weapon?.skills ?? []).filter(({ among, isMainOnly }) => (!isMainOnly || slot === 0) && (among ? among.every((who) => belongs(unit, who)) : weapon.element === unit.element)),
+  );
+
 /** 一个武器技能加多少；效果量表里没有这个技能等级时，用低一级的数。 */
-function amountsFrom({ use, level, aura: kind, mods = {} }, aura, hpPercent) {
+function amountsFrom({ use, effects, level, aura: kind, mods = {} }, { aura, hpPercent, skillLevel }) {
   const boost = kind ? 1 + aura[kind] / 100 : 1;
   const own = Object.fromEntries(Object.entries(mods).map(([key, value]) => [key, value * boost]));
-  if (!use) return own;
-  const known = SKILL_LEVELS.filter((other) => other <= level)
+  const listed = use ? skillOf(use) : effects && { aura: kind, effects };
+  if (!listed) return own;
+  const known = SKILL_LEVELS.filter((other) => other <= (level ?? skillLevel))
     .reverse()
-    .map((other) => amountsOf(skillOf(use), { level: other, hpPercent, aura }))
+    .map((other) => amountsOf(listed, { level: other, hpPercent, aura }))
     .find(Boolean);
   return { ...known, ...own };
 }
 
-/** 武器技能和加护合计。叠到上限的不再增加。 */
-function gridBonuses(weapons, aura, hpPercent) {
+/**
+ * 武器技能和加护合计。
+ * @returns {{bonuses: import('../damage/bonuses.js').Totals, others: Record<string, number>}}
+ *   bonuses 是伤害公式里的，叠到上限的不再增加；others 是最大 HP、防御、弱体耐性这些
+ */
+function sumGrid(skills, at) {
   let bonuses = {};
-  let hp = 0;
-  for (const amounts of [aura.mods, ...weapons.flatMap(({ skills }) => skills).map((skill) => amountsFrom(skill, aura, hpPercent))]) {
-    const { hp: more = 0, ...rest } = amounts;
-    hp += more;
-    bonuses = adjust(bonuses, rest);
+  const others = {};
+  for (const amounts of [at.aura.mods, ...skills.map((skill) => amountsFrom(skill, at))]) {
+    const entries = Object.entries(amounts);
+    bonuses = adjust(bonuses, Object.fromEntries(entries.filter(([key]) => BONUSES[key])));
+    for (const [key, value] of entries) if (!BONUSES[key]) others[key] = (others[key] ?? 0) + value;
   }
-  return { bonuses, hp };
+  return { bonuses, others };
 }
 
 /** 浑身、背水随 HP 变，每个 HP 百分比只算一次。 */
@@ -123,26 +137,25 @@ export function composeTeam(team, catalog) {
   const units = pickAll('characters', team.members).flatMap((character, slot) => {
     if (!character) return [];
     const isLeader = slot === 0;
-    const element = character.element === 'any' ? mainElement : character.element;
+    // 主角擅长什么看职业，这里不知道职业，当作擅长手上拿的主手武器。
+    const kinds = isLeader && weapons[0]?.kind ? [...character.kinds, weapons[0].kind] : character.kinds;
+    const unit = { ...character, slot, leader: isLeader, element: character.element === 'any' ? mainElement : character.element, kinds };
     const typed = team.typed[slot] ?? {};
-    const aura = aurasFor(element, summons);
-    const useful = weapons.filter((weapon) => weapon?.element === element);
-    const grid = isTotals ? null : gridBonuses(useful, aura, 100);
-    const [attack, hp] = isTotals
-      ? [team.totals.attack, team.totals.hp]
-      : [character.attack + total(weapons, 'attack') + total(own, 'attack'), (character.hp + total(weapons, 'hp') + total(own, 'hp')) * (1 + grid.hp / 100)];
+    // 主角的奥义由主手武器决定。
+    const ca = (isLeader && !isTotals && weapons[0]?.ca) || character.ca;
+    if (isTotals) return { ...unit, ca, attack: typed.attack ?? team.totals.attack, hp: typed.hp ?? team.totals.hp, bonusesAt: () => team.totals.bonuses };
+
+    const skills = skillsFor(unit, weapons);
+    const at = { aura: aurasFor(unit.element, summons), skillLevel: team.skillLevel ?? DEFAULT_SKILL_LEVEL };
+    const { hp: hpUp = 0, ...mods } = sumGrid(skills, { ...at, hpPercent: 100 }).others;
+    const sum = (key) => character[key] + total(weapons, key) + total(own, key);
     return {
-      ...character,
-      slot,
-      leader: isLeader,
-      element,
-      // 主角擅长什么看职业，这里不知道职业，当作擅长手上拿的主手武器。
-      kinds: isLeader && weapons[0]?.kind ? [...character.kinds, weapons[0].kind] : character.kinds,
-      attack: Math.round(typed.attack ?? attack),
-      hp: Math.round(typed.hp ?? hp),
-      // 主角的奥义由主手武器决定。
-      ca: (isLeader && !isTotals && weapons[0]?.ca) || character.ca,
-      bonusesAt: isTotals ? () => team.totals.bonuses : remember((percent) => gridBonuses(useful, aura, percent).bonuses),
+      ...unit,
+      ca,
+      attack: Math.round(typed.attack ?? sum('attack')),
+      hp: Math.max(1, Math.round(typed.hp ?? sum('hp') * (1 + hpUp / 100))),
+      bonusesAt: remember((hpPercent) => sumGrid(skills, { ...at, hpPercent }).bonuses),
+      traits: Object.keys(mods).length > 0 ? [...character.traits, { name: '武器盘和加护', target: 'self', mods }] : character.traits,
     };
   });
   return { units, summons: summons.filter(Boolean), weapons, element: mainElement };

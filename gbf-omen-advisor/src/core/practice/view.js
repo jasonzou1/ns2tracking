@@ -2,15 +2,17 @@
  * 战斗画面要显示的内容：把战况整理成文字和数字，界面只管摆出来。
  */
 import { describeNeed, formatCount, formatValue } from '../labels.js';
-import { describeCancel, describeMark, describeMoment, describeOutcome, describeRule } from './describe.js';
-import { statusName } from './conditions.js';
-import { describeEffects } from './effects.js';
+import { describeCancel, describeMark, describeMods, describeMoment, describeOutcome, describeRule } from './describe.js';
+import { describeWhen, statusName } from './conditions.js';
+import { amongLabel, belongs, describeEffects, TARGETS, UNIT_EVENTS } from './effects.js';
 import { inRange } from '../guide.js';
+import { contentOf } from './battle/allies.js';
 import { ally, foe, openFight } from './battle/fight.js';
 import { refusal } from './battle/index.js';
 import { levelText } from './battle/levels.js';
 import { amountOf, conditionsOf, ctMaxOf } from './battle/omens.js';
 import { hpMaxOf, hpPercentOf, strengthOf } from './battle/values.js';
+import { FLAGS } from './status-book.js';
 
 /** 只查数值，不推进战斗。 */
 const lookAt = (setup, state) => openFight(setup, state, { record: false, stage: 'command' });
@@ -122,29 +124,91 @@ function viewFoe(fight, index) {
 
 /* ---------- 我方 ---------- */
 
-/** 要选一名队员的效果。 */
-const needsTarget = (effects) => effects.some(({ target }) => target === 'ally');
-const noteOf = (effects) => effects.flatMap(({ type, text }) => (type === 'note' ? [text] : []));
-const linesOf = (effects, statuses) => describeEffects(effects.filter(({ type }) => type !== 'note'), statuses);
+/** 去掉只是说明的，剩下真正会发生的。 */
+const working = (effects) =>
+  effects.flatMap((effect) => {
+    if (effect.type === 'note' || effect.type === 'remark') return [];
+    if (!effect.effects) return [effect];
+    const inner = working(effect.effects);
+    return inner.length > 0 ? [{ ...effect, effects: inner }] : [];
+  });
 
-function viewSkill({ setup, state }, unit, index) {
+/** 某一类说明的文字，带上它在哪种条件下才有用。 @param {'note'|'remark'} type */
+const textsOf = (effects, type, statuses, occasion = []) =>
+  effects.flatMap((effect) => {
+    const when = [...occasion, ...describeWhen(effect.when, statuses)];
+    if (effect.effects) return textsOf(effect.effects, type, statuses, when);
+    return effect.type === type ? [when.length > 0 ? `${when.join('，')}：${effect.text}` : effect.text] : [];
+  });
+
+/** 一串效果的说明：会发生什么、补充说明、哪些没有模拟。 */
+const viewEffects = (effects, statuses) => ({ lines: describeEffects(working(effects), statuses), remarks: textsOf(effects, 'remark', statuses), unknown: textsOf(effects, 'note', statuses) });
+
+const flat = (effects) => effects.flatMap((effect) => (effect.effects ? flat(effect.effects) : effect));
+
+/** 要先选一名队员的，能选前排的哪几个；不用选就是 null。 */
+function targetsFor({ setup, state }, effects) {
+  const picked = flat(effects).filter(({ target }) => target === 'ally');
+  if (picked.length === 0) return null;
+  return state.front.filter((index) => index !== null && state.units[index].hp > 0 && picked.some(({ among }) => belongs(setup.units[index], among)));
+}
+
+function viewSkill(fight, unit, index) {
+  const { setup, state } = fight;
   const skill = setup.units[unit].skills[index];
   const { recasts, used } = state.units[unit];
+  const command = { type: 'skill', unit, skill: index };
+  const { name, effects, text } = contentOf(fight, unit, index, null);
   return {
-    command: { type: 'skill', unit, skill: index },
-    name: skill.name,
+    command,
+    name,
     type: skill.type,
     image: skill.image,
     recast: recasts[index],
     recastMax: skill.recast,
     usesLeft: skill.uses === undefined ? null : skill.uses - used[index],
-    reason: refusal(setup, state, { type: 'skill', unit, skill: index }),
-    needsTarget: needsTarget(skill.effects),
-    lines: linesOf(skill.effects, setup.statuses),
-    unknown: noteOf(skill.effects),
-    /** 效果是按说明文字推测的，附上原文好核对。 */
-    original: skill.isGuessed ? skill.text : '',
+    reason: refusal(setup, state, command),
+    targets: targetsFor(fight, effects),
+    ...viewEffects(effects, setup.statuses),
+    /** 按下去之后要从几种效果里选一种。 */
+    choices: (skill.choices ?? []).map((choice, i) => ({
+      command: { ...command, choice: i },
+      name: choice.name,
+      targets: targetsFor(fight, [...effects, ...choice.effects]),
+      ...viewEffects(choice.effects, setup.statuses),
+    })),
+    original: text ?? skill.text ?? '',
   };
+}
+
+function viewCa({ name, text = '', multiplier, cap, effects, ...power }, statuses) {
+  const main = multiplier > 0 ? [{ type: 'damage', target: 'foe', multiplier, cap, ...power }] : [];
+  return { name, ...viewEffects([...main, ...effects], statuses), original: text };
+}
+
+const limitText = ({ total, perTurn }) => (total ? `（整场最多 ${total} 次）` : perTurn ? `（每回合最多 ${perTurn} 次）` : '');
+
+/** 被动技能：什么时候发动什么、常驻的加成，和没有模拟的部分。同一个被动的写在一起。 */
+function viewPassives({ passives, traits, unread = [] }, statuses) {
+  const groups = new Map();
+  const groupOf = (name) => {
+    if (!groups.has(name)) groups.set(name, { name, lines: [], remarks: [], unknown: [] });
+    return groups.get(name);
+  };
+  for (const { name, on, when, limit, effects } of passives) {
+    const { lines, remarks, unknown } = viewEffects(effects, statuses);
+    const group = groupOf(name);
+    if (lines.length > 0) group.lines.push(`${[UNIT_EVENTS[on], ...describeWhen(when, statuses)].join('，')}${limitText(limit)}：${lines.join('；')}`);
+    group.remarks.push(...remarks);
+    group.unknown.push(...unknown);
+  }
+  for (const { name, when, target, among, mods = {}, flags = [] } of traits) {
+    const changes = [...describeMods(mods), ...flags.map((flag) => FLAGS[flag])];
+    const whom = [target !== 'self' && TARGETS[target], among && amongLabel(among)].filter(Boolean).join('、');
+    if (changes.length > 0) groupOf(name).lines.push([...describeWhen(when, statuses), `${whom && `${whom}：`}${changes.join('、')}`].join('，'));
+  }
+  for (const { name, lines } of unread) groupOf(name).unknown.push(...lines);
+  return [...groups.values()];
 }
 
 function viewUnit(fight, index) {
@@ -169,12 +233,13 @@ function viewUnit(fight, index) {
     guardReason: refusal(setup, state, { type: 'guard', unit: index, on: true }),
     statuses: statusesOf(fight, body),
     skills: spec.skills.map((_, skill) => viewSkill(fight, index, skill)),
-    ca: { name: spec.ca.name, lines: [`造成 ${spec.ca.multiplier}% 伤害（上限约 ${formatCount(spec.ca.cap)}）`, ...linesOf(spec.ca.effects, setup.statuses)] },
-    passives: spec.passives.map(({ name, on, when, limit, effects }) => ({ name, on, when, limit, lines: linesOf(effects, setup.statuses) })),
+    ca: viewCa(spec.ca, setup.statuses),
+    passives: viewPassives(spec, setup.statuses),
   };
 }
 
-function viewSummon({ setup, state }, index) {
+function viewSummon(fight, index) {
+  const { setup, state } = fight;
   const { name, element, image, id, call } = setup.summons[index];
   const { recast, isSpent } = state.summons[index];
   return {
@@ -186,9 +251,8 @@ function viewSummon({ setup, state }, index) {
     recast,
     isSpent,
     reason: refusal(setup, state, { type: 'summon', index }),
-    needsTarget: needsTarget(call.effects),
-    lines: linesOf(call.effects, setup.statuses),
-    unknown: noteOf(call.effects),
+    targets: targetsFor(fight, call.effects),
+    ...viewEffects(call.effects, setup.statuses),
     original: call.text ?? '',
   };
 }

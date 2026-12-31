@@ -99,6 +99,25 @@ const readWeapon = ({ name, ca, skills }) => {
   return { ca: ca && { name: ca.name, versions, best: versions.length > 0 ? bestVersion(versions) : null }, skills: skills.map(readWeaponSkill) };
 };
 
+/** 按擅长的武器起作用、和属性无关的武器，六种属性的技能是一样的，但资料里往往只有一页写全了。 */
+const ELEMENT_TAIL = /_\((?:Fire|Water|Earth|Wind|Light|Dark)\)$/;
+const ANY_ELEMENT = /\b(?:fire|water|earth|wind|light|dark)\b/i;
+
+/** @param {{id: string, skills: {name: string, text: string}[]}[]} weapons @returns {(weapon: object) => object} 从写得最全的那一页补上技能 */
+function completer(weapons) {
+  const fullest = new Map();
+  for (const { id, skills } of weapons) {
+    if (!ELEMENT_TAIL.test(id) || skills.some(({ text }) => ANY_ELEMENT.test(text))) continue;
+    const family = id.replace(ELEMENT_TAIL, '');
+    if (skills.length > (fullest.get(family)?.length ?? 0)) fullest.set(family, skills);
+  }
+  return (weapon) => {
+    const skills = fullest.get(weapon.id.replace(ELEMENT_TAIL, '')) ?? [];
+    const isSame = skills.length > weapon.skills.length && weapon.skills.every(({ name }) => skills.some((other) => other.name === name));
+    return isSame ? { ...weapon, skills } : weapon;
+  };
+}
+
 /** 没有条件的伤害一共打几下；不打伤害是 0。 */
 export const hitsIn = (effects) =>
   effects.reduce((sum, { type, target, when, hits = 1, effects: inner = [] }) => {
@@ -123,7 +142,8 @@ export function createLibrary(data) {
   };
   const index = (kind) => new Map(data[kind].map((entry) => [entry.id, entry]));
   const books = { characters: index('characters'), weapons: index('weapons'), summons: index('summons') };
-  const readers = { characters: readCharacter, weapons: readWeapon, summons: (summon) => readSummon(summon, { name: summon.name }) };
+  const complete = completer(data.weapons);
+  const readers = { characters: readCharacter, weapons: (weapon) => readWeapon(complete(weapon)), summons: (summon) => readSummon(summon, { name: summon.name }) };
 
   /** 找一件东西，没有是 null。 @param {'characters'|'weapons'|'summons'} kind */
   const find = (kind, id) => books[kind].get(id) ?? null;

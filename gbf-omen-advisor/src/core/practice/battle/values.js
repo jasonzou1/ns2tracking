@@ -135,11 +135,10 @@ export function holds(fight, by, when = {}, { cast = 1, charge = bodyOf(fight, b
   const { hpBelow = 100, hpAbove = 0, status, foeStatus, foeLevel, foeMode, foeDebuffs = 0, buffs = 0, chargeAbove = 0, level, spend, every = 1, from = 1, chance = 100 } = when;
   const enemy = by.side === 'foe' ? by.index : targetFoe(fight);
   const { turn } = fight.state;
-  const hp = Math.ceil(hpPercentOf(fight, by));
   return (
     when.text === undefined &&
-    hp <= hpBelow &&
-    hp >= hpAbove &&
+    // 没写 HP 条件时不能去看 HP：加最大 HP 的被动也要问条件满不满足，会绕成一圈。
+    (when.hpBelow === undefined && when.hpAbove === undefined ? true : isWithin(Math.ceil(hpPercentOf(fight, by)), { min: hpAbove, max: hpBelow })) &&
     (!status || isWithin(levelIn(fight, by, when), level?.name ? undefined : level)) &&
     (!level?.name || isInLevel(fight, enemy, level)) &&
     (!foeStatus || isWithin(levelIn(fight, foe(enemy), { status: foeStatus }), foeLevel)) &&

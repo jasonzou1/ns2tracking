@@ -125,7 +125,8 @@ export function actFoe(fight, index) {
     special(fight, index);
     return;
   }
-  const move = isPending && specOf(fight, who).moves[omen.move];
-  if (move && !move.lasting.attacks) openFrame(fight, 'foeAttack', `「${move.name}」持续中`, who);
+  // 不能放特殊技时，不持续的预兆先留着，这回合改成普攻。
+  const { name, lasting } = isPending ? specOf(fight, who).moves[omen.move] : {};
+  if (lasting && !lasting.attacks) openFrame(fight, 'foeAttack', `「${name}」持续中`, who);
   else normalAttack(fight, index);
 }

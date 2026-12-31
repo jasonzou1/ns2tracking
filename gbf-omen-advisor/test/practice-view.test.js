@@ -48,7 +48,7 @@ describe('练习场：战斗画面的内容', () => {
     const [first, second] = look(battle).front;
     assert.deepEqual(first.skills[0].lines, ['敌人：造成 5 次 200% 伤害（每次上限约 1,000,000）']);
     assert.equal(first.skills[0].reason, '还要等 5 回合');
-    assert.deepEqual([first.skills[1].needsTarget, first.skills[1].reason], [true, null]);
+    assert.deepEqual([first.skills[0].targets, first.skills[1].targets, first.skills[1].reason], [null, [0, 1, 2, 3], null]);
     assert.deepEqual([second.skills[0].lines, second.skills[0].unknown], [['我方全体：攻击 UP 30%，3 回合'], ['还有一段没模拟']]);
   });
 

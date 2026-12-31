@@ -23,6 +23,9 @@ function currentOmen(state) {
   return { index, omen: omen && !omen.cancelled && omen.progress.length > 0 ? omen : null };
 }
 
+/** 要从几种效果里选的，每一种都试。 */
+const skillCommands = (unit, skill, { choices }) => (choices ? choices.map((_, choice) => ({ type: 'skill', unit, skill, choice })) : [{ type: 'skill', unit, skill }]);
+
 /**
  * 每个现在能用的技能、召唤、FC，能把预兆推进多少。
  * @returns {{command: object, gains: number[], cancels: number}[]} gains 和预兆的条件一一对应，cancels 是解掉的机会
@@ -31,7 +34,7 @@ export function previewSkills(setup, state) {
   const { index, omen } = currentOmen(state);
   if (!omen) return [];
   const commands = [
-    ...state.front.flatMap((unit) => (unit === null ? [] : setup.units[unit].skills.map((_, skill) => ({ type: 'skill', unit, skill })))),
+    ...state.front.flatMap((unit) => (unit === null ? [] : setup.units[unit].skills.flatMap((spec, skill) => skillCommands(unit, skill, spec)))),
     ...setup.summons.map((_, summon) => ({ type: 'summon', index: summon })),
     { type: 'fatalChain' },
   ];

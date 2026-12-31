@@ -51,7 +51,8 @@ function provoke(fight, type) {
 
 /**
  * 现在按下去会发动什么：会变的技能看现在是哪一种，要从几种里选的看选了哪个。
- * @returns {{name: string, effects: object[]}}
+ * @param {number|null} [choice] null 是还没选，只看不管选哪个都有的部分
+ * @returns {{name: string, text?: string, effects: object[]}}
  */
 export function contentOf(fight, unit, index, choice = 0) {
   const who = ally(unit);
