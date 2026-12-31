@@ -38,6 +38,14 @@ describe('战斗回放统计', () => {
     assert.equal(actors.get(0).swings, 3);
   });
 
+  it('普攻记下哪些数字是同一击的，分成几条指令、再攻击一次都不会混在一起', () => {
+    const swingsOf = (scenario) => tallyScenario(scenario, 'attack').actors.get(0).dealt.toward(0).hits.map(({ swing }) => swing);
+    assert.deepEqual(swingsOf([attack(0, 2, 2), attack(0, 1, 2)]), [1, 1, 2, 2, 3, 3]);
+    const part = (index) => ({ cmd: 'attack', from: 'player', pos: 0, damage: { [index]: [hit(1)] }, total_attack_num: 3 });
+    assert.equal(new Set(swingsOf([part(0), part(1), part(2), attack(0, 3)])).size, 6);
+    assert.deepEqual(swingsOf([{ ...attack(0, 1), companion_weapon_flag: true }]), [undefined], '不是本人打的');
+  });
+
   it('奥义和奥义连锁分开记', () => {
     const scenario = [
       chargeAttack(0, 5_000_000),

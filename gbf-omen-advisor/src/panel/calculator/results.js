@@ -41,9 +41,12 @@ const renderChanges = (changes, ui) =>
     h('button', { type: 'button', dataset: { focusKey: 'calc-clear' }, onclick: ui.clearChanges }, '取消改动'),
   );
 
+const renderSkills = (skills) =>
+  table(['技能', '用一次'], skills.map(({ owner, name, damage, isCapped }) => [[h('span', { className: 'muted' }, owner), ' ', name], capped(damage, isCapped)]));
+
 /** `records` 和 `teams` 只在展开时才算，没展开时是 null。 */
 export function renderDetails(result, { records, teams, canCompare }, ui) {
-  const { range, members, chain, advice, missing, changes } = result;
+  const { range, members, skills, chain, advice, missing, changes } = result;
   const rows = members.map(({ name, hit, isCapped, ca, isCaCapped, total, share }) => [name, capped(hit, isCapped), capped(ca, isCaCapped), total, share]);
   if (chain) rows.push(['奥义连锁', '', '', chain.total, chain.share]);
   return card(
@@ -54,6 +57,7 @@ export function renderDetails(result, { records, teams, canCompare }, ui) {
     table(['角色', '普攻一下', '奥义一次', '合计', '占比'], rows),
     h('p', { className: 'advice' }, advice),
     missing.map((text) => h('p', { className: 'note' }, text)),
+    skills.length > 0 && foldable(ui, 'calc-skills', '每个技能打多少', renderSkills(skills)),
     foldable(ui, 'calc-records', '和实战对照', records && renderRecords(records)),
     canCompare && foldable(ui, 'calc-teams', '和别的队伍比', teams && renderTeams(teams)),
   );
@@ -104,5 +108,33 @@ export function renderRanking({ useful, useless }, { level, hpPercent }, unknown
     ),
     h('ul', { className: 'gains-list' }, useful.map((skill) => renderSkillGain(skill, ui))),
     useless && h('p', { className: 'note' }, `没有效果的：${useless}。`),
+  );
+}
+
+/* ---------- 倍率记录 ---------- */
+
+/** 从实战反推出来的倍率，每个角色一个折叠区。没展开的 `rows` 是 null。 */
+export function renderKnown(characters, ui) {
+  const rowsOf = (rows) => rows.map(({ name, multiplier, cap, basis }) => [[name, h('br', {}), h('span', { className: 'muted' }, basis)], multiplier, cap]);
+  return card(
+    'known',
+    h('h2', {}, '倍率记录'),
+    h(
+      'p',
+      { className: 'detail' },
+      '战斗里打出的伤害会自动拿来反推倍率，新角色也一样：打过普攻，再放一次奥义或用一次技能就有。',
+    ),
+    characters.length === 0 && h('p', { className: 'note' }, '现在还没有记录。'),
+    characters.map(({ id, name, titles, rows }) =>
+      foldable(
+        ui,
+        `calc-known:${id}`,
+        h('span', {}, h('strong', {}, name), ' ', h('span', { className: 'muted' }, titles)),
+        rows && table(['', '倍率', '上限'], rowsOf(rows), { className: 'strengths' }),
+      ),
+    ),
+    characters.some(({ rows }) => rows?.some(({ isRough }) => isRough)) &&
+      h('p', { className: 'warn' }, '「武器盘没认全」的倍率会偏高，因为武器技能的加成也混在里面。在「武器盘」里指定那几项合计是什么，就会重新算。'),
+    h('p', { className: 'note' }, '伤害离上限越远，倍率看得越清楚；一直打满的话只看得出上限。想测准一个角色，可以带弱一点的武器盘打训练木人。'),
   );
 }

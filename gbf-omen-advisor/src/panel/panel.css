@@ -466,9 +466,26 @@ input::placeholder {
   width: 27%;
 }
 
-.weapons td input {
+.weapons td input,
+.strengths td input {
   width: 100%;
   text-align: right;
+}
+
+/* 奥义和技能的倍率，名字下面写着是怎么知道的 */
+.strengths {
+  margin-top: 8px;
+}
+
+.strengths td {
+  width: 23%;
+}
+
+.strengths tbody .muted {
+  font-size: 12px;
+  /* 只在标点和空格处换行，不把词拆开 */
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
 .icons select {

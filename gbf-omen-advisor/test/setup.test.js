@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { choicesOf, composeSetups, editsFor, IRRELEVANT, traitsKey } from '../src/core/damage/setup.js';
+import { IRRELEVANT } from '../src/core/damage/bonuses.js';
+import { choicesOf, composeSetups, editsFor } from '../src/core/damage/setup.js';
 import { createLearned } from '../src/core/learner.js';
 import { readParty } from '../src/core/party.js';
 import { deckResponse } from './fixtures.js';
 
 const party = readParty(deckResponse(), 1);
 const ICONS = { 'a.png': 'magna', 'b.png': 'cap' };
-const known = (extra = {}) => ({ icons: ICONS, roster: {}, traits: {}, learned: createLearned(), ...extra });
+const known = (extra = {}) => ({ icons: ICONS, roster: {}, traits: {}, potencies: { cas: {}, skills: {} }, inferred: () => null, learned: createLearned(), ...extra });
 const compose = (edits = {}, extra = {}) => composeSetups(party, { ...editsFor(party), ...edits }, known(extra));
 
 describe('拼出计算器的输入', () => {
@@ -55,33 +56,58 @@ describe('拼出计算器的输入', () => {
     assert.deepEqual(editsFor(other, saved).lineup, { 1: '9' });
   });
 
-  it('可以换上见过的角色，带着他的技能和实战伤害', () => {
+  const SKILLS = [
+    { id: '71', name: '斬撃', text: '敵に火属性ダメージ/自分の奥義ゲージUP(20%)', iconType: 1, recastMax: 5 },
+    { id: '72', name: '鼓舞', text: '味方全体の攻撃UP', iconType: 3, recastMax: 7 },
+    { id: '73', name: '連撃', text: '敵に5回ダメージ', iconType: 1, recastMax: 3 },
+  ];
+  const ROSTER = { 9: { name: '新人', pid: '9_01', skills: SKILLS, at: 1 } };
+  const withNewcomer = (extra = {}) => compose({ lineup: { 1: '9', 2: '不存在' } }, { roster: ROSTER, ...extra }).now.members;
+
+  it('可以换上见过的角色，带着他的技能和填过的数值', () => {
+    const members = withNewcomer({ traits: { 9: { da: 40 } } });
+    assert.deepEqual(members.map(({ name }) => name), ['主角', '新人', '魔法使い', '射手']);
+    const { pid, da, ta, skills } = members[1];
+    assert.deepEqual([pid, da, ta], ['9_01', 40, 3]);
+    assert.deepEqual(skills.map(({ id, name, recastMax, charge }) => [id, name, recastMax, charge.self]), [['71', '斬撃', 5, 20], ['72', '鼓舞', 7, 0], ['73', '連撃', 3, 0]]);
+  });
+
+  it('奥义和技能的倍率：玩家填的优先，其次反推，再其次用实战平均，都没有就按常见的猜', () => {
     const learned = createLearned();
     const dealt = (value) => ({ hits: [{ value, source: 'skill' }] });
     learned.skills['71'] = { at: 1, samples: [dealt(1_000_000), dealt(3_000_000)] };
-    const skills = [
-      { id: '71', name: '斬撃', text: '敵に火属性ダメージ/自分の奥義ゲージUP(20%)', iconType: 1, recastMax: 5 },
-      { id: '72', name: '鼓舞', text: '味方全体の攻撃UP', iconType: 3, recastMax: 7 },
-      { id: '73', name: '連撃', text: '敵に5回ダメージ', iconType: 1, recastMax: 3 },
-    ];
-    const roster = { 9: { name: '新人', pid: '9_01', skills, at: 1 } };
-    const { now } = compose({ lineup: { 1: '9', 2: '不存在' } }, { roster, learned, traits: { 9: { da: 40 } } });
-    assert.deepEqual(now.members.map(({ name }) => name), ['主角', '新人', '魔法使い', '射手']);
-    const [, partner] = now.members;
-    assert.equal(partner.pid, '9_01');
-    assert.equal(partner.da, 40);
-    assert.equal(partner.ta, 3);
-    assert.deepEqual(partner.skills, [
-      { name: '斬撃', recastMax: 5, charge: { self: 20, party: 0 }, ta: null, instantCa: null, damage: 2_000_000, isUnknown: false },
-      { name: '鼓舞', recastMax: 7, charge: { self: 0, party: 0 }, ta: null, instantCa: null, damage: 0, isUnknown: false },
-      { name: '連撃', recastMax: 3, charge: { self: 0, party: 0 }, ta: null, instantCa: null, damage: 0, isUnknown: true },
+    const found = { multiplier: 80, low: 75, high: 85, cap: 100_000, isCapped: false, hits: 5, count: 2, isRough: false };
+    const inferred = (book, key) => (book === 'skills' && key === '73' ? found : null);
+    const strengthOf = (extra) => {
+      const { ca, skills } = withNewcomer({ learned, inferred, ...extra })[1];
+      return [ca, ...skills].map(({ basis, potency, damage = 0 }) => [basis, potency, damage]);
+    };
+    const typicalCa = ['typical', { multiplier: 450, cap: 1_685_000, hits: 1 }, 0];
+    assert.deepEqual(strengthOf(), [typicalCa, ['measured', null, 2_000_000], ['none', null, 0], ['inferred', { multiplier: 80, cap: 100_000, hits: 5 }, 0]]);
+
+    const typed = { cas: { 9: { cap: 2_020_000 } }, skills: { 71: { multiplier: 300 }, 73: { multiplier: 90, cap: 90_000 } } };
+    assert.deepEqual(strengthOf({ potencies: typed }), [
+      ['typed', { multiplier: 450, cap: 2_020_000, hits: 1 }, 0],
+      ['typed', { multiplier: 300, cap: 700_000, hits: 1 }, 0],
+      ['none', null, 0],
+      ['typed', { multiplier: 90, cap: 90_000, hits: 5 }, 0],
     ]);
+
+    const [, slash, , flurry] = strengthOf({ learned: createLearned(), inferred: () => null });
+    assert.deepEqual(slash, ['typical', { multiplier: 540, cap: 700_000, hits: 1 }, 0]);
+    assert.deepEqual([flurry[0], flurry[1].hits], ['typical', 5]);
+    assert.ok(flurry[1].cap < slash[1].cap);
+  });
+
+  it('用过但没有伤害的技能不当作会打伤害', () => {
+    const learned = createLearned();
+    learned.skills['73'] = { at: 1, samples: [{ hits: [] }] };
+    assert.equal(withNewcomer({ learned })[1].skills[2].basis, 'none');
   });
 
   it('主角的数值每支队伍分开记', () => {
-    assert.equal(traitsKey('leader', party), 'leader:1-11-3');
-    assert.equal(traitsKey('9', party), '9');
-    assert.equal(compose({}, { traits: { 'leader:1-11-3': { caMultiplier: 550 } } }).now.members[0].caMultiplier, 550);
+    const { da, ca } = compose({}, { traits: { 'leader:1-11-3': { da: 25 } }, potencies: { cas: { 'leader:1-11-3': { multiplier: 550 } }, skills: {} } }).now.members[0];
+    assert.deepEqual([da, ca.potency.multiplier], [25, 550]);
   });
 
   it('手动填写总是可选，填之前算不出攻击力', () => {

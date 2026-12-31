@@ -43,7 +43,9 @@ export function createLearned() {
   return { skills: {}, summons: {}, attacks: {}, cas: {}, chain: { samples: [] } };
 }
 
-const push = (samples, sample, limit) => [...samples, { ...sample, hits: sample.hits.slice(0, MAX_HITS_PER_SAMPLE) }].slice(-limit);
+/** 是第几击只在反推倍率时有用，不存。 */
+const trimHits = (hits) => hits.slice(0, MAX_HITS_PER_SAMPLE).map(({ swing, ...hit }) => hit);
+const push = (samples, sample, limit) => [...samples, { ...sample, hits: trimHits(sample.hits) }].slice(-limit);
 
 function record(learned, kind, id, sample, at) {
   if (!id) return;
@@ -86,7 +88,7 @@ export function learn(learned, outcome, at) {
 /* ---------- 取用 ---------- */
 
 /** 两组增减益有几个对不上。 */
-function differences(then, now) {
+export function differences(then, now) {
   const levels = (statuses) => new Map(statuses.map((status) => status.split('_', 2)));
   const [a, b] = [levels(then), levels(now)];
   return [...new Set([...a.keys(), ...b.keys()])].reduce((sum, id) => {

@@ -2,10 +2,10 @@
  * 「伤害计算」页：把数据、输入控件和结果接在一起。
  */
 import { adjust } from '../../core/damage/bonuses.js';
-import { viewRanking, viewRecords, viewResult, viewTeams } from '../../core/damage/report.js';
+import { viewKnown, viewRanking, viewRecords, viewResult, viewTeams } from '../../core/damage/report.js';
 import { h, replaceContent } from '../dom.js';
 import { renderBuffs, renderLineup, renderTarget, renderWeapons } from './form.js';
-import { renderDetails, renderRanking, renderSummary } from './results.js';
+import { renderDetails, renderKnown, renderRanking, renderSummary } from './results.js';
 import { derive, editsOf, openStore, put, save } from './store.js';
 
 /** 停止输入多久之后重新计算。排序要算很多遍，再晚一点，不打断输入。 */
@@ -23,8 +23,8 @@ export async function openCalculator(root) {
 
 async function start(root) {
   const summary = h('div', { className: 'summary', role: 'status' });
-  const [target, details, settings, ranking] = Array.from({ length: 4 }, () => h('div', {}));
-  root.replaceChildren(summary, target, details, settings, ranking);
+  const [target, details, settings, ranking, known] = Array.from({ length: 5 }, () => h('div', {}));
+  root.replaceChildren(summary, target, details, settings, ranking, known);
 
   /** 后台写入新数据之后要做的更新。战斗中每次行动都会写，切到别的页时先记着，不去拖慢那一页。 */
   let pending = null;
@@ -88,16 +88,16 @@ async function start(root) {
   }
 
   function showResult() {
-    const { setups, conditions, boss, listTeams } = current;
+    const { setups, conditions, boss, inferred, canCompare, listTeams } = current;
+    const isOpen = (id) => ui.openSections.has(id);
+    replaceContent(known, renderKnown(viewKnown({ ...model, inferred }, (id) => isOpen(`calc-known:${id}`)), ui));
     const result = setups.next.attack ? viewResult(setups, conditions, boss?.hp[0] ?? null) : null;
     replaceContent(summary, ...renderSummary(result, conditions.turns).filter(Boolean));
     if (!result) return details.replaceChildren();
-    const isOpen = (id) => ui.openSections.has(id);
-    const teams = listTeams();
     const extras = {
       records: isOpen('calc-records') ? viewRecords(setups.next, conditions, model.learned) : null,
-      teams: isOpen('calc-teams') ? viewTeams(teams, conditions) : null,
-      canCompare: teams.length > 1,
+      teams: isOpen('calc-teams') ? viewTeams(listTeams(), conditions) : null,
+      canCompare,
     };
     replaceContent(details, renderDetails(result, extras, ui));
   }

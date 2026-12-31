@@ -8,7 +8,7 @@ import { amountsOf, WEAPON_SKILLS } from '../src/data/weapon-skills.js';
 
 const near = (actual, expected, tolerance) =>
   assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} 应该接近 ${expected}（±${tolerance}）`);
-const member = (extra = {}) => ({ id: 'x', name: '角色', power: 100, da: 0, ta: 0, caMultiplier: 450, caCurve: 'ca', charge: 0, skills: [], ...extra });
+const member = (extra = {}) => ({ id: 'x', name: '角色', power: 100, da: 0, ta: 0, charge: 0, ca: { potency: { multiplier: 450, cap: 1_685_000 } }, skills: [], ...extra });
 const CONDITIONS = { matchup: 'even', defense: 10, defenseDown: 0, buffs: {}, turns: 1 };
 const run = (setup, conditions = {}) => calculate({ attack: 10_000, weapons: {}, members: [member()], ...setup }, { ...CONDITIONS, ...conditions });
 
@@ -110,13 +110,26 @@ describe('伤害计算', () => {
     assert.equal(run({ attack: 6_000_000 }).members[0].hit, 445_000);
   });
 
-  it('技能转好就用，伤害用给定的数值，对攻击阶段的帮助也算', () => {
-    const skill = { damage: 5_000, recastMax: 2, charge: { self: 100, party: 0 }, ta: null, instantCa: null };
+  it('技能转好就用，不知道倍率时用给定的伤害，对攻击阶段的帮助也算', () => {
+    const skill = { potency: null, damage: 5_000, recastMax: 2, charge: { self: 100, party: 0 }, ta: null, instantCa: null };
     const { members } = run({ members: [member({ skills: [skill] })] }, { turns: 3 });
     assert.equal(members[0].skill, 10_000);
     // 第 1、3 回合用技能充满奥义槽并放掉，第 2 回合普攻。
     near(members[0].ca, 9_000, 200);
     near(members[0].attack, 1_000, 20);
+  });
+
+  it('知道倍率的技能按公式算，每一下各自衰减', () => {
+    const skill = { potency: { multiplier: 300, cap: 81_000, hits: 4 }, damage: 0, recastMax: 9, charge: { self: 0, party: 0 }, ta: null, instantCa: null };
+    const useOf = (attack, weapons = {}) => run({ attack, weapons, members: [member({ skills: [skill] })] }).members[0].skillUses[0];
+    assert.equal(useOf(10_000).damage, 4 * 3_000);
+    assert.equal(useOf(10_000, { skillDamage: 20 }).damage, 4 * 3_600);
+    assert.equal(run({ members: [member({ skills: [skill] })] }).members[0].skill, 4 * 3_000);
+    // 一下 81,000 就到上限，远远超出时也多不了多少。
+    const capped = useOf(2_000_000);
+    assert.ok(capped.reach > 1);
+    near(capped.damage, 4 * 85_000, 8_000);
+    near(useOf(2_000_000, { skillCap: 50 }).damage / capped.damage, 1.47, 0.03);
   });
 });
 

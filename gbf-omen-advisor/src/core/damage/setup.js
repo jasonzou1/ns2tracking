@@ -3,17 +3,16 @@
  */
 import { measure } from '../contribution.js';
 import { average } from '../learner.js';
-import { LEADER } from '../party.js';
+import { fingerprint, LEADER, traitsKey } from '../party.js';
 import { parseSkill } from '../skill-parser.js';
+import { readEffects } from './bonuses.js';
 import { solveEstimate } from './calculator.js';
+import { typicalPotency } from './infer.js';
 
 const DAMAGE = { kind: 'damage', source: 'any' };
 
 /** 不知道的先按常见的 SSR 角色算，玩家可以改。 */
-export const TYPICAL_TRAITS = { power: 100, da: 7, ta: 3, caMultiplier: 450, caCurve: 'ca', charge: 0 };
-
-/** 图标被指定为「和伤害无关」。 */
-export const IRRELEVANT = 'none';
+export const TYPICAL_TRAITS = { power: 100, da: 7, ta: 3, charge: 0 };
 
 /** 没读过编队页时，全部手动填写。 */
 const BLANK_PARTY = {
@@ -44,10 +43,15 @@ export const choicesOf = (parties) => [...parties, BLANK_PARTY];
  * @property {Record<string, string>} icons 图标 → 它是哪一项加成，见 bonuses.js
  * @property {Record<string, import('../party.js').Character>} roster
  * @property {Record<string, Partial<typeof TYPICAL_TRAITS>>} traits 玩家填过的角色数值，键见 traitsKey
+ * @property {Record<'cas'|'skills', Record<string, Partial<Potency>>>} potencies 玩家填过的倍率和上限，键同反推的线索
+ * @property {ReturnType<ReturnType<typeof import('./potency.js').createInference>>} inferred 实战反推的倍率
  * @property {import('../learner.js').Learned} learned
+ *
+ * @typedef {import('./strikes.js').Potency} Potency
+ *
+ * @typedef {'typed'|'inferred'|'measured'|'typical'|'none'} Basis 倍率是怎么知道的：
+ *   玩家填的、实战反推的、反推不了所以用实战平均、还没用过所以按常见的猜、不打伤害
  */
-
-const fingerprint = ({ estimate, effects }) => [estimate.strong, estimate.even, ...effects.map(({ value }) => value)].join();
 
 /** 武器盘变了之后，以前填的合计就不适用了；换上的角色照旧。 @returns {Edits} */
 export function editsFor(party, saved) {
@@ -61,39 +65,37 @@ export function editsFor(party, saved) {
   };
 }
 
-/** 主角的奥义倍率、攻击力随主手武器变，所以每支队伍分开记；其他角色在哪支队伍里都一样。 */
-export const traitsKey = (memberId, party) => (memberId === LEADER ? `${LEADER}:${party.id}` : memberId);
-
-/** 认得的图标归到对应的加成；没指定过含义的列出来问玩家。 */
-function readEffects(effects, icons) {
-  const weapons = {};
-  const unknown = [];
-  for (const { icon, value } of effects) {
-    const key = icons[icon];
-    if (!key) unknown.push({ icon, value });
-    else if (key !== IRRELEVANT) weapons[key] = (weapons[key] ?? 0) + value;
-  }
-  return { weapons, unknown };
+/** 奥义或技能有多强：玩家填的优先，其次是反推的，再没有就按常见的猜。填了一半的，另一半照旧。 */
+function potencyOf(book, key, hits, { potencies, inferred }) {
+  const [typed, found] = [potencies[book][key], inferred(book, key)];
+  const basis = (typed && 'typed') || (found && 'inferred') || 'typical';
+  const { multiplier, cap } = { ...(found ?? typicalPotency(book, hits)), ...typed };
+  return { potency: { multiplier, cap, hits: found?.hits ?? hits }, basis, found };
 }
 
-/** 技能的伤害用实战平均；还没用过的先当作 0，是伤害技能的话记下来提醒玩家。 */
-function toTeamSkill({ id, name, text, iconType, recastMax }, learned) {
-  const samples = learned.skills[id]?.samples ?? [];
+function toTeamSkill({ id, name, text, iconType, recastMax }, known) {
   const { charge, ta, instantCa, hits } = parseSkill(text, iconType);
-  const damage = samples.length > 0 ? average(samples, (sample) => measure(DAMAGE, sample)) : 0;
-  return { name, recastMax, charge, ta, instantCa, damage, isUnknown: samples.length === 0 && hits > 0 };
+  const skill = { id, name, recastMax, charge, ta, instantCa, damage: 0 };
+  const strength = potencyOf('skills', id, Math.max(1, hits), known);
+  if (strength.basis !== 'typical') return { ...skill, ...strength };
+  const samples = known.learned.skills[id]?.samples ?? [];
+  if (samples.length === 0) return hits > 0 ? { ...skill, ...strength } : { ...skill, potency: null, basis: 'none', found: null };
+  const damage = average(samples, (sample) => measure(DAMAGE, sample));
+  return { ...skill, damage, potency: null, basis: damage > 0 ? 'measured' : 'none', found: null };
 }
 
-function toMember(original, replacement, party, { roster, traits, learned }) {
-  const id = replacement && roster[replacement] ? replacement : original.id;
-  const known = roster[id];
+function toMember(original, replacement, party, known) {
+  const id = replacement && known.roster[replacement] ? replacement : original.id;
+  const character = known.roster[id];
+  const key = traitsKey(id, party);
   return {
     ...TYPICAL_TRAITS,
-    ...traits[traitsKey(id, party)],
+    ...known.traits[key],
     id,
-    name: id === original.id ? original.name : known.name,
-    pid: known?.pid ?? null,
-    skills: (known?.skills ?? []).map((skill) => toTeamSkill(skill, learned)),
+    name: id === original.id ? original.name : character.name,
+    pid: character?.pid ?? null,
+    ca: potencyOf('cas', key, 1, known),
+    skills: (character?.skills ?? []).map((skill) => toTeamSkill(skill, known)),
   };
 }
 

@@ -44,10 +44,10 @@ class TargetedContributions {
     return this.byBoss.get(pos);
   }
 
-  addHits(rawHits, source, commandColor) {
+  addHits(rawHits, source, commandColor, extra) {
     for (const raw of rawHits) {
       const hit = raw && toHit(raw, source, commandColor);
-      if (hit) this.boss(Number(raw.pos ?? 0)).hits.push(hit);
+      if (hit) this.boss(Number(raw.pos ?? 0)).hits.push({ ...hit, ...extra });
     }
   }
 
@@ -105,10 +105,11 @@ export function tallyScenario(scenario, action) {
 
   let source = INITIAL_SOURCE[action] ?? 'other';
   let actor = null;
-  const addHits = (rawHits, hitSource, commandColor) => {
+  let swing = 0;
+  const addHits = (rawHits, hitSource, commandColor, extra) => {
     total.addHits(rawHits, hitSource, commandColor);
     if (hitSource === 'chain') chainBurst.addHits(rawHits, hitSource, commandColor);
-    else actor?.dealt.addHits(rawHits, hitSource, commandColor);
+    else actor?.dealt.addHits(rawHits, hitSource, commandColor, extra);
   };
   const countActor = (key) => {
     total.shared[key] += 1;
@@ -124,7 +125,11 @@ export function tallyScenario(scenario, action) {
         if (entry.from !== 'player') break;
         const swings = toEntries(entry.damage);
         actor = actorAt(Number(entry.pos));
-        addHits(swings.flatMap(([, hits]) => toList(hits)), 'attack', entry.color);
+        for (const [, hits] of swings) {
+          // 同一击里有攻击本身和追击，编上号才分得出哪些是一起的。
+          swing += 1;
+          addHits(toList(hits), 'attack', entry.color, entry.companion_weapon_flag ? {} : { swing });
+        }
         source = 'other';
         // 一次连击可能拆成几条指令，每条只带自己是第几击，所以只在第一击时统计。
         if (swings[0]?.[0] === 0 && !entry.companion_weapon_flag) {

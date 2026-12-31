@@ -4,12 +4,13 @@
  */
 import { buildView } from '../core/advisor.js';
 import { reduceBattle } from '../core/battle-state.js';
+import { createEvidence, observe } from '../core/damage/observe.js';
 import { createLearned, learn } from '../core/learner.js';
 import { recordOmens } from '../core/omen-book.js';
-import { charactersIn, readParty, rememberCharacters, rememberParty } from '../core/party.js';
+import { charactersIn, findParty, readParty, rememberCharacters, rememberParty } from '../core/party.js';
 import { appendLog } from './event-log.js';
 
-/** 长期保存：学到的数据、玩家的设置，以及伤害计算要用的队伍和角色。 */
+/** 长期保存：学到的数据、玩家的设置，以及伤害计算要用的队伍、角色和反推倍率的线索。 */
 const LOCAL_DEFAULTS = {
   learned: createLearned(),
   book: {},
@@ -19,6 +20,7 @@ const LOCAL_DEFAULTS = {
   priorities: {},
   parties: [],
   roster: {},
+  evidence: createEvidence(),
 };
 /** 关掉浏览器就清空：当前这场战斗。 */
 const SESSION_DEFAULTS = { state: null, log: [] };
@@ -67,7 +69,10 @@ function onParty(party, now) {
 function onAction(event, now) {
   const result = reduceBattle(data.state, event);
   if (event.endpoint === 'start' && result.state) rememberCharacters(data.roster, charactersIn(result.state), now);
-  if (result.outcome) learn(data.learned, result.outcome, now);
+  if (result.outcome) {
+    learn(data.learned, result.outcome, now);
+    observe(data.evidence, result.outcome, findParty(data.parties, result.outcome.before), now);
+  }
   if (result.state) recordOmens(data.book, result, now);
   data.state = result.state;
 }
@@ -86,7 +91,7 @@ const HANDLERS = {
   setPreference: ({ key, value }) => setEntry(data.preferences, key, value),
   setPriority: ({ key, value }) => setEntry(data.priorities, key, value),
   /** 只清从游戏里读到的，玩家自己设的保留。 */
-  forgetLearned: () => Object.assign(data, { learned: createLearned(), book: {}, parties: [], roster: {} }),
+  forgetLearned: () => Object.assign(data, { learned: createLearned(), book: {}, parties: [], roster: {}, evidence: createEvidence() }),
 };
 
 async function handle(message) {

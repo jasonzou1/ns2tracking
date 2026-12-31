@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { reduceBattle } from '../src/core/battle-state.js';
-import { charactersIn, readParty, rememberCharacters, rememberParty } from '../src/core/party.js';
+import { charactersIn, findParty, fingerprint, readParty, rememberCharacters, rememberParty, traitsKey } from '../src/core/party.js';
 import { deckResponse, startResponse } from './fixtures.js';
 
 describe('读编队页', () => {
@@ -40,6 +40,31 @@ describe('读编队页', () => {
     assert.deepEqual(rememberParty(rememberParty([first], second), again).map(({ name, at }) => [name, at]), [['改名', 3], ['火マグナ', 2]]);
     const many = Array.from({ length: 20 }, (_, i) => readParty(deckResponse({ combination_id: i }), i));
     assert.equal(many.reduce(rememberParty, []).length, 12);
+  });
+});
+
+describe('认出是哪支队伍', () => {
+  const party = readParty(deckResponse(), 1);
+  const battle = (...ids) => ({ members: [{ index: 0, pid: '100001' }, ...ids.map((id, i) => ({ index: i + 1, pid: `${id}_02` }))] });
+
+  it('按前排的同伴找，顺序和后备不影响', () => {
+    const water = readParty(deckResponse({ combination_id: 12, npc: { 1: { master: { id: '3040000009', name: '水' } } } }), 2);
+    assert.equal(findParty([water, party], battle('3040000003', '3040000001', '3040000002', '3040000008')), party);
+    assert.equal(findParty([water, party], battle('3040000009')), water);
+    assert.equal(findParty([water, party], battle('3040000001', '3040000002', '3040000008')), null);
+    assert.equal(findParty([], battle('3040000001')), null);
+  });
+
+  it('同样的队员换了武器盘，用最近看过的', () => {
+    const newer = readParty(deckResponse({ combination_id: 12 }), 2);
+    assert.equal(findParty([newer, party], battle('3040000001', '3040000002', '3040000003')), newer);
+  });
+
+  it('武器盘变没变看数值，主角的数值每支队伍分开记', () => {
+    assert.equal(fingerprint(party), fingerprint(readParty(deckResponse({ name: '改名' }), 3)));
+    assert.notEqual(fingerprint(party), fingerprint(readParty(deckResponse({ info: { assumed_normal_damage: 1 } }), 3)));
+    assert.equal(traitsKey('leader', party), 'leader:1-11-3');
+    assert.equal(traitsKey('9', party), '9');
   });
 });
 

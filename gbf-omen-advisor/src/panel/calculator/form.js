@@ -1,15 +1,15 @@
 /**
  * 计算器的输入部分：打谁、武器盘、角色、增益。
  */
-import { BATTLE_BUFFS, BONUSES, GROUPS } from '../../core/damage/bonuses.js';
-import { IRRELEVANT, traitsKey, TYPICAL_TRAITS } from '../../core/damage/setup.js';
-import { amountOf, viewCheck } from '../../core/damage/report.js';
+import { BATTLE_BUFFS, BONUSES, GROUPS, IRRELEVANT } from '../../core/damage/bonuses.js';
+import { amountOf, describeBasis, viewCheck } from '../../core/damage/report.js';
+import { TYPICAL_TRAITS } from '../../core/damage/setup.js';
 import { formatDamage } from '../../core/labels.js';
-import { LEADER } from '../../core/party.js';
+import { LEADER, traitsKey } from '../../core/party.js';
 import { LIBRARY } from '../../data/library.js';
 import { card, foldable, h, table } from '../dom.js';
 import { labeled, numberInput, select } from './fields.js';
-import { editsOf, put } from './store.js';
+import { editsOf, put, putPotency } from './store.js';
 
 /* ---------- 队伍与敌人 ---------- */
 
@@ -208,29 +208,54 @@ function describeSource({ now, isSolved }, { estimate }) {
 
 /* ---------- 角色 ---------- */
 
-const CURVE_OPTIONS = [
-  { value: 'ca', label: '一般（168.5 万）' },
-  { value: 'caEternal', label: '十天众最终（202 万）' },
-  { value: 'caTranscended', label: '十天众超限（232 万）' },
-];
 const TRAITS = [
   { key: 'power', label: '攻击力是主角的 %' },
   { key: 'charge', label: '开始时奥义槽 %', max: 100 },
   { key: 'da', label: '自己的二连率 %', max: 100 },
   { key: 'ta', label: '自己的三连率 %', max: 100 },
-  { key: 'caMultiplier', label: '奥义倍率 %' },
 ];
+
+/** 上限用「万」做单位，和玩家平时说的一样。 */
+const CAP_UNIT = 10_000;
+
+/**
+ * 一行：奥义或一个技能的倍率和上限，下面写着是怎么知道的。
+ * @param {{title: string, book: 'cas'|'skills', key: string}} item
+ * @param {(current: import('./fields.js').Current) => object} find 在现在的队伍里找到它
+ */
+function potencyRow({ title, book, key }, owner, find, ui) {
+  const basis = h('span', { className: 'muted' });
+  ui.track((current) => (basis.textContent = describeBasis(find(current))));
+  const field = (name, label, unit) =>
+    numberInput(
+      {
+        ariaLabel: `${owner}「${title}」的${label}`,
+        hint: () => '自动',
+        read: (current) => (find(current).potency?.[name] ?? 0) / unit,
+        write: ({ settings }, value) => putPotency(settings.potencies[book], key, name, value === undefined ? undefined : value * unit),
+      },
+      ui,
+    );
+  return [[title, h('br', {}), basis], field('multiplier', '倍率', 1), field('cap', '上限', CAP_UNIT)];
+}
 
 function renderMember(slot, current, roster, ui) {
   const { party, setups } = current;
   const member = setups.now.members[slot];
   const original = party.members[slot];
-  const traitsOf = ({ settings }) => (settings.traits[traitsKey(member.id, party)] ??= {});
+  const key = traitsKey(member.id, party);
+  const traitsOf = ({ settings }) => (settings.traits[key] ??= {});
   const digest = h('span', { className: 'muted' });
   ui.track(({ setups: { now } }) => {
-    const { power, da, ta, caMultiplier } = now.members[slot];
-    digest.textContent = `攻击力 ${power}% · 二连 ${da}% · 三连 ${ta}% · 奥义 ${caMultiplier}%`;
+    const { power, da, ta, ca } = now.members[slot];
+    digest.textContent = `攻击力 ${power}% · 二连 ${da}% · 三连 ${ta}% · 奥义 ${ca.potency.multiplier}%`;
   });
+  const strengths = [
+    potencyRow({ title: '奥义', book: 'cas', key }, member.name, ({ setups: { now } }) => now.members[slot].ca, ui),
+    ...member.skills.flatMap(({ id, name, basis }, i) =>
+      basis === 'none' ? [] : [potencyRow({ title: name, book: 'skills', key: id }, member.name, ({ setups: { now } }) => now.members[slot].skills[i], ui)],
+    ),
+  ];
   const others = Object.entries(roster).filter(([id]) => id !== LEADER && !setups.now.members.some((used, i) => i !== slot && used.id === id) && id !== original.id);
   return foldable(
     ui,
@@ -266,16 +291,8 @@ function renderMember(slot, current, roster, ui) {
           ),
         ),
       ),
-      labeled(
-        '奥义上限',
-        select(CURVE_OPTIONS, {
-          value: member.caCurve,
-          ariaLabel: `${member.name}，奥义上限`,
-          focusKey: `calc-curve:${slot}`,
-          onchange: (value) => ui.update((model) => (traitsOf(model).caCurve = value)),
-        }),
-      ),
     ),
+    table(['奥义和技能', '倍率 %', '上限（万）'], strengths, { className: 'strengths' }),
   );
 }
 
@@ -283,7 +300,11 @@ export function renderLineup(current, roster, ui) {
   return card(
     'lineup',
     h('h2', {}, '角色'),
-    h('p', { className: 'detail' }, '连击率和奥义倍率每个角色不一样，没填的按常见的 SSR 角色算。'),
+    h(
+      'p',
+      { className: 'detail' },
+      '奥义和技能的倍率会从实战里反推，越用越准。知道准确数值的话可以自己填，清空就恢复自动。攻击力比例和连击率没填的，按常见的 SSR 角色算。',
+    ),
     current.party.members.map((_, slot) => renderMember(slot, current, roster, ui)),
   );
 }

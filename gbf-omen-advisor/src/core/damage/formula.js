@@ -3,7 +3,7 @@
  *
  * 百分比一律写成 25 这样的数，表示 25%。
  */
-import { attenuate, CURVES } from './curves.js';
+import { attenuate, CURVES, unattenuate } from './curves.js';
 
 /** 这些加成彼此相乘，同一项里的各个来源先相加；属性攻击另外算，因为要和属性相性相加。 */
 const MULTIPLIED = [
@@ -26,7 +26,7 @@ export const MAX_DEFENSE_DOWN = 50;
 const CRIT_BONUS = 50;
 const CRIT_MATCHUPS = new Set(['strong', 'plain']);
 /** 每次伤害有 ±5% 的浮动。 */
-const RANDOM_RANGE = 0.05;
+export const RANDOM_RANGE = 0.05;
 
 const factor = (percent) => 1 + percent / 100;
 
@@ -51,7 +51,7 @@ export function hitBeforeCap({ attack, bonuses, matchup, defense, defenseDown = 
 /**
  * @typedef {object} Strike 一次伤害的参数
  * @property {number} raw          衰减之前的伤害，不含随机浮动
- * @property {number[][]} curve    见 CURVES
+ * @property {number[][]} curve    衰减线，见 curves.js
  * @property {number} [capUp]      上限提升
  * @property {number} [amplify]    与伤提升，衰减之后再乘
  * @property {number} [supplement] 与伤加算，每一下固定增加的数值
@@ -69,6 +69,12 @@ export function strikeDamage({ raw, curve, capUp = 0, amplify = 0, supplement = 
   if (supplementFirst) return Math.ceil((dealt + supplement) * factor(amplify));
   const boosted = dealt * factor(amplify);
   return Math.ceil(boosted + supplement) + (echo > 0 ? Math.ceil((boosted * echo) / 100) : 0);
+}
+
+/** `strikeDamage` 的反函数：打出这么多伤害，衰减之前是多少。不含追击和随机浮动。 */
+export function rawOf(damage, { curve, capUp = 0, amplify = 0, supplement = 0, supplementFirst = false }) {
+  const dealt = supplementFirst ? damage / factor(amplify) - supplement : (damage - supplement) / factor(amplify);
+  return unattenuate(Math.max(0, dealt), curve, capUp / 100);
 }
 
 /** 掷一次随机浮动。@param {() => number} random 0～1 */

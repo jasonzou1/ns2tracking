@@ -60,16 +60,32 @@ export function readParty(response, at) {
   };
 }
 
+/** 战斗里的编号后面带着立绘，例如 `3040036000_02`。 */
+export const characterId = ({ index, pid }) => (index === 0 ? LEADER : pid.split('_')[0]);
+
+/** 这场战斗带的是哪支队伍：前排同伴一样的里面，最近看过的那支。 @param {Party[]} parties */
+export function findParty(parties, { members }) {
+  const partnersOf = (ids) => ids.slice(1, FRONT_PARTNERS + 1).sort().join();
+  const here = partnersOf(members.map(characterId));
+  return parties.find((party) => partnersOf(party.members.map(({ id }) => id)) === here) ?? null;
+}
+
+/** 武器盘有没有变过，看这一串就知道。 @param {Party} party */
+export const fingerprint = ({ estimate, effects }) => [estimate.strong, estimate.even, ...effects.map(({ value }) => value)].join();
+
+/** 主角的奥义倍率、攻击力随主手武器变，所以每支队伍分开记；其他角色在哪支队伍里都一样。 */
+export const traitsKey = (memberId, party) => (memberId === LEADER ? `${LEADER}:${party.id}` : memberId);
+
 /** 最近看过的排在前面。 @param {Party[]} parties */
 export const rememberParty = (parties, party) => [party, ...parties.filter(({ id }) => id !== party.id)].slice(0, MAX_PARTIES);
 
-/** 这场战斗里的角色，连同技能。战斗里的编号后面带着立绘，例如 `3040036000_02`。 */
+/** 这场战斗里的角色，连同技能。 */
 export const charactersIn = ({ members, skills }) =>
-  members.map(({ index, pid, name }) => ({
-    id: index === 0 ? LEADER : pid.split('_')[0],
-    name: index === 0 ? LEADER_NAME : name,
-    pid,
-    skills: skills.filter(({ member }) => member === index).map(({ id, name, text, iconType, recastMax }) => ({ id, name, text, iconType, recastMax })),
+  members.map((member) => ({
+    id: characterId(member),
+    name: member.index === 0 ? LEADER_NAME : member.name,
+    pid: member.pid,
+    skills: skills.filter((skill) => skill.member === member.index).map(({ id, name, text, iconType, recastMax }) => ({ id, name, text, iconType, recastMax })),
   }));
 
 /**

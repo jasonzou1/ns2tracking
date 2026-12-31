@@ -4,6 +4,7 @@
 import { measure } from '../contribution.js';
 import { formatCount, formatDamage } from '../labels.js';
 import { average } from '../learner.js';
+import { LEADER, traitsKey } from '../party.js';
 import { BONUSES } from './bonuses.js';
 import { assumedDamage, calculate, rankSkills } from './calculator.js';
 
@@ -31,13 +32,13 @@ function describeReach(members, namesOf) {
   return `普攻还没到上限，攻击力${short < 2 ? `再提高 ${percent(short - 1, 0)}` : `要到现在的 ${short.toFixed(1)} 倍`}才到。`;
 }
 
-/** 有哪些伤害没算进去。 */
+/** 有哪些伤害没算进去，或者是猜的。 */
 function describeMissing(members) {
   const strangers = members.filter(({ skills }) => skills.length === 0).map(({ name }) => name);
-  const unknown = members.flatMap(({ name, skills }) => skills.filter(({ isUnknown }) => isUnknown).map((skill) => `${name}「${skill.name}」`));
+  const guessed = members.flatMap(({ name, skills }) => skills.filter(({ basis }) => basis === 'typical').map((skill) => `${name}「${skill.name}」`));
   return [
     strangers.length > 0 && `还不知道${list(strangers)}有什么技能，只算了普攻和奥义。带进战斗一次就能认出来。`,
-    unknown.length > 0 && `还没用过${list(unknown)}，伤害先按 0 算。`,
+    guessed.length > 0 && `还没用过${list(guessed)}，先按常见的倍率算。`,
   ].filter(Boolean);
 }
 
@@ -78,10 +79,58 @@ export function viewResult({ now, next, isChanged }, conditions, hpMax) {
       total: show(dealt(member)),
       share: percent(dealt(member) / total.average, 0),
     })),
+    skills: members.flatMap((member, i) =>
+      member.skillUses.flatMap(({ damage, reach }, slot) =>
+        damage > 0 ? { owner: nameOf(member), name: next.members[i].skills[slot].name, damage: show(damage), isCapped: reach >= 1 } : [],
+      ),
+    ),
     chain: chain > 0 ? { total: show(chain), share: percent(chain / total.average, 0) } : null,
     advice: describeReach(members, (some) => list(some.map(nameOf))),
     missing: describeMissing(next.members),
   };
+}
+
+/* ---------- 倍率 ---------- */
+
+/** 反推有多可信：看过几次实战、倍率在什么范围、上限是打到过还是猜的。 */
+const describeFound = ({ count, low, high, isCapped, isRough }) =>
+  [`${count} 次实战反推`, `${Math.round(low)}～${Math.round(high)}%`, isCapped ? '打满过上限' : '上限是猜的', isRough && '武器盘没认全'].filter(Boolean).join(' · ');
+
+const BASIS_TEXT = { measured: '还反推不出来，先用实战平均', typical: '没有实战记录，按常见的猜', none: '不打伤害' };
+
+/** 倍率和上限是怎么知道的。 @param {{basis: import('./setup.js').Basis, found: import('./potency.js').Found|null}} strength */
+export function describeBasis({ basis, found }) {
+  if (basis === 'typed') return found ? `自己填的 · 反推是 ${found.multiplier}%` : '自己填的';
+  return basis === 'inferred' ? describeFound(found) : BASIS_TEXT[basis];
+}
+
+/**
+ * 反推过倍率的角色，最近用过的排前面。
+ * @param {object} data 队伍、见过的角色、线索和反推的结果
+ * @param {(id: string) => boolean} isOpen 展开了的才去算倍率
+ */
+export function viewKnown({ parties, roster, evidence, inferred }, isOpen) {
+  const chargeAttacks = (id) =>
+    id === LEADER ? parties.map((party) => ({ book: 'cas', key: traitsKey(id, party), name: `奥义（${party.name}）` })) : [{ book: 'cas', key: id, name: '奥义' }];
+  return Object.entries(roster)
+    .map(([id, { name, skills }]) => {
+      const entries = [...chargeAttacks(id), ...skills.map((skill) => ({ book: 'skills', key: skill.id, name: skill.name }))].filter(({ book, key }) => evidence[book][key]);
+      return { id, name, entries, at: Math.max(...entries.map(({ book, key }) => evidence[book][key].at)) };
+    })
+    .filter(({ entries }) => entries.length > 0)
+    .sort((a, b) => b.at - a.at)
+    .map(({ id, name, entries }) => ({
+      id,
+      name,
+      titles: list(entries.map((entry) => entry.name)),
+      rows: isOpen(id)
+        ? entries.map((entry) => {
+            const { multiplier, cap, hits, ...found } = inferred(entry.book, entry.key);
+            const times = hits > 1 ? ` × ${Math.round(hits * 10) / 10}` : '';
+            return { name: entry.name, multiplier: `${multiplier}%${times}`, cap: show(cap), basis: describeFound(found), isRough: found.isRough };
+          })
+        : null,
+    }));
 }
 
 /* ---------- 和实战对照 ---------- */

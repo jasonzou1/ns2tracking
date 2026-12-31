@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { viewCheck, viewRanking, viewRecords, viewResult, viewTeams } from '../src/core/damage/report.js';
+import { describeBasis, viewCheck, viewKnown, viewRanking, viewRecords, viewResult, viewTeams } from '../src/core/damage/report.js';
 import { createLearned } from '../src/core/learner.js';
 
-const skill = (name, extra = {}) => ({ name, damage: 0, recastMax: 5, charge: { self: 0, party: 0 }, ta: null, instantCa: null, isUnknown: false, ...extra });
-const member = (name, extra = {}) => ({ id: name, pid: name, name, power: 100, da: 0, ta: 0, caMultiplier: 450, caCurve: 'ca', charge: 0, skills: [skill('技能')], ...extra });
+const skill = (name, extra = {}) => ({ name, potency: null, damage: 0, basis: 'none', recastMax: 5, charge: { self: 0, party: 0 }, ta: null, instantCa: null, ...extra });
+const member = (name, extra = {}) => ({ id: name, pid: name, name, power: 100, da: 0, ta: 0, charge: 0, ca: { potency: { multiplier: 450, cap: 1_685_000 } }, skills: [skill('技能')], ...extra });
 const setupOf = (attack, extra = {}) => ({ attack, weapons: {}, members: [member('主角'), member('剑士')], ...extra });
 const same = (setup) => ({ now: setup, next: setup, isChanged: false });
 const CONDITIONS = { matchup: 'even', defense: 10, defenseDown: 0, buffs: {}, turns: 2 };
@@ -47,12 +47,55 @@ describe('计算结果的说明', () => {
     assert.equal(adviceFor(9_000_000, { members: [member('主角'), member('剑士', { power: 10 })] }), '主角的普攻已经到上限，其他人还没有。');
   });
 
-  it('没算进去的伤害要说出来', () => {
-    const members = [member('主角'), member('剑士', { skills: [skill('斩击', { isUnknown: true })] }), member('射手', { skills: [] })];
+  it('没算进去的、猜的都要说出来', () => {
+    const members = [member('主角'), member('剑士', { skills: [skill('斩击', { basis: 'typical', potency: { multiplier: 540, cap: 700_000, hits: 1 } })] }), member('射手', { skills: [] })];
     assert.deepEqual(viewResult(same(setupOf(1_000, { members })), CONDITIONS, null).missing, [
       '还不知道射手有什么技能，只算了普攻和奥义。带进战斗一次就能认出来。',
-      '还没用过剑士「斩击」，伤害先按 0 算。',
+      '还没用过剑士「斩击」，先按常见的倍率算。',
     ]);
+  });
+});
+
+describe('倍率', () => {
+  const FOUND = { multiplier: 480, low: 455.4, high: 523.9, cap: 1_685_000, isCapped: false, hits: 1, count: 3, isRough: false };
+
+  it('说清倍率是怎么知道的、有多可信', () => {
+    const cases = [
+      [{ basis: 'inferred', found: FOUND }, '3 次实战反推 · 455～524% · 上限是猜的'],
+      [{ basis: 'inferred', found: { ...FOUND, isCapped: true, isRough: true } }, '3 次实战反推 · 455～524% · 打满过上限 · 武器盘没认全'],
+      [{ basis: 'typed', found: FOUND }, '自己填的 · 反推是 480%'],
+      [{ basis: 'typed', found: null }, '自己填的'],
+      [{ basis: 'measured', found: null }, '还反推不出来，先用实战平均'],
+      [{ basis: 'typical', found: null }, '没有实战记录，按常见的猜'],
+      [{ basis: 'none', found: null }, '不打伤害'],
+    ];
+    for (const [strength, text] of cases) assert.equal(describeBasis(strength), text);
+  });
+
+  it('结果里列出每个技能打多少，不打伤害的不列', () => {
+    const members = [member('主角'), member('剑士', { skills: [skill('斩击', { potency: { multiplier: 200, cap: 81_000, hits: 3 } }), skill('鼓舞')] })];
+    const skillsAt = (attack) => viewResult(same(setupOf(attack, { members })), CONDITIONS, null).skills;
+    assert.deepEqual(skillsAt(100_000), [{ owner: '剑士', name: '斩击', damage: '6 万', isCapped: false }]);
+    assert.equal(skillsAt(10_000_000)[0].isCapped, true);
+  });
+
+  it('反推过的角色按最近用过的排，展开了才去算', () => {
+    const roster = {
+      leader: { name: '主角', skills: [{ id: 's1', name: '剑气' }] },
+      7: { name: '老队员', skills: [{ id: 's7', name: '突刺' }, { id: 's8', name: '守护' }] },
+      9: { name: '新角色', skills: [{ id: 's9', name: '连斩' }] },
+      8: { name: '没打过的', skills: [] },
+    };
+    const evidence = { cas: { 'leader:p1': { at: 1 }, 7: { at: 2 } }, skills: { s7: { at: 1 }, s9: { at: 5 } } };
+    const asked = [];
+    const inferred = (book, key) => {
+      asked.push(`${book}:${key}`);
+      return key === 's9' ? { ...FOUND, multiplier: 78, hits: 7.5, cap: 81_000 } : FOUND;
+    };
+    const known = viewKnown({ parties: [{ id: 'p1', name: '火队' }, { id: 'p2', name: '水队' }], roster, evidence, inferred }, (id) => id === '9');
+    assert.deepEqual(known.map(({ name, titles }) => [name, titles]), [['新角色', '连斩'], ['老队员', '奥义、突刺'], ['主角', '奥义（火队）']]);
+    assert.deepEqual(asked, ['skills:s9']);
+    assert.deepEqual(known.map(({ rows }) => rows), [[{ name: '连斩', multiplier: '78% × 7.5', cap: '8.1 万', basis: '3 次实战反推 · 455～524% · 上限是猜的', isRough: false }], null, null]);
   });
 });
 

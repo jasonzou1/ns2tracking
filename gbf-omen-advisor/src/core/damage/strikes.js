@@ -1,0 +1,54 @@
+/**
+ * 普攻、奥义、技能打一下，各套用哪些加成。
+ *
+ * 三种都从同一个数算起：这个人普攻一下、衰减之前的伤害，下面叫 raw。奥义和技能再乘上自己的倍率。
+ */
+import { CURVES, curveFor } from './curves.js';
+
+const factor = (percent) => 1 + percent / 100;
+/** 两个互相独立的加成合成一个百分比。 */
+const compound = (a, b) => (factor(a) * factor(b) - 1) * 100;
+
+/**
+ * @typedef {import('./formula.js').Strike} Strike
+ * @typedef {import('./bonuses.js').Totals} Totals
+ *
+ * @typedef {object} Potency 一个奥义或技能有多强
+ * @property {number} multiplier 倍率，450 表示普攻一下的 450%
+ * @property {number} cap        没有任何上限提升时，一下最多打多少
+ */
+
+/** 普攻一下。 @returns {Strike} */
+export function normalStrike(raw, /** @type {Totals} */ bonuses) {
+  const { cap = 0, attackCap = 0, amplify = 0, attackAmplify = 0, supplement = 0, echo = 0 } = bonuses;
+  return { raw, curve: CURVES.attack, capUp: cap + attackCap, amplify: compound(amplify, attackAmplify), supplement, echo };
+}
+
+/** 奥义一次。 @returns {Strike} */
+export function chargeStrike(raw, /** @type {Potency} */ { multiplier, cap }, /** @type {Totals} */ bonuses) {
+  const { cap: capUp = 0, amplify = 0, supplement = 0, caDamage = 0, caCap = 0, caSupplement = 0 } = bonuses;
+  return {
+    raw: (raw * multiplier * factor(caDamage)) / 100,
+    curve: curveFor('ca', cap),
+    capUp: capUp + caCap,
+    amplify,
+    supplement: supplement + caSupplement,
+    supplementFirst: true,
+  };
+}
+
+/** 技能一下。打好几下的技能，每一下各自衰减。 @returns {Strike} */
+export function skillStrike(raw, /** @type {Potency} */ { multiplier, cap }, /** @type {Totals} */ bonuses) {
+  const { cap: capUp = 0, amplify = 0, supplement = 0, skillDamage = 0, skillCap = 0, skillSupplement = 0 } = bonuses;
+  return {
+    raw: (raw * multiplier * factor(skillDamage)) / 100,
+    curve: curveFor('skill', cap),
+    capUp: capUp + skillCap,
+    amplify,
+    supplement: supplement + skillSupplement,
+    supplementFirst: true,
+  };
+}
+
+/** 衰减之前的伤害是到上限所需的几倍；超过 1 之后再加攻击力几乎没用。 */
+export const reachOf = ({ raw, curve, capUp }) => raw / (curve.at(-1)[0] * factor(capUp));

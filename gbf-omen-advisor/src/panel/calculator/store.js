@@ -3,6 +3,8 @@
  */
 import { BOSS_DEFENSE, DEFAULT_DEFENSE } from '../../data/boss-defense.js';
 import { LIBRARY } from '../../data/library.js';
+import { createEvidence } from '../../core/damage/observe.js';
+import { createInference } from '../../core/damage/potency.js';
 import { choicesOf, composeSetups, editsFor } from '../../core/damage/setup.js';
 import { createLearned } from '../../core/learner.js';
 
@@ -13,6 +15,8 @@ const defaultSettings = () => ({
   edits: {},
   icons: {},
   traits: {},
+  /** 奥义和技能的倍率、上限。 */
+  potencies: { cas: {}, skills: {} },
   /** 高难战斗里防御 DOWN 基本都会叠满，所以默认按满的算。 */
   enemy: { id: '', matchup: 'strong', defenseDown: 50 },
   buffs: {},
@@ -21,12 +25,14 @@ const defaultSettings = () => ({
   skillLevel: 15,
 });
 
-const WATCHED = { parties: [], roster: {}, learned: createLearned() };
+const WATCHED = { parties: [], roster: {}, learned: createLearned(), evidence: createEvidence() };
 
 /** @param {(changed: string[]) => void} onChange 后台写入了新的数据 */
 export async function openStore(onChange) {
   const { calculator, ...model } = await chrome.storage.local.get({ ...WATCHED, calculator: {} });
   model.settings = { ...defaultSettings(), ...calculator };
+  moveChargeAttacks(model.settings);
+  model.infer = createInference();
   chrome.storage.local.onChanged.addListener((changes) => {
     const changed = Object.keys(WATCHED).filter((key) => changes[key]);
     if (changed.length === 0) return;
@@ -34,6 +40,16 @@ export async function openStore(onChange) {
     onChange(changed);
   });
   return model;
+}
+
+/** 0.3.0 把奥义的倍率和上限跟攻击力、连击率记在一起，搬到现在的地方。 */
+function moveChargeAttacks({ traits, potencies }) {
+  const caps = { caEternal: 2_020_000, caTranscended: 2_320_000 };
+  for (const [key, { caMultiplier, caCurve, ...others }] of Object.entries(traits)) {
+    if (caMultiplier) putPotency(potencies.cas, key, 'multiplier', caMultiplier);
+    if (caps[caCurve]) putPotency(potencies.cas, key, 'cap', caps[caCurve]);
+    traits[key] = others;
+  }
 }
 
 export const save = ({ settings }) => chrome.storage.local.set({ calculator: settings });
@@ -44,12 +60,20 @@ export function put(book, key, value) {
   else book[key] = value;
 }
 
+/** 存下玩家填的倍率或上限。两个都清空才算没填过。 */
+export function putPotency(book, key, field, value) {
+  const typed = { ...book[key] };
+  put(typed, field, value);
+  put(book, key, Object.keys(typed).length > 0 ? typed : undefined);
+}
+
 /** 由数据算出界面要用的东西。 */
-export function derive({ parties, roster, learned, settings }) {
-  const { selected, edits, icons, traits, enemy, buffs, turns, hpPercent, skillLevel } = settings;
+export function derive({ parties, roster, learned, evidence, infer, settings }) {
+  const { selected, edits, icons, traits, potencies, enemy, buffs, turns, hpPercent, skillLevel } = settings;
   const choices = choicesOf(parties);
   const party = choices.find(({ id }) => id === selected) ?? choices[0];
-  const known = { icons, traits, roster, learned };
+  const inferred = infer(evidence, icons);
+  const known = { icons, traits, potencies, roster, learned, inferred };
   const setupsOf = (choice) => composeSetups(choice, editsFor(choice, edits[choice.id]), known);
   const setups = setupsOf(party);
   const boss = LIBRARY.find(({ id }) => id === enemy.id) ?? null;
@@ -68,7 +92,9 @@ export function derive({ parties, roster, learned, settings }) {
       turns,
     },
     situation: { level: skillLevel, hpPercent, aura: party.aura },
-    /** 各队对比用：每支队伍都用改动之前的样子，选中的这支用改动之后的。 */
+    inferred,
+    canCompare: parties.some((other) => other !== party),
+    /** 各队对比用：每支队伍都用改动之前的样子，选中的这支用改动之后的。每队都要反推倍率，展开了才算。 */
     listTeams: () =>
       choices
         .filter((choice) => choice === party || parties.includes(choice))
