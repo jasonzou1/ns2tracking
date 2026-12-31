@@ -85,7 +85,8 @@ const HANDLERS = {
   setAnyMode: ({ key, value }) => setEntry(data.anyModes, key, value),
   setPreference: ({ key, value }) => setEntry(data.preferences, key, value),
   setPriority: ({ key, value }) => setEntry(data.priorities, key, value),
-  forgetLearned: () => Object.assign(data, { learned: createLearned(), book: {} }),
+  /** 只清从游戏里读到的，玩家自己设的保留。 */
+  forgetLearned: () => Object.assign(data, { learned: createLearned(), book: {}, parties: [], roster: {} }),
 };
 
 async function handle(message) {

@@ -3,7 +3,7 @@
  */
 import { BATTLE_BUFFS, BONUSES, GROUPS } from '../../core/damage/bonuses.js';
 import { IRRELEVANT, traitsKey, TYPICAL_TRAITS } from '../../core/damage/setup.js';
-import { viewCheck } from '../../core/damage/report.js';
+import { amountOf, viewCheck } from '../../core/damage/report.js';
 import { formatDamage } from '../../core/labels.js';
 import { LEADER } from '../../core/party.js';
 import { LIBRARY } from '../../data/library.js';
@@ -142,7 +142,7 @@ function digestTitle(title, keys, read, ui) {
   ui.track((current) => {
     const totals = read(current);
     const filled = keys.filter((key) => totals[key] > 0);
-    digest.textContent = filled.map((key) => `${BONUSES[key].label} ${Math.round(totals[key] * 10) / 10}${BONUSES[key].isFlat ? '' : '%'}`).join('、');
+    digest.textContent = filled.map((key) => `${BONUSES[key].label} ${amountOf(key, totals[key])}`).join('、');
   });
   return h('span', {}, h('strong', {}, title), ' ', digest);
 }
@@ -174,7 +174,7 @@ function renderIcons({ party, setups: { unknown } }, icons, ui) {
       h(
         'p',
         { className: 'warn' },
-        `有 ${unknown.length} 项武器技能合计还不知道是什么。对照编成页「スキル効果量」的顺序和数值指定一次，以后就会自动认出来。`,
+        `有 ${unknown.length} 项武器技能合计还不知道是什么。在游戏的武器编成画面点右下角的「i」，对照「スキル効果量」里的顺序和数值指定一次，以后就会自动认出来。`,
       ),
     foldable(ui, 'calc-icons', `读到的 ${party.effects.length} 项合计`, table(['图标', '数值', '是什么'], rows)),
   );

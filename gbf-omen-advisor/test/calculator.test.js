@@ -155,6 +155,7 @@ describe('编成页的预测伤害', () => {
       near(solved.attack, attack, attack / 1000);
       near(solved.element, element, 0.5);
     }
+    assert.deepEqual(solveEstimate(shown(36_000, 80), weapons), { attack: 36_000, element: 80 });
   });
 
   it('武器技能的合计没填时，差的部分算进攻击力，打出来的伤害不变', () => {

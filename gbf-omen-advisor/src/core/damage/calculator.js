@@ -214,7 +214,7 @@ function rawOf(damage, strike) {
  * @returns {{attack: number|null, element: number|null}} 反推不出来的是 null
  */
 export function solveEstimate({ strong, even }, weapons, element) {
-  // 攻击力 10 打防御值 10，得到的正好是各项加成的乘积。
+  // 攻击力 10 打防御值 10，得到的正好是各项加成的乘积。攻击力先进位到 10 的倍数才参与计算，所以也只能反推到十位。
   const unit = (matchup, percent) => assumedStrike(10, { ...weapons, element: percent }, matchup);
   const rawEven = rawOf(even, unit('even', 0));
   if (rawEven === null || !(even > 0)) return { attack: null, element: null };
@@ -227,5 +227,5 @@ export function solveEstimate({ strong, even }, weapons, element) {
     const share = (perCrit - rawEven) / 0.5;
     percent = share > 0 ? Math.max(0, Math.round((rawEven / share - 1) * 1000) / 10) : null;
   }
-  return { attack: Math.round((rawEven * 10) / unit('even', percent ?? weapons.element ?? 0).raw), element: percent };
+  return { attack: Math.round(rawEven / unit('even', percent ?? weapons.element ?? 0).raw) * 10, element: percent };
 }

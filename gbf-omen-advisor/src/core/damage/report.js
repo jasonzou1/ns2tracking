@@ -41,7 +41,8 @@ function describeMissing(members) {
   ].filter(Boolean);
 }
 
-const amountOf = (key, value = 0) => (key === 'attack' || BONUSES[key].isFlat ? formatCount(value) : `${Math.round(value * 10) / 10}%`);
+/** 一项加成的数值怎么写，`attack` 是主角攻击力。 */
+export const amountOf = (key, value = 0) => (key === 'attack' || BONUSES[key].isFlat ? formatCount(value) : `${Math.round(value * 10) / 10}%`);
 
 /** 「改成」那一列和现在有哪些不同。 */
 function listChanges(now, next) {
