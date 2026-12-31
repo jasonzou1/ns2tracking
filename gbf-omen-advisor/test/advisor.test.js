@@ -196,9 +196,9 @@ describe('打有攻略的敌人', () => {
 
   it('预计伤害写出会打到哪条线；解不掉的必解预兆要提醒', () => {
     const view = fight(hexa, { own: 30_000_000, hp: 95 }).at(91, [], { turn: 3, ...onlyBlizzard, ability: {} });
-    assert.deepEqual([view.outlook.damage, view.outlook.hpAfter], ['1.2 亿', 89]);
-    assert.deepEqual(view.outlook.crossed.map(({ percent, isDangerous }) => [percent, isDangerous]), [[90, true]]);
-    assert.equal(fight(hexa).at(91, []).outlook.crossed.length, 0);
+    assert.deepEqual([view.attack.damage, view.attack.hpAfter], ['1.2 亿', 89]);
+    assert.deepEqual(view.attack.crossed.map(({ percent, chance, isDangerous }) => [percent, chance, isDangerous]), [[90, null, true]]);
+    assert.equal(fight(hexa).at(91, []).attack.crossed.length, 0);
   });
 
   it('扛的时候，防御的人不算进预计伤害', () => {

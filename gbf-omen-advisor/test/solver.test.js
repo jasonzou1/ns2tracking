@@ -4,8 +4,8 @@ import { reduceBattle } from '../src/core/battle-state.js';
 import { createContribution } from '../src/core/contribution.js';
 import { createLearned, learn } from '../src/core/learner.js';
 import { evaluateOmen } from '../src/core/progress.js';
-import { CA_TOGGLE_COST, evaluatePlan, isSatisfied, predictDamage, sketch, solve, solveProblem } from '../src/core/solver.js';
-import { abilities, abilityResponse, attack, chargeAttack, hit, member, omen, startResponse } from './fixtures.js';
+import { CA_TOGGLE_COST, evaluatePlan, isSatisfied, previewActions, sketch, solve, solveProblem } from '../src/core/solver.js';
+import { abilities, abilityResponse, attack, hit, member, omen, startResponse } from './fixtures.js';
 
 const party = (charges) => ({
   param: ['剣士', '術士', '歌姫', '盾騎士'].map((name, i) => member(name, { recast: String(charges[i]), leader: i === 0 ? 1 : 0 })),
@@ -164,9 +164,8 @@ describe('求解器', () => {
   });
 });
 
-describe('粗算和预计伤害', () => {
+describe('粗算', () => {
   const swing = (value) => ['normal_attack_result', {}, [0, 1, 2, 3].map((pos) => attack(pos, 2, 1, value))];
-  const attackOnly = { keys: [], caOn: true };
 
   it('粗算只回答能不能解、要用什么', () => {
     const run = (texts, settings) => {
@@ -180,22 +179,13 @@ describe('粗算和预计伤害', () => {
     assert.deepEqual(run(['敵に99回ダメージを与える'], { learned: learnFrom(swing(1)) }), ['impossible', []]);
   });
 
-  it('按打过的数据预计伤害；有人没打过时不估', () => {
-    const { context } = prepare([], { learned: learnFrom(swing(100_000)) });
-    assert.deepEqual(predictDamage(context, attackOnly), { low: 800_000, high: 800_000 });
-    assert.equal(predictDamage(prepare([]).context, attackOnly), null);
-  });
-
-  it('会放奥义的人要有奥义的数据；用上的技能也算进去', () => {
-    const charged = { player: party([100, 0, 0, 0]) };
-    const learned = learnFrom(swing(100_000), ['ability_result', { ability_id: '102' }, [{ cmd: 'damage', to: 'boss', list: [hit(5_000_000)] }]]);
-    const { context } = prepare([], { learned, ...charged });
-    assert.equal(predictDamage(context, attackOnly), null, '没放过奥义');
-    assert.equal(predictDamage(context, { keys: ['skill:102'], caOn: false }).high, 5_800_000);
-    assert.equal(predictDamage({ ...context, reserved: new Set(['skill:102']) }, { keys: ['skill:102'], caOn: false }).high, 5_800_000, '方案里用了就要算');
-
-    const withCa = prepare([], { learned: learnFrom(swing(100_000), ['normal_attack_result', {}, [chargeAttack(0, 9_000_000)]]), ...charged });
-    assert.equal(predictDamage(withCa.context, attackOnly).high, 9_600_000);
+  it('方案里用到的行动各打多少伤害，留给后面的也照算', () => {
+    const learned = learnFrom(['ability_result', { ability_id: '102' }, [{ cmd: 'damage', to: 'boss', list: [hit(5_000_000)] }]]);
+    const { context } = prepare([], { learned });
+    const [blizzard, song] = previewActions({ ...context, reserved: new Set(['skill:102']) }, ['skill:102', 'skill:301']);
+    assert.deepEqual([blizzard.pos, blizzard.damage], [0, 5_000_000]);
+    assert.deepEqual([song.pos, song.damage, song.effect.charge.party], [2, 0, 30]);
+    assert.deepEqual(previewActions(context, []), []);
   });
 });
 

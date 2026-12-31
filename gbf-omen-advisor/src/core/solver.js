@@ -8,7 +8,8 @@
  */
 import { FATAL_CHAIN_ID, FATAL_CHAIN_KEY, isFatalChainReady, isSkillReady, readySummons, skillKey, summonKey } from './battle-state.js';
 import { createContribution, measure, skillUseOf } from './contribution.js';
-import { estimate } from './learner.js';
+import { CHAIN_CHARGE } from './damage/simulate.js';
+import { average as averageOf, estimate, recall, situationOf } from './learner.js';
 import { parseSkill } from './skill-parser.js';
 
 /**
@@ -27,7 +28,7 @@ import { parseSkill } from './skill-parser.js';
  */
 
 /** 没有任何实战数据时对伤害的粗略猜测，只求数量级不离谱。 */
-const GUESSED_DAMAGE = {
+export const GUESSED_DAMAGE = {
   skill: { safe: 300_000, average: 700_000 },
   ca: { safe: 800_000, average: 1_500_000 },
   attack: { safe: 50_000, average: 200_000 },
@@ -36,10 +37,8 @@ const GUESSED_DAMAGE = {
 };
 /** 没打过的弱体可能 miss，保守估计时打个折。 */
 const DEBUFF_CHANCE = { safe: 0.75, average: 1 };
-const GUESSED_SWINGS = { safe: 1, average: 1.5 };
+export const GUESSED_SWINGS = { safe: 1, average: 1.5 };
 
-/** 每有一个队友先放了奥义，后面的人奥义槽 +10%（所以 100/90/80/70 就能四连）。 */
-const CHAIN_CHARGE = 10;
 /** 搜索的步数上限。局面特别复杂时提前停下，用当时找到的最好方案。 */
 const MAX_VISITED = 30_000;
 /** 粗算时一次要算很多个预兆，搜索得浅一些。 */
@@ -171,8 +170,9 @@ function buildFatalChain({ learned }, { conditions, needs, mode }) {
 
 /** 每个前排角色在攻击阶段的三种可能：普攻、必定三连击的普攻、奥义。 */
 function buildMember(member, pos, { state, learned }, { conditions, needs, mode }, isFirst) {
-  const attacks = learned.attacks[member.pid]?.samples ?? [];
-  const swings = attacks.length > 0 ? attacks.reduce((sum, sample) => sum + sample.swings, 0) / attacks.length : GUESSED_SWINGS[mode];
+  const now = situationOf(state, member);
+  const attacks = recall(learned.attacks, member.pid, now);
+  const swings = attacks.length > 0 ? averageOf(attacks, (sample) => sample.swings) : GUESSED_SWINGS[mode];
   const guessedAttack = createContribution({
     hits: evenHits(swings, swings * GUESSED_DAMAGE.attack[mode], 'attack'),
     ta: mode === 'average' ? 0.2 : 0,
@@ -186,7 +186,7 @@ function buildMember(member, pos, { state, learned }, { conditions, needs, mode 
       : conditions.map((condition, i) => (condition.kind === 'ta' ? 1 : (attackGain[i] * 3) / Math.max(swings, 1)));
 
   const guessedCa = createContribution({ hits: evenHits(1, GUESSED_DAMAGE.ca[mode], 'ca'), caCount: 1 });
-  const caGain = gainOf(learned.cas[member.pid]?.samples, guessedCa, conditions, mode);
+  const caGain = gainOf(recall(learned.cas, member.pid, now), guessedCa, conditions, mode);
   conditions.forEach((condition, i) => {
     // 普攻一轮、奥义一次都固定算一次攻击行动；主属性的伤害由第一个出手的人补上。
     const isFixed = condition.kind === 'attackAction';
@@ -441,21 +441,15 @@ function bestReach(problem) {
 const TOTAL_DAMAGE = { kind: 'damage', source: 'any' };
 
 /**
- * 按方案行动，这回合大约能给敌人打多少伤害。
+ * 攻击前要用的行动各自大约打多少伤害，对攻击阶段有什么帮助。
  * @param {SolverContext} context
- * @param {Plan} plan
- * @returns {{low: number, high: number}|null} 保守和平均两种估计；有人还没打过，估不准时是 null
+ * @param {string[]} keys
+ * @returns {{pos: number|null, effect: object, damage: number}[]}
  */
-export function predictDamage(context, plan) {
-  const { state, learned } = context;
-  const [safe, average] = ['safe', 'average'].map((mode) =>
-    evaluatePlan(buildProblem({ ...context, reserved: null }, [TOTAL_DAMAGE], [1], [], mode), plan),
-  );
-  const isMeasured = average.moves.every(({ pos, move }) => {
-    const { pid } = state.members[state.formation[pos]];
-    return (move === 'ca' ? learned.cas : learned.attacks)[pid]?.samples.length > 0;
-  });
-  return isMeasured && average.moves.length > 0 ? { low: safe.total[0], high: average.total[0] } : null;
+export function previewActions(context, keys) {
+  if (keys.length === 0) return [];
+  const { candidates } = buildProblem({ ...context, reserved: null }, [TOTAL_DAMAGE], [1], [], 'average');
+  return candidates.filter(({ key }) => keys.includes(key)).map(({ pos, effect, gain: [damage] }) => ({ pos, effect, damage }));
 }
 
 /** 只要等几个回合就会结束，不需要做什么。 */

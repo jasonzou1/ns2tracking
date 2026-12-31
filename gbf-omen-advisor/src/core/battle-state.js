@@ -65,6 +65,7 @@ function readBoss(raw, pos) {
     ct: number(raw.recast),
     ctMax: number(raw.recastmax),
     alive: flag(raw.alive ?? 1),
+    statuses: readStatuses(raw.condition),
   };
 }
 
@@ -85,6 +86,7 @@ function readMember(raw, index) {
     guarding: flag(raw.is_guard_status),
     canGuard: raw.is_guard_unavailable !== undefined && !flag(raw.is_guard_unavailable),
     ...readSeals(raw.condition),
+    statuses: readStatuses(raw.condition),
     sureTaTurn: null,
   };
 }
@@ -99,6 +101,10 @@ function readSeals(condition) {
     summonSealed: condition?.summon_available_flag === false,
   };
 }
+
+/** 身上全部增减益的编号，例如 `1234`、`1234_3`（后面是层数）。只用来比较两次的局面像不像，不去理解含义。 */
+const readStatuses = (condition) =>
+  [...toList(condition?.buff), ...toList(condition?.debuff)].flatMap((item) => (item?.status ? [String(item.status)] : []));
 
 function readSkills(rawAbility) {
   return toList(rawAbility).flatMap((character) =>
@@ -326,6 +332,9 @@ function applyToBoss(boss, entry) {
       boss.ct = number(entry.recast, boss.ct);
       boss.ctMax = number(entry.recastmax, boss.ctMax);
       break;
+    case 'condition':
+      boss.statuses = readStatuses(entry.condition);
+      break;
     case 'die':
       boss.alive = false;
       boss.hp = 0;
@@ -348,7 +357,7 @@ function applyToMember(member, entry) {
       member.hpMax = number(entry.max, member.hpMax);
       break;
     case 'condition':
-      Object.assign(member, readSeals(entry.condition));
+      Object.assign(member, readSeals(entry.condition), { statuses: readStatuses(entry.condition) });
       break;
     case 'special_change':
       member.caCost = number(entry.special_skill_recast, member.caCost);
@@ -501,7 +510,6 @@ function applyResult(previous, action, request, response) {
   const status = response.status ?? {};
   const tally = tallyScenario(scenario, action);
   if (isExecuted) countAction(tally.total, action, used);
-  const actorPids = new Map([...tally.actors.keys()].map((pos) => [pos, state.members[state.formation[pos]]?.pid]));
 
   const { cancelled, fired } = applyScenario(state, scenario);
   rememberSureTa(state, used);
@@ -539,7 +547,7 @@ function applyResult(previous, action, request, response) {
   return {
     state,
     appeared: newOmens(state.omens, pending),
-    outcome: isExecuted ? { action, used, tally, actorPids, ...ended } : null,
+    outcome: isExecuted ? { action, used, tally, before: previous, ...ended } : null,
   };
 }
 
@@ -555,7 +563,7 @@ function withTaken(omen, fired) {
  * @param {object|null} previous 上一个状态
  * @param {{endpoint: string, request: object|null, response: object|null}} event
  * @returns {{state: object|null, outcome: object|null, appeared: object[]}}
- *   outcome 只有实际行动才有，供 learner 学习；appeared 是这次新出现的预兆
+ *   outcome 只有实际行动才有，供 learner 学习，其中 before 是行动之前的状态；appeared 是这次新出现的预兆
  */
 export function reduceBattle(previous, { endpoint, request, response }) {
   const only = (state) => ({ state, outcome: null, appeared: [] });

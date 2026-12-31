@@ -4,19 +4,38 @@
  */
 import { measure } from './contribution.js';
 
-const MAX_SAMPLES = 5;
-/** 下面两个上限让学习数据再怎么积累也装得进浏览器给的本地存储（10 MB）。 */
+/** 普攻和奥义多留几次，好从里面挑出和现在局面相近的。上限让数据再怎么积累也装得进浏览器给的本地存储（10 MB）。 */
+const LIMITS = {
+  skills: { samples: 5, entries: 200 },
+  summons: { samples: 5, entries: 200 },
+  attacks: { samples: 8, entries: 60 },
+  cas: { samples: 8, entries: 60 },
+};
+const MAX_CHAIN_SAMPLES = 8;
 const MAX_HITS_PER_SAMPLE = 60;
-const MAX_ENTRIES = 200;
+
+/** 有一个增减益和当时不一样，记录的参考价值就打一次折；层数不同算半个；换了敌人再打一次折。 */
+const STATUS_DISCOUNT = 0.8;
+const LEVEL_DIFFERENCE = 0.5;
+const ENEMY_DISCOUNT = 0.5;
+const EPSILON = 1e-9;
 
 /**
  * @typedef {import('./contribution.js').Contribution} Contribution
+ *
+ * @typedef {object} Situation 出手时的局面
+ * @property {string} enemyId
+ * @property {string[]} boss 敌人身上的增减益
+ * @property {string[]} self 自己身上的增减益
+ *
+ * @typedef {Contribution & Situation & {swings: number}} AttackSample swings 是连击次数，奥义是 0
+ *
  * @typedef {object} Learned
- * @property {Record<string, {samples: Contribution[], at: number}>} skills   以技能 id 为键
- * @property {Record<string, {samples: Contribution[], at: number}>} summons  以召唤石 id 为键
- * @property {Record<string, {samples: Contribution[], at: number}>} attacks  以角色 id 为键，普攻
- * @property {Record<string, {samples: Contribution[], at: number}>} cas      以角色 id 为键，奥义
- * @property {{samples: Contribution[]}} chain 奥义连锁
+ * @property {Record<string, {samples: Contribution[], at: number}>} skills    以技能 id 为键
+ * @property {Record<string, {samples: Contribution[], at: number}>} summons   以召唤石 id 为键
+ * @property {Record<string, {samples: AttackSample[], at: number}>} attacks   以角色 id 为键，普攻
+ * @property {Record<string, {samples: AttackSample[], at: number}>} cas       以角色 id 为键，奥义
+ * @property {{samples: (Contribution & {count: number})[]}} chain 奥义连锁，count 是几个人一起放
  */
 
 /** @returns {Learned} */
@@ -24,40 +43,82 @@ export function createLearned() {
   return { skills: {}, summons: {}, attacks: {}, cas: {}, chain: { samples: [] } };
 }
 
-function pushSample(entry, sample) {
-  entry.samples = [...entry.samples, { ...sample, hits: sample.hits.slice(0, MAX_HITS_PER_SAMPLE) }].slice(-MAX_SAMPLES);
-}
+const push = (samples, sample, limit) => [...samples, { ...sample, hits: sample.hits.slice(0, MAX_HITS_PER_SAMPLE) }].slice(-limit);
 
-function record(book, id, sample, at) {
+function record(learned, kind, id, sample, at) {
   if (!id) return;
-  if (!Object.hasOwn(book, id)) book[id] = { samples: [], at };
-  book[id].at = at;
-  pushSample(book[id], sample);
+  const book = learned[kind];
+  const limits = LIMITS[kind];
+  const known = Object.hasOwn(book, id) ? book[id].samples : [];
+  book[id] = { samples: push(known, sample, limits.samples), at };
 
   const ids = Object.keys(book);
-  if (ids.length > MAX_ENTRIES) {
+  if (ids.length > limits.entries) {
     const oldest = ids.reduce((a, b) => (book[a].at <= book[b].at ? a : b));
     delete book[oldest];
   }
 }
 
+/** 某个角色出手时的局面；不知道打的是谁时，当作第一个还活着的敌人。 */
+export function situationOf({ bosses }, member, target = bosses.findIndex(({ alive }) => alive)) {
+  return { enemyId: bosses[target]?.enemyId ?? '', boss: bosses[target]?.statuses ?? [], self: member.statuses };
+}
+
 /** 把一次行动的结果记进 learned（原地修改）。 */
 export function learn(learned, outcome, at) {
-  const { action, used, tally, actorPids } = outcome;
-  if (used) {
-    const book = used.type === 'skill' ? learned.skills : learned.summons;
-    record(book, used.id, tally.total.toward(tally.total.mainTarget()), at);
-  }
+  const { action, used, tally, before } = outcome;
+  if (used) record(learned, used.type === 'skill' ? 'skills' : 'summons', used.id, tally.total.toward(tally.total.mainTarget()), at);
   if (action !== 'attack') return;
 
-  for (const [pos, actor] of tally.actors) {
-    const dealt = actor.dealt.toward(actor.dealt.mainTarget());
-    if (actor.caCount > 0) record(learned.cas, actorPids.get(pos), dealt, at);
-    else if (actor.swings > 0) record(learned.attacks, actorPids.get(pos), { ...dealt, swings: actor.swings }, at);
+  for (const [pos, { swings, caCount, dealt }] of tally.actors) {
+    const member = before.members[before.formation[pos]];
+    if (!member || caCount + swings === 0) continue;
+    const target = dealt.mainTarget();
+    const sample = { ...dealt.toward(target), ...situationOf(before, member, target), swings: caCount > 0 ? 0 : swings };
+    record(learned, caCount > 0 ? 'cas' : 'attacks', member.pid, sample, at);
   }
   if (tally.chainBurst.shared.chainBurst > 0) {
-    pushSample(learned.chain, tally.chainBurst.toward(tally.chainBurst.mainTarget()));
+    const sample = { ...tally.chainBurst.toward(tally.chainBurst.mainTarget()), count: tally.total.shared.caCount };
+    learned.chain.samples = push(learned.chain.samples, sample, MAX_CHAIN_SAMPLES);
   }
+}
+
+/* ---------- 取用 ---------- */
+
+/** 两组增减益有几个对不上。 */
+function differences(then, now) {
+  const levels = (statuses) => new Map(statuses.map((status) => status.split('_', 2)));
+  const [a, b] = [levels(then), levels(now)];
+  return [...new Set([...a.keys(), ...b.keys()])].reduce((sum, id) => {
+    if (a.has(id) !== b.has(id)) return sum + 1;
+    return a.get(id) === b.get(id) ? sum : sum + LEVEL_DIFFERENCE;
+  }, 0);
+}
+
+/** 以前的版本没有记局面，那些记录就当作什么增减益都没有。 */
+function relevance({ enemyId, boss = [], self = [] }, now) {
+  return STATUS_DISCOUNT ** (differences(boss, now.boss) + differences(self, now.self)) * (enemyId === now.enemyId ? 1 : ENEMY_DISCOUNT);
+}
+
+/**
+ * 取出一个角色的普攻或奥义记录，`weight` 是参考价值，局面和现在一模一样时是 1。
+ * @param {Learned['attacks']} book
+ * @param {string} id
+ * @param {Situation} now
+ */
+export function recall(book, id, now) {
+  return (book[id]?.samples ?? []).map((sample) => ({ ...sample, weight: relevance(sample, now) }));
+}
+
+/** 加权平均；没有 weight 的都算 1。 */
+export function average(samples, valueOf) {
+  let [sum, total] = [0, 0];
+  for (const sample of samples) {
+    const { weight = 1 } = sample;
+    sum += valueOf(sample) * weight;
+    total += weight;
+  }
+  return sum / total;
 }
 
 /**
@@ -65,7 +126,13 @@ export function learn(learned, outcome, at) {
  * `safe` 取偏低的值（样本少时就是最小值），`average` 取平均。
  */
 export function estimate(samples, condition, mode) {
-  const values = samples.map((sample) => measure(condition, sample)).sort((a, b) => a - b);
-  const average = values.reduce((sum, value) => sum + value, 0) / values.length;
-  return mode === 'safe' ? Math.min(average, values[Math.floor((values.length - 1) / 4)]) : average;
+  const valueOf = (sample) => measure(condition, sample);
+  const mean = average(samples, valueOf);
+  if (mode === 'average') return mean;
+
+  const sorted = samples.map((sample) => ({ value: valueOf(sample), weight: sample.weight ?? 1 })).sort((a, b) => a.value - b.value);
+  const quarter = sorted.reduce((sum, { weight }) => sum + weight, 0) / 4;
+  let covered = 0;
+  const low = sorted.find(({ weight }) => (covered += weight) >= quarter - EPSILON);
+  return Math.min(mean, low.value);
 }

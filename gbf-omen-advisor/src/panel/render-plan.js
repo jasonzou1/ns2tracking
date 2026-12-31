@@ -1,7 +1,8 @@
 /**
- * 这回合怎么打：步骤、预计效果、扛的手段和预计伤害。
+ * 这回合怎么打：步骤、预计效果、扛的手段。
  */
 import { card, foldable, h } from './dom.js';
+import { renderOutlook } from './render-attack.js';
 
 /** 技能图标的颜色和位置与游戏里一致，方便一眼找到。 */
 const skillIcon = (iconType, text) => h('span', { className: `skill-icon icon-${iconType}` }, text);
@@ -53,25 +54,6 @@ function renderMitigation({ skills, guards }) {
       {},
       skills.map(({ actor, name, labels }) => h('li', {}, `${actor}「${name}」：${labels.join('、')}`)),
       guards.length > 0 && h('li', {}, `防御：${guards.join('、')}`),
-    ),
-  );
-}
-
-/** 照上面的打法，预计造成多少伤害、会不会打到下一条触发线。 */
-export function renderOutlook(outlook) {
-  if (!outlook) return null;
-  const { damage, hpAfter, crossed } = outlook;
-  return h(
-    'div',
-    { className: 'outlook' },
-    h('p', {}, '预计造成 ', h('strong', {}, damage), ' 伤害', hpAfter !== null && `，敌人剩约 ${hpAfter}%`),
-    crossed.map(({ percent, names, isDangerous }) =>
-      h(
-        'p',
-        { className: isDangerous ? 'bad' : 'warn' },
-        `会打到 HP ${percent}%，触发「${names.join('」「')}」。`,
-        isDangerous && '到时候估计解不掉，可以先收着打，等技能转好再过线。',
-      ),
     ),
   );
 }

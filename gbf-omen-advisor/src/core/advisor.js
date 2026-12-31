@@ -1,16 +1,18 @@
 /**
  * 顾问：把战斗状态、预兆进度、取舍和求解结果整理成面板可以直接显示的内容。
  */
-import { hpRatio, isSkillReady } from './battle-state.js';
+import { isSkillReady } from './battle-state.js';
 import { describeWait, viewGuide, viewLevel, viewThreat, viewUpcoming } from './briefing.js';
+import { forecastDamage } from './damage/forecast.js';
 import { findBoss } from './guide.js';
 import { describeBoost, describeCondition, describeEffect, describeHurt, formatValue } from './labels.js';
 import { estimate } from './learner.js';
 import { hpPercentOf, knownOmens } from './omen-book.js';
 import { KINDS } from './omen-parser.js';
+import { justAttack, viewAttack, viewOutlook } from './outlook.js';
 import { evaluateOmen } from './progress.js';
 import { DEFENSES, parseSkill } from './skill-parser.js';
-import { evaluatePlan, predictDamage } from './solver.js';
+import { evaluatePlan } from './solver.js';
 import { assess, decide, planAhead } from './strategy.js';
 import { findNumbers, nameKey } from './text.js';
 import { translateComment } from './translate.js';
@@ -313,51 +315,21 @@ function viewPlan({ state }, omens, decision) {
   };
 }
 
-/* ---------- 这回合能打多少 ---------- */
-
-const DAMAGE = { kind: 'damage', source: 'any' };
-const percentOf = (boss, damage) => (damage / boss.hpMax) * 100;
-
-/** 只按攻击、不用技能。`caOn` 为空时按现在的奥义开关。 */
-const justAttack = ({ caLocked }, caOn = !caLocked) => ({ keys: [], caOn });
-
-/** 实际会怎么打：照方案；没有方案就只攻击，该防御的人防御，要留的奥义留着。 */
-function likelyMoves(context, omens, decision, ahead) {
+/** 照方案打完会怎样。方案就是直接攻击时不用另外算，「现在按攻击」里已经有了。 */
+function viewPlanOutlook(context, omens, { action, solution, hold }, ahead) {
   const { state } = context;
-  if (decision && decision.action !== 'endure' && decision.solution.plan) return { context, plan: decision.solution.plan };
-  const holds = ahead.some((group) => group.omens.some(({ needsCharge }) => needsCharge));
-  const guards = decision?.action === 'endure' ? membersToGuard(state, omens) : [];
+  const isEnduring = action === 'endure';
+  const plan = isEnduring ? justAttack(state, hold ? false : undefined) : solution.plan;
+  const guards = isEnduring ? membersToGuard(state, omens) : [];
+  if (!plan || (plan.keys.length === 0 && plan.caOn !== state.caLocked && guards.length === 0)) return null;
   const members = state.members.map((member) => (guards.includes(member) ? { ...member, guarding: true } : member));
-  return { context: { ...context, state: { ...state, members } }, plan: justAttack(state, holds ? false : undefined) };
-}
-
-/**
- * 打完之后敌人大约剩多少 HP、会不会碰到下一个触发点。只算自己的伤害。
- * 有好几个敌人时分不清打在谁身上，只给总伤害。
- */
-function viewOutlook({ context, plan }, ahead) {
-  const enemies = context.state.bosses.filter(({ alive }) => alive);
-  const damage = predictDamage(context, plan);
-  if (!damage) return null;
-  const [low, high] = [damage.low, damage.high].map((value) => formatValue(DAMAGE, value));
-  const total = { damage: low === high ? low : `${low}～${high}`, hpAfter: null, crossed: [] };
-  if (enemies.length !== 1 || !(enemies[0].hpMax > 0)) return total;
-
-  const [boss] = enemies;
-  const left = Math.max(0, hpRatio(boss) - percentOf(boss, damage.high));
-  const crossed = ahead.filter(({ trigger }) => trigger.type === 'hp' && trigger.percents[0] >= left);
-  return {
-    ...total,
-    hpAfter: Math.round(left * 10) / 10,
-    crossed: crossed.map(({ trigger, omens }) => ({
-      percent: trigger.percents[0],
-      names: omens.map(({ guide, entry }) => guide?.zh ?? entry.name),
-      isDangerous: omens.some(({ level, verdict }) => level === 'must' && verdict === 'impossible'),
-    })),
-  };
+  const later = { ...context, state: { ...state, members } };
+  return viewOutlook(later, forecastDamage(later, plan), ahead);
 }
 
 /* ---------- 技能一览 ---------- */
+
+const DAMAGE = { kind: 'damage', source: 'any' };
 
 function viewSkills({ state, learned, preferences }) {
   return state.formation.flatMap((index) => {
@@ -426,6 +398,7 @@ export function buildView(context) {
     omens: [],
     plan: null,
     outlook: null,
+    attack: null,
     upcoming: [],
     guides: [],
     party: viewSkills(context),
@@ -433,16 +406,18 @@ export function buildView(context) {
   // 战斗结束后就不用再给建议了。
   if (state.ended) return view;
 
-  const ownDamage = predictDamage(context, justAttack(state));
+  const attack = forecastDamage(context, justAttack(state));
   const target = state.bosses.find(({ alive, hpMax }) => alive && hpMax > 0);
-  const ahead = planAhead(context, upcomingOmens(context, matches, ownDamage && target ? percentOf(target, ownDamage.high) : null));
+  const ownLoss = attack && target ? (attack.average / target.hpMax) * 100 : null;
+  const ahead = planAhead(context, upcomingOmens(context, matches, ownLoss));
   const omens = state.omens.map((omen) => assess(context, matches[omen.pos], evaluateOmen(omen, context)));
   const decision = omens.length > 0 ? decide(context, omens, ahead) : null;
   return {
     ...view,
     omens: omens.map((omen) => viewOmen(context, omen)),
     plan: decision && viewPlan(context, omens, decision),
-    outlook: viewOutlook(likelyMoves(context, omens, decision, ahead), ahead),
+    outlook: decision && viewPlanOutlook(context, omens, decision, ahead),
+    attack: viewAttack(context, attack, ahead),
     upcoming: viewUpcoming(state, ahead),
     guides: matches.flatMap((found, pos) => (found && state.bosses[pos].alive ? viewGuide(context, found) : [])),
   };

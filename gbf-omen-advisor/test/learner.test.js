@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { FATAL_CHAIN_ID, reduceBattle } from '../src/core/battle-state.js';
-import { createLearned, estimate, learn } from '../src/core/learner.js';
+import { createLearned, estimate, learn, recall } from '../src/core/learner.js';
 import { abilityResponse, attack, bossTurn, chargeAttack, hit, startResponse } from './fixtures.js';
 
 const HITS = { kind: 'hits', source: 'any' };
@@ -69,6 +69,36 @@ describe('从实战结果学习', () => {
     for (let id = 1; id <= 201; id += 1) learn(learned, { ...outcome, used: { type: 'skill', id: `s${id}` } }, id);
     assert.equal(Object.keys(learned.skills).length, 200);
     assert.equal(learned.skills.s1, undefined);
+  });
+
+  it('越像现在的局面，参考价值越高', () => {
+    const samples = [
+      { enemyId: 'a', boss: ['1', '2_3'], self: ['9'] },
+      { enemyId: 'a', boss: ['1', '2_4'], self: ['9'] },
+      { enemyId: 'a', boss: ['1'], self: ['9', '8'] },
+      { enemyId: 'b', boss: ['1', '2_3'], self: ['9'] },
+      { swings: 1 },
+    ];
+    const weights = recall({ me: { samples } }, 'me', { enemyId: 'a', boss: ['2_3', '1'], self: ['9'] }).map(({ weight }) => weight);
+    assert.equal(weights[0], 1, '顺序不同没关系');
+    assert.deepEqual(weights.map((weight) => Math.round(weight * 1000)), [1000, 894, 640, 500, 256], '层数不同、多一个少一个、换了敌人、旧版本的记录');
+    assert.deepEqual(recall({}, 'nobody', { enemyId: '', boss: [], self: [] }), []);
+  });
+
+  it('估计时按参考价值加权', () => {
+    const samples = [[1, 10], [1, 20], [8, 100]].map(([weight, value]) => ({ hits: [{ value, source: 'attack' }], weight }));
+    assert.equal(estimate(samples, DAMAGE, 'average'), 83);
+    assert.equal(estimate(samples, DAMAGE, 'safe'), 83, '四分之一处已经是 100，不会高于平均');
+    assert.equal(estimate(samples.map(({ hits }) => ({ hits })), DAMAGE, 'safe'), 10);
+  });
+
+  it('普攻记下当时的局面，每个角色留最近 8 次', () => {
+    const debuff = { cmd: 'condition', to: 'boss', pos: 0, condition: { buff: [], debuff: [{ status: '1019_2' }] } };
+    const round = ['normal_attack_result', {}, [attack(0, 1), bossTurn]];
+    const learned = play([['ability_result', { ability_id: '201' }, [debuff]], ...Array.from({ length: 10 }, () => round)]);
+    const { samples } = learned.attacks['pid-剣士'];
+    assert.equal(samples.length, 8);
+    assert.deepEqual([samples[0].enemyId, samples[0].boss, samples[0].self], ['9999001', ['1019_2'], []]);
   });
 
   it('保守估计取偏低值，且不会高于平均', () => {

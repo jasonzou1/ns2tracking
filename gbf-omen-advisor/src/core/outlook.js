@@ -1,0 +1,94 @@
+/**
+ * 这回合能打多少：现在按攻击会怎样、照方案打完会怎样，会不会打到下一条触发线。
+ */
+import { chanceOf } from './damage/simulate.js';
+import { forecastDamage } from './damage/forecast.js';
+import { formatValue } from './labels.js';
+import { hpPercentOf } from './omen-book.js';
+
+const DAMAGE = { kind: 'damage', source: 'any' };
+/** 预测只留三位有效数字，再细就是假精度了。 */
+const formatDamage = (value) => formatValue(DAMAGE, Number(value.toPrecision(3)));
+
+/** 机会小于前者就不提，大于后者就当作一定会。 */
+const NEGLIGIBLE = 0.05;
+const ALMOST_SURE = 0.95;
+
+/** 只按攻击、不用技能。`caOn` 为空时按现在的奥义开关。 */
+export const justAttack = ({ caLocked }, caOn = !caLocked) => ({ keys: [], caOn });
+
+/** 有好几个敌人时分不清打在谁身上，就不推算剩余 HP。 */
+function onlyEnemy({ bosses }) {
+  const enemies = bosses.filter(({ alive }) => alive);
+  return enemies.length === 1 && enemies[0].hpMax > 0 ? enemies[0] : null;
+}
+
+/** 可能会打到的触发线。`ahead` 见 strategy.js 的 planAhead。 */
+function viewCrossed(boss, outcomes, ahead) {
+  return ahead
+    .filter(({ trigger }) => trigger.type === 'hp')
+    .map(({ trigger, omens }) => ({ percent: trigger.percents[0], omens }))
+    .map((line) => ({ ...line, chance: chanceOf(outcomes, boss.hp - (boss.hpMax * line.percent) / 100) }))
+    .filter(({ chance }) => chance >= NEGLIGIBLE)
+    .map(({ percent, omens, chance }) => ({
+      percent,
+      chance: chance >= ALMOST_SURE ? null : Math.round(chance * 100),
+      names: omens.map(({ guide, entry }) => guide?.zh ?? entry.name),
+      isDangerous: omens.some(({ level, verdict }) => level === 'must' && verdict === 'impossible'),
+    }));
+}
+
+/** 预计造成多少伤害、敌人剩多少 HP（只算自己打的）。 */
+export function viewOutlook({ state }, forecast, ahead) {
+  if (!forecast) return null;
+  const { low, average, high, outcomes } = forecast;
+  const [from, to] = [formatDamage(low), formatDamage(high)];
+  const boss = onlyEnemy(state);
+  return {
+    damage: formatDamage(average),
+    range: from === to ? '' : `${from}～${to}`,
+    hpAfter: boss && hpPercentOf({ ...boss, hp: boss.hp - average }),
+    crossed: boss ? viewCrossed(boss, outcomes, ahead) : [],
+  };
+}
+
+const MOVES = { ca: '奥义', ta: '三连击', attack: '普攻' };
+const BASIS = { measured: ({ count }) => `实测 ${count} 次`, teammates: () => '参考队友', guess: () => '粗估' };
+
+/** 数字不太可靠时说明原因，只说最要紧的一条。 */
+function describeDoubt(members) {
+  const namesOf = (test) => members.filter(({ basis }) => test(basis)).map(({ name, move }) => `${name}的${MOVES[move]}`).join('、');
+  const guessed = namesOf(({ kind }) => kind === 'guess');
+  if (guessed) return `还没见过${guessed}，先按大概的水平估计，打过一次就准了。`;
+  const borrowed = namesOf(({ kind }) => kind === 'teammates');
+  if (borrowed) return `还没见过${borrowed}，先参考队友的水平。`;
+  return members.some(({ basis }) => !basis.isClose) ? '现在的增减益和记录里差得比较多，数字只供参考。' : '';
+}
+
+/**
+ * 「现在按攻击」的预测。
+ * @param {import('./solver.js').SolverContext} context
+ * @param {import('./damage/forecast.js').Forecast|null} forecast 按现在的奥义开关攻击
+ */
+export function viewAttack(context, forecast, ahead) {
+  if (!forecast) return null;
+  const { state } = context;
+  const members = forecast.members.map((member) => ({ ...member, name: state.members[state.formation[member.pos]].name }));
+
+  // 开关奥义会有区别时，把另一种打法也算出来。
+  const plan = justAttack(state, state.caLocked);
+  const other = forecastDamage(context, plan);
+  const isDifferent = [forecast, other].some((result) => result.members.some(({ move }) => move === 'ca'));
+  return {
+    ...viewOutlook(context, forecast, ahead),
+    members: members.map(({ name, move, damage, basis }) => ({
+      name,
+      move: MOVES[move],
+      damage: formatDamage(damage),
+      basis: BASIS[basis.kind](basis),
+    })),
+    chain: forecast.chain > 0 ? formatDamage(forecast.chain) : '',
+    doubt: describeDoubt(members),
+    other: isDifferent ? { caOn: plan.caOn, ...viewOutlook(context, other, ahead) } : null,
+  };
+}

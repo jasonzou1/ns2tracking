@@ -3,8 +3,9 @@
  */
 import { card, foldable, h, withOriginal } from './dom.js';
 import { renderGuide, renderUpcoming } from './render-ahead.js';
+import { renderAttack } from './render-attack.js';
 import { renderOmen } from './render-omen.js';
-import { renderOutlook, renderPlan } from './render-plan.js';
+import { renderPlan } from './render-plan.js';
 
 /* ---------- 顶部：敌人状态 ---------- */
 
@@ -33,7 +34,7 @@ function renderResolved(resolved) {
 
 /* ---------- 没有预兆的回合 ---------- */
 
-function renderQuiet({ outlook, upcoming }) {
+function renderQuiet({ upcoming }) {
   return card(
     'quiet',
     h('h2', {}, '现在没有预兆'),
@@ -44,7 +45,6 @@ function renderQuiet({ outlook, upcoming }) {
         ? '正常输出就好，下面写了要留的技能先别用。'
         : '正常输出就好。遇到预兆后会记下来，下次再打时提前提醒你留技能。',
     ),
-    renderOutlook(outlook),
   );
 }
 
@@ -120,6 +120,7 @@ export function renderView(view, actions) {
     renderHeader(view),
     ...renderResolved(view.resolved),
     view.plan ? renderPlan(view, actions) : renderQuiet(view),
+    renderAttack(view.attack, actions),
     ...view.omens.map((omen) => renderOmen(omen, actions)),
     renderUpcoming(view.upcoming),
     ...view.guides.map((guide) => renderGuide(guide, actions)),
