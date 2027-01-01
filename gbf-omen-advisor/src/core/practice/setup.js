@@ -54,6 +54,8 @@ const SUPPORT = SUMMON_SLOTS - 1;
  */
 
 export const DEFAULT_SKILL_LEVEL = 15;
+/** 武器技能和加护里伤害公式以外的加成（防御、弱体耐性这些），当作一个常驻的被动。 */
+export const GRID_TRAIT = '武器盘和加护';
 /** @type {Options} */
 export const DEFAULT_OPTIONS = { foeHpPercent: 100, startCharge: 0, othersDamage: 0, potions: { green: 3, blue: 1 }, turnSeconds: 20 };
 
@@ -71,6 +73,8 @@ export function aurasFor(element, summons) {
 }
 
 const skillOf = (id) => WEAPON_SKILLS.find((skill) => skill.id === id);
+/** 受哪种加护增强，都不受是 null。 @returns {'normal'|'magna'|null} */
+export const auraKindOf = ({ use, aura = null }) => (use ? skillOf(use).aura : aura);
 
 /** 对这个队员有用的武器技能。没写对谁有用的，只对和武器同属性的队员有用。 */
 const skillsFor = (unit, weapons) =>
@@ -78,8 +82,12 @@ const skillsFor = (unit, weapons) =>
     (weapon?.skills ?? []).filter(({ among, isMainOnly }) => (!isMainOnly || slot === 0) && (among ? among.every((who) => belongs(unit, who)) : weapon.element === unit.element)),
   );
 
-/** 一个武器技能加多少；效果量表里没有这个技能等级时，用低一级的数。 */
-function amountsFrom({ use, effects, level, aura: kind, mods = {} }, { aura, hpPercent, skillLevel }) {
+/**
+ * 一个武器技能加多少；效果量表里没有这个技能等级时，用低一级的数。
+ * @param {object} skill 见 pack.js 的 weaponSkill，或者 ../library/read-weapons.js 的 GridSkill
+ * @param {{aura: {normal: number, magna: number}, hpPercent: number, skillLevel: number}} at
+ */
+export function amountsFrom({ use, effects, level, aura: kind, mods = {} }, { aura, hpPercent, skillLevel }) {
   const boost = kind ? 1 + aura[kind] / 100 : 1;
   const own = Object.fromEntries(Object.entries(mods).map(([key, value]) => [key, value * boost]));
   const listed = use ? skillOf(use) : effects && { aura: kind, effects };
@@ -155,7 +163,7 @@ export function composeTeam(team, catalog) {
       attack: Math.round(typed.attack ?? sum('attack')),
       hp: Math.max(1, Math.round(typed.hp ?? sum('hp') * (1 + hpUp / 100))),
       bonusesAt: remember((hpPercent) => sumGrid(skills, { ...at, hpPercent }).bonuses),
-      traits: Object.keys(mods).length > 0 ? [...character.traits, { name: '武器盘和加护', target: 'self', mods }] : character.traits,
+      traits: Object.keys(mods).length > 0 ? [...character.traits, { name: GRID_TRAIT, target: 'self', mods }] : character.traits,
     };
   });
   return { units, summons: summons.filter(Boolean), weapons, element: mainElement };

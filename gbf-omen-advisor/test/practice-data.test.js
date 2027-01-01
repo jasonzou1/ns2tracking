@@ -7,7 +7,7 @@ import { keysOf, libraryFoe, phaseAt } from '../src/core/practice/foes.js';
 import { interpretOmenText } from '../src/core/practice/omen-text.js';
 import { completeCharacter, completeSkill, profileRule, readPack, SKILL_TYPES } from '../src/core/practice/pack.js';
 import { check, list, number, object, optional, text } from '../src/core/practice/schema.js';
-import { readSkillText } from '../src/core/practice/skill-text.js';
+import { readCallText, readSkillText } from '../src/core/practice/skill-text.js';
 import { EXTRA_MODS, FLAGS, RANDOM_BAD, RANDOM_GOOD, STATUS_BOOK } from '../src/core/practice/status-book.js';
 import { BOSS_PROFILES } from '../src/data/boss-profiles.js';
 import { LIBRARY } from '../src/data/library.js';
@@ -178,11 +178,29 @@ describe('技能的文字说明 → 效果', () => {
   it('日文', () => {
     assert.deepEqual(read('敵に3回風属性ダメージ/敵の攻撃/防御DOWN', 'damage').map((line) => line.replace(/（没写倍率.*/, '')), [
       '敌人：造成 3 次 200% 风属性伤害',
-      '敌人：攻击下降 25%，6 回合',
-      '敌人：防御下降 25%，6 回合',
+      '敌人：攻击下降 25%，180 秒',
+      '敌人：防御下降 25%，180 秒',
     ]);
     assert.deepEqual(read('味方全体に全属性ダメージ70%カット効果/弱体耐性UP', 'buff'), ['我方全体：全属性减伤 70%，1 回合', '我方全体：弱体耐性 UP 50%，3 回合']);
     assert.deepEqual(read('自分の奥義ゲージ30%UP/必ずトリプルアタック', 'buff'), ['自身：奥义槽 +30%', '自身：必定三连击，1 回合']);
+  });
+
+  it('多次行动、只对一种属性的队员有效的、一级一级叠的弱体', () => {
+    assert.deepEqual(read('自分以外の水属性キャラがターン進行時に攻撃行動を2回行う/追撃効果', 'buff'), ['其他队员（水属性）：再行动，1 回合', '其他队员（水属性）：追击 30%，3 回合']);
+    assert.deepEqual(read('主人公に3回攻撃効果/味方全体に乱撃(6ヒット)効果/与ダメージ上昇(最大50000)', 'buff'), ['主角：攻击三轮，1 回合', '我方全体：乱击 6 段，1 回合', '我方全体：与伤加算 50,000，3 回合']);
+    assert.deepEqual(read('敵の全ての攻撃を回避/かばう効果(全体)', 'buff'), ['自身：完全回避，1 回合', '自身：全体援护，1 回合']);
+    assert.deepEqual(read('自分のHPが最大値になり弱体効果を全回復', 'heal'), ['自身：回复最大 HP 的 100%', '自身：清除全部弱体']);
+    assert.match(read('敵に氷結Lvが1上昇(最大10)', 'debuff')[0], /^敌人：冰冻等级 5%（可叠加 10 次），180 秒$/);
+  });
+
+  it('「合計」写的是全部加起来的倍率', () => {
+    const [{ hits, multiplier }] = readSkillText('敵に10回合計20倍ダメージ', SKILL_TYPES.damage);
+    assert.deepEqual([hits, multiplier], [10, 200]);
+  });
+
+  it('召唤的说明没提到伤害就不打伤害，也不管怎么召唤', () => {
+    assert.deepEqual(describeAll(readCallText('味方全体のアビリティ再使用間隔を1ターン短縮　◆再召喚不可/参戦者が合体召喚不可')), ['我方全体：技能间隔 -1 回合']);
+    assert.match(describeAll(readCallText('水属性9回ダメージ/味方全体の攻撃力UP'))[0], /^敌人：造成 9 次 .*水属性伤害$/);
   });
 
   it('汉化文字', () => {
@@ -192,7 +210,7 @@ describe('技能的文字说明 → 效果', () => {
   it('攻略站的英文写了数值就照写的算', () => {
     assert.deepEqual(read('600% Wind damage to a foe (Damage cap: ~630,000)./Inflict 30% DEF Down (90s).', 'damage'), [
       '敌人：造成 600% 风属性伤害（每次上限约 630,000）',
-      '敌人：防御下降 30%，3 回合',
+      '敌人：防御下降 30%，90 秒',
     ]);
     assert.deepEqual(read('All allies gain 30% ATK Up (4 turns) / 70% DMG Cut (1 turn) and Veil.', 'buff'), [
       '我方全体：攻击 UP 30%，4 回合',

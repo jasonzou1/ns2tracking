@@ -75,12 +75,13 @@ describe('见过的角色', () => {
     const [leader, partner] = inBattle();
     assert.deepEqual([leader.id, leader.name], ['leader', '主角']);
     assert.ok(partner.skills.length > 0);
-    assert.deepEqual(Object.keys(partner.skills[0]), ['id', 'name', 'text', 'iconType', 'recastMax']);
+    assert.deepEqual(Object.keys(partner.skills[0]), ['id', 'name', 'text', 'iconType', 'recastMax', 'icon']);
+    assert.equal(partner.skills[0].icon, '201_4');
   });
 
   it('战斗里的编号去掉立绘部分，才能和编队页对上', () => {
-    const members = [{ index: 0, pid: '100001', name: '玩家' }, { index: 1, pid: '3040000001_02', name: '剣士' }];
-    assert.deepEqual(charactersIn({ members, skills: [] })[1], { id: '3040000001', name: '剣士', pid: '3040000001_02', skills: [] });
+    const members = [{ index: 0, pid: '100001', name: '玩家' }, { index: 1, pid: '3040000001_02', image: '3040999000_01', name: '剣士', hpMax: 30_000 }];
+    assert.deepEqual(charactersIn({ members, skills: [] })[1], { id: '3040000001', name: '剣士', pid: '3040000001_02', image: '3040999000_01', hp: 30_000, skills: [] });
   });
 
   it('编队页只有名字，不会冲掉以前在战斗里记下的技能', () => {

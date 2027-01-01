@@ -96,11 +96,17 @@ function toTeamSkill({ id, name, text, iconType, recastMax }, listed, known) {
   return { ...skill, damage, potency: null, basis: damage > 0 ? 'measured' : 'none', found: null };
 }
 
+/** 拿去和资料库对号的摘要，见 library/match.js 的 Seen。 @param {{name: string, element?: string, skills?: object[]}} character */
+export const seenAs = ({ name, element = '', skills = [] }) => ({
+  name,
+  element: elementOf(element),
+  skills: skills.map(({ text, iconType, recastMax }) => ({ recastMax, hits: parseSkill(text, iconType).hits })),
+});
+
 /** 资料库里的这个角色。主角和手动填写的位置没有。 */
-function listedAs(id, { name, element = '', skills = [] }, { library, matches = {} }) {
-  if (!library || id === LEADER || name === undefined) return null;
-  const seen = { name, element: elementOf(element), skills: skills.map(({ text, iconType, recastMax }) => ({ recastMax, hits: parseSkill(text, iconType).hits })) };
-  return library(id, seen, matches[id]);
+function listedAs(id, character, { library, matches = {} }) {
+  if (!library || id === LEADER || character.name === undefined) return null;
+  return library(id, seenAs(character), matches[id]);
 }
 
 /** 资料库里的技能，没带进过战斗的角色用它。 */

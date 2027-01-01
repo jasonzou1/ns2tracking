@@ -9,6 +9,7 @@ import { daily } from './daily.js';
 import { drops } from './drops.js';
 import { dungeon } from './dungeon.js';
 import { elixirs } from './elixirs.js';
+import { encounters } from './encounters.js';
 import { events } from './events.js';
 import { expedition } from './expedition.js';
 import { gacha } from './gacha.js';
@@ -57,7 +58,7 @@ export const STORES = {
   // 编队、神器、武器、肉鸽
   parties, snapshots, characters, loadouts, artifacts, weapons, dungeon,
   // 战斗
-  room, battles, drops, players, pins,
+  room, battles, drops, players, pins, encounters,
   // 别的页面要用来对上号的
   quests, names,
   // 面板自己的

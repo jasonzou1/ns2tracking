@@ -10,7 +10,7 @@ import { conditionRule, foeWhenRule, levelRule, whenRule } from './conditions.js
 import { effectRule, POWER_FIELDS, UNIT_EVENTS } from './effects.js';
 import { REAL_ELEMENTS } from '../elements.js';
 import { check, flag, list, number, object, oneOf, optional, orNull, record, text } from './schema.js';
-import { readSkillText } from './skill-text.js';
+import { readCallText, readSkillText } from './skill-text.js';
 import { EXTRA_MODS, FLAGS, STATUS_BOOK } from './status-book.js';
 
 export const FORMAT = 'gbf-practice-pack';
@@ -137,6 +137,8 @@ const weapon = object({
   id: text,
   name: text,
   element: oneOf(REAL_ELEMENTS),
+  /** 哪一种武器，写法见 effects.js 的 AMONG。拿在主手时，主角就当作擅长它。 */
+  kind: optional(text),
   attack: optional(positive, 2_500),
   hp: optional(positive, 200),
   skills: optional(list(weaponSkill), []),
@@ -533,15 +535,8 @@ export const completeCharacter = ({ ca, skills = [], passives = [], ...rest }) =
 });
 
 export function completeSummon({ call, ...rest }) {
-  const isEmpty = !call.effects && !call.text;
-  return {
-    ...rest,
-    call: {
-      ...call,
-      name: call.name ?? rest.name,
-      effects: isEmpty ? [fillPotency({ type: 'damage', target: 'foes', hits: 1, element: rest.element })] : effectsOf(call, SKILL_TYPES.damage),
-    },
-  };
+  const effects = call.effects ?? (call.text ? readCallText(call.text) : [{ type: 'damage', target: 'foes', hits: 1, element: rest.element }]);
+  return { ...rest, call: { ...call, name: call.name ?? rest.name, effects: effects.map(fill) } };
 }
 
 /**

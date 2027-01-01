@@ -5,6 +5,7 @@
  * 把常驻的被动、自动发动的技能换成引擎认得的写法，并收好角色自己的状态。
  */
 import { typicalPotency } from '../damage/infer.js';
+import { japaneseName } from '../library/match.js';
 import { compact } from '../library/read-status.js';
 import { isSure, middle, usualPotency } from '../library/potencies.js';
 import { versionLabel } from '../library/source.js';
@@ -106,6 +107,16 @@ function versionsOf({ versions, best }, form) {
   return first ? [first, ...versions.filter((version) => version !== first).reverse()] : [];
 }
 
+/**
+ * 认出来的角色用的是哪种形态、哪个奥义版本，换成 options。
+ * @param {{forms: {label: string}[], ca: object}} reading
+ * @param {{form: number, version: string}} source 见 ../library/source.js
+ */
+export function optionsFrom({ forms, ca }, { form, version }) {
+  const chosen = versionsOf(ca, forms[form]?.label).indexOf(ca.versions[Number(version)]);
+  return [form, Math.max(0, chosen)];
+}
+
 /** 一定会有的那几组拆开，方便找出奥义本身的伤害。 */
 const open = (effects) => effects.flatMap((effect) => (effect.type === 'group' && isSure(effect, 'cas') ? open(effect.effects) : effect));
 
@@ -192,7 +203,7 @@ export function characterFrom(entry, reading, id, [form = 0, version = 0] = []) 
   const books = [chosen?.own ?? {}, ...skills.flatMap(({ own, states = [], choices = [] }) => [own, ...[...states, ...choices].map((each) => each.own)]), ...reading.passives.map(({ own }) => own)];
   return completeCharacter({
     id,
-    name: entry.name,
+    name: japaneseName(entry.name),
     entry: entry.id,
     element: entry.element,
     race: entry.race,

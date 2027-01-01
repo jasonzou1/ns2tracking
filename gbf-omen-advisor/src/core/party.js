@@ -38,7 +38,9 @@ export const LEADER_NAME = '主角';
  * @property {string} name
  * @property {string} [element] 「火」这样的写法
  * @property {string|null} pid 学习记录里用的编号，没一起进过战斗时是 null
- * @property {{id: string, name: string, text: string, iconType: number, recastMax: number}[]} skills
+ * @property {string} [image]  立绘的编号
+ * @property {number} [hp]     最近一场战斗的最大 HP
+ * @property {{id: string, name: string, text: string, iconType: number, recastMax: number, icon?: string}[]} skills
  * @property {number} at
  */
 
@@ -106,7 +108,9 @@ export const charactersIn = ({ members, skills }) =>
     name: member.index === 0 ? LEADER_NAME : member.name,
     ...(elementLabel(member.element) && { element: elementLabel(member.element) }),
     pid: member.pid,
-    skills: skills.filter((skill) => skill.member === member.index).map(({ id, name, text, iconType, recastMax }) => ({ id, name, text, iconType, recastMax })),
+    image: member.image,
+    hp: member.hpMax,
+    skills: skills.filter((skill) => skill.member === member.index).map(({ id, name, text, iconType, recastMax, icon }) => ({ id, name, text, iconType, recastMax, icon })),
   }));
 
 /**

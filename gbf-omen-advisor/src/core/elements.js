@@ -34,3 +34,6 @@ export function matchupOf(attacker, defender) {
 
 /** 不知道敌人是什么属性时，当作我方打有利属性。 */
 export const weakTo = (element) => ELEMENTS[element]?.beats ?? 'none';
+
+/** 打这种属性的敌人，用什么属性有利；敌人没有属性时是 null。 */
+export const strongAgainst = (element) => Object.keys(ELEMENTS).find((own) => ELEMENTS[own].beats === element) ?? null;

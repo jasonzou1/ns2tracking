@@ -9,12 +9,14 @@ import {
   clausesOf,
   countDispels,
   countHits,
+  defensesIn,
   isPlain,
   mentionsExtraAttack,
   mentionsHeal,
   mentionsInstantCa,
   mentionsOmenCancel,
   mentionsSureTa,
+  multiAttackIn,
   repeatIn,
 } from '../skill-parser.js';
 import { findStatuses } from '../statuses.js';
@@ -52,7 +54,7 @@ const BUFFS = [
   ['shield', /バリア|屏障|护盾/i, english('shield')],
   ['revive', /(?:自動|自动)(?:復活|复活)/i, english('auto-?revive')],
   ['endure', /ガッツ|不死身|HP(?:が)?1(?:で|残)|HP最多减至1/i, english('undying|endure')],
-  ['coverAll', /全体(?:攻撃)?[^/]{0,6}かばう|全体援护/i],
+  ['coverAll', /全体(?:攻撃)?[^/]{0,6}かばう|かばう(?:効果)?[(（]全体|全体援护/i],
   ['cover', /かばう|守护效果|援护/i, english('cover')],
   ['immune', /弱体(?:効果)?(?:を)?(?:\d+回)?無効|弱体无效|弱化无效|マウント/i, english('veil|debuff immun')],
   ['dispelGuard', /ディスペル(?:を)?(?:\d+回)?(?:ガード|無効)|驱散(?:免疫|无效)/i, english('dispel cancel')],
@@ -64,6 +66,7 @@ const BUFFS = [
   ['daUp', /ダブルアタック(?:確率|率)|二连(?:击)?(?:概)?率/i, english('DA (?:rate|up)')],
   ['critUp', /クリティカル|暴击|技巧/i, english('critical')],
   ['echo', /追撃|追击/i, english('bonus (?:\\w+ )?(?:dmg|damage)|echo')],
+  ['flurry', /(?<!猛)乱撃|乱击/i, english('flurry')],
   ['resistUp', /弱体耐性[^/]*?(?:UP|提升|上升)/i, english('debuff res')],
   ['successUp', /弱体(?:成功|命中)率?[^/]*?(?:UP|提升|上升)/i, english('debuff success')],
   ['healingUp', /回[復复](?:性能|量)[^/]*?(?:UP|提升|上升)/i, english('healing (?:up|boost)')],
@@ -87,15 +90,24 @@ const DEBUFFS = [
   ['shadow', /シャドウ|影缚/i],
 ];
 
-const CLEANSE = /弱体(?:効果|效果)?(?:を)?(全て|すべて|全部|所有|\d+)?[^/]{0,3}(?:回復|解除|消去)|(?:清除|消除|解除|治[疗愈])[^/\d]{0,8}?(全部|所有|\d+)[^/\d]{0,4}(?:弱体|弱化|减益|DEBUFF)|(?:清除|消除|解除|治[疗愈])[^/]{0,8}(?:弱体|弱化|减益|DEBUFF)|\b(?:remov|clear|cleans)\w*[^/]{0,12}?(all|\d+)?\s*debuffs?\b/i;
+/** 「氷結Lvが1上昇(最大10)」：一级一级叠上去的，和同名的普通弱体不是一回事。 */
+const LEVELLED = [
+  ['thunderstruck', /感電Lv|感电(?:Lv|等级)/i],
+  ['glaciate', /氷結Lv|冰结(?:Lv|等级)/i],
+  ['toxicosis', /劇毒Lv|剧毒(?:Lv|等级)/i],
+];
+const LEVELS_UP = /(\d+)\s*(?:つ)?(?:上昇|上升|UP)/i;
+const MOST_LEVELS = /(?:最大|最多)\s*(\d+)/;
+const TYPICAL_LEVELS = 10;
+
+const CLEANSE = /弱体(?:効果|效果)?(?:を)?(全て|すべて|全部|所有|全|\d+)?[^/]{0,3}(?:回復|解除|消去)|(?:清除|消除|解除|治[疗愈])[^/\d]{0,8}?(全部|所有|\d+)[^/\d]{0,4}(?:弱体|弱化|减益|DEBUFF)|(?:清除|消除|解除|治[疗愈])[^/]{0,8}(?:弱体|弱化|减益|DEBUFF)|\b(?:remov|clear|cleans)\w*[^/]{0,12}?(all|\d+)?\s*debuffs?\b/i;
 const RECAST_NOW = /(?:アビリティ|技能)[^/]*(?:即時使用可能|即使用可|立[即刻]可(?:以)?使用|冷却[^/]*(?:重置|清零))|\bskill(?:s)? (?:cooldown )?(?:reset|ready)/i;
 const RECAST_CUT = /(?:再使用間隔|使用間隔|冷却|CD)[^/]{0,6}?(\d+)\s*(?:ターン|回合|T)[^/]{0,4}(?:短縮|缩短|減|减)|(?:短縮|缩短|减少)[^/]{0,6}(?:冷却|CD|间隔)[^/\d]{0,4}(\d+)|\bcooldowns? (?:cut|reduced?)(?: by)? (\d+)/i;
 const GAUGE = /(?:フェイタルチェイン|チェイン)ゲージ[^/]*?(\d+)?%?|FC(?:槽|ゲージ)[^/]*?(\d+)?%|\bfated chain gauge[^/]*?(\d+)?%/i;
 const CT_DOWN = /チャージターン(?:を)?(\d)?[^/]{0,4}(?:減|消)|(?:減少|减少)[^/]{0,4}(?:充能|CT)(\d)?/i;
 const TURNS = /(\d+)(?:\.\d+)?\s*(?:ターン|回合|T(?![A-Za-z])|turns?\b)/i;
 const SECONDS = /(\d+)\s*(?:秒|s\b|sec)/i;
-/** 弱体按时间计算，练习场没有时间，一回合当作 30 秒；没写多久的，大多是 180 秒。 */
-const SECONDS_PER_TURN = 30;
+/** 弱体按时间计算，没写多久的，大多是 180 秒。一回合当作几秒是练习场的设定。 */
 const TYPICAL_SECONDS = 180;
 const USES = /(\d+)\s*(?:回|次)(?!合)/;
 const CAP = /(?:cap|上限|最大|最多)[^\d/]{0,8}([\d,]+(?:\.\d+)?\s*(?:万|k|m)?)/i;
@@ -104,26 +116,38 @@ const ELEMENT_WORDS = { fire: /火|\bfire\b/i, water: /水|\bwater\b/i, earth: /
 /** 「すべての敵」「敵全体」：打全部敌人。 */
 const ALL_FOES = /全体|全て|すべて|所有|全部|\ball (?:foes|enemies)\b/i;
 const ONE_ALLY = /味方単体|我方单体|我方单人|\ban ally\b/i;
+/** 「水属性キャラに」：只对这种属性的队员有效。 */
+const ONLY_ELEMENT = /([火水土風风光闇暗])属性(?:キャラ|角色)/;
+const FULL_HP = /HP(?:が|を)?最大値|HP(?:恢复|回复)?(?:到|至)(?:最大|全满)/i;
 /** 括号里写的伤害上限，不是在说「上限提升」。 */
 const CAP_NOTE = /[(（][^)）]*(?:cap|上限|最大)[^)）]*[)）]/gi;
 /** 光是说明、没有实际内容的句子。 */
 const EMPTY = /^[\s\p{P}\p{S}]*$/u;
+/** 召唤石说明里讲怎么召唤的句子，不是效果。 */
+const ABOUT_CALLING = /合体召喚不可|再召喚不可/;
 
 const firstOf = (match) => match?.slice(1).find((group) => group !== undefined);
 const countOf = (match) => (/全|すべて|所有|all/i.test(firstOf(match) ?? '') ? ALL : Number(firstOf(match)) || 1);
 
+/** 不按百分比写的：「与ダメージ上昇(最大100000)」「乱撃(2ヒット)」。 */
+const VALUES = {
+  supplement: (clause) => findNumbers(CAP.exec(clause)?.[1] ?? '')[0]?.value,
+  flurry: (clause) => /(\d+)\s*(?:ヒット|段|[- ]?hit)/i.exec(clause)?.[1],
+};
+
 /** 句子里写着的百分比、回合数、次数。只在说得通的时候才用。 */
 function numbersIn(clause, id) {
   const { unit, uses } = STATUS_BOOK[id];
-  const percent = unit === '%' ? /(\d+(?:\.\d+)?)%/.exec(clause)?.[1] : undefined;
-  const seconds = SECONDS.exec(clause)?.[1];
-  const turns = TURNS.exec(clause)?.[1] ?? (seconds && Math.max(1, Math.round(seconds / SECONDS_PER_TURN)));
+  const percent = unit === '%' ? /(\d+(?:\.\d+)?)%/.exec(clause)?.[1] : VALUES[id]?.(clause);
+  const turns = TURNS.exec(clause)?.[1];
+  const seconds = turns ? undefined : SECONDS.exec(clause)?.[1];
   const times = uses ? USES.exec(clause)?.[1] : undefined;
   // 「1 回合无敌」：这一回合里不管挨几下都有效。
   const lastsTurn = turns && !times && STATUS_BOOK[id].flags?.includes('nullify');
   return {
     ...(percent && { value: Number(percent) }),
     ...(turns && { turns: Number(turns) }),
+    ...(seconds && { seconds: Number(seconds) }),
     ...(times && { uses: Number(times) }),
     ...(lastsTurn && { uses: ALL }),
   };
@@ -141,11 +165,13 @@ function damageIn(clause, hits) {
   const multiplier = MULTIPLIER.exec(clause);
   const cap = findNumbers(CAP.exec(clause)?.[1] ?? '')[0]?.value;
   const element = elementIn(clause);
+  // 「11回合計26倍」说的是全部加起来。
+  const share = /合計|合计|总计|\bin total\b/i.test(clause) ? hits : 1;
   return {
     type: 'damage',
     target: ALL_FOES.test(clause) ? 'foes' : 'foe',
     hits,
-    ...(multiplier && { multiplier: multiplier[1] ? Number(multiplier[1]) * 100 : Number(multiplier[2]) }),
+    ...(multiplier && { multiplier: Math.round((multiplier[1] ? Number(multiplier[1]) * 100 : Number(multiplier[2])) / share) }),
     ...(cap >= 1000 && { cap }),
     ...(element && { element }),
     plain: isPlain(clause),
@@ -156,7 +182,7 @@ function damageIn(clause, hits) {
 function toDebuff(id, target, clause) {
   const effect = toStatus(id, target, clause);
   const isBrief = STATUS_BOOK[id].turns !== 3;
-  return isBrief || effect.turns ? effect : { ...effect, turns: TYPICAL_SECONDS / SECONDS_PER_TURN };
+  return isBrief || effect.turns || effect.seconds ? effect : { ...effect, seconds: TYPICAL_SECONDS };
 }
 
 /** 打敌人的那一侧。 */
@@ -167,11 +193,17 @@ function onFoe(clause) {
   const dispels = countDispels(clause);
   if (dispels > 0) effects.push({ type: 'dispel', target: 'foe', count: Math.min(dispels, ALL) });
   if (hits > 0 || dispels > 0) return effects;
+  const target = ALL_FOES.test(clause) ? 'foes' : 'foe';
+  const levelled = LEVELLED.find(([, words]) => words.test(clause));
+  if (levelled) {
+    const levels = Number(LEVELS_UP.exec(clause)?.[1] ?? 1);
+    return [{ ...toDebuff(levelled[0], target, ''), ...(levels > 1 && { levels }), stack: Number(MOST_LEVELS.exec(clause)?.[1] ?? TYPICAL_LEVELS) }];
+  }
   const named = DEBUFFS.filter(([, words]) => words.test(clause)).map(([id]) => id);
   const found = [...new Set([...findStatuses(clause), ...named])];
   const slowed = CT_DOWN.exec(clause);
   if (slowed) effects.push({ type: 'ct', target: 'foe', amount: -Number(firstOf(slowed) ?? 1) });
-  return [...effects, ...found.map((id) => toDebuff(id, ALL_FOES.test(clause) ? 'foes' : 'foe', clause))];
+  return [...effects, ...found.map((id) => toDebuff(id, target, clause))];
 }
 
 function buffsIn(clause, target) {
@@ -193,12 +225,13 @@ function onAllies(clause, target) {
   const amount = chargeIn(clause);
   if (amount > 0) effects.push({ type: 'charge', target, amount });
   const cleanse = CLEANSE.exec(clause);
-  if (cleanse) effects.push({ type: 'cleanse', target, count: countOf(cleanse) });
-  else if (mentionsHeal(clause)) {
+  if (FULL_HP.test(clause)) effects.push({ type: 'heal', target, percent: 100 });
+  else if (mentionsHeal(clause) && !cleanse) {
     const percent = /(\d+(?:\.\d+)?)%/.exec(clause)?.[1];
     const cap = findNumbers(CAP.exec(clause)?.[1] ?? '')[0]?.value;
     effects.push({ type: 'heal', target, percent: Number(percent ?? 20), ...(cap && { cap }) });
   }
+  if (cleanse) effects.push({ type: 'cleanse', target, count: countOf(cleanse) });
   if (mentionsInstantCa(clause)) effects.push({ type: 'status', status: 'caReady', target });
   if (mentionsSureTa(clause)) effects.push({ type: 'status', status: 'sureTa', target, ...numbersIn(clause, 'sureTa') });
   if (RECAST_NOW.test(clause)) effects.push({ type: 'recast', target, amount: -ALL });
@@ -210,30 +243,54 @@ function onAllies(clause, target) {
   return effects.length > 0 ? effects : buffsIn(clause, target);
 }
 
+/** 这一句是给谁的。@returns {{target: string, among?: string}} */
+function aimOf(clause, side) {
+  const only = ONLY_ELEMENT.exec(clause)?.[1];
+  const target = ONE_ALLY.test(clause) ? 'ally' : ['party', 'others', 'leader'].includes(side) ? side : 'self';
+  return { target, ...(only && { among: elementIn(only) }) };
+}
+
+/** 一句话里的效果。@param {{target: string, among?: string}} aim */
+function effectsIn(clause, side, { target, among }) {
+  if (mentionsOmenCancel(clause)) return [{ type: 'cancelOmen' }];
+  const limited = (effects) => (among ? effects.map((effect) => (effect.target === target ? { ...effect, among } : effect)) : effects);
+  if (mentionsExtraAttack(clause)) return limited([{ type: 'attack', target }]);
+  const strikes = multiAttackIn(clause);
+  if (strikes > 0) return limited([{ type: 'status', status: strikes > 2 ? 'thrice' : 'again', target }]);
+  const onEnemy = side === 'enemy' ? onFoe(clause) : [];
+  if (onEnemy.length > 0) return onEnemy;
+  // 「敵の全ての攻撃を回避」说到了敌人，其实是自己的强化。
+  return side !== 'enemy' || defensesIn(clause).length > 0 ? limited(onAllies(clause, target)) : [];
+}
+
+/** 逐句读，认不出的写成「没模拟」。 */
+function readClauses(rawText, iconType) {
+  const effects = [];
+  let repeat = 1;
+  let aim = { target: 'self' };
+  for (const { clause, side, mentioned } of clausesOf(rawText, iconType)) {
+    if (EMPTY.test(clause)) continue;
+    if (mentioned && mentioned !== 'enemy') aim = aimOf(clause, side);
+    repeat = Math.max(repeat, repeatIn(clause));
+    const found = effectsIn(clause, side, aim);
+    effects.push(...(found.length > 0 || repeatIn(clause) > 1 ? found : [{ type: 'note', text: clause.trim() }]));
+  }
+  return effects.map((effect) => (effect.type === 'damage' ? { ...effect, hits: effect.hits * repeat } : effect));
+}
+
 /**
  * @param {string} rawText
  * @param {number} iconType 技能图标颜色：1 红（伤害）2 绿（回复）3 黄（强化）4 蓝（弱体）
  * @returns {object[]} 见 effects.js
  */
 export function readSkillText(rawText, iconType) {
-  const effects = [];
-  let repeat = 1;
-  for (const { clause, side } of clausesOf(rawText, iconType)) {
-    if (EMPTY.test(clause)) continue;
-    repeat = Math.max(repeat, repeatIn(clause));
-    const target = side === 'party' || side === 'others' ? 'party' : ONE_ALLY.test(clause) ? 'ally' : 'self';
-    const found = mentionsOmenCancel(clause)
-      ? [{ type: 'cancelOmen' }]
-      : mentionsExtraAttack(clause)
-        ? [{ type: 'attack', target }]
-        : side === 'enemy'
-          ? onFoe(clause)
-          : onAllies(clause, target);
-    effects.push(...(found.length > 0 || repeatIn(clause) > 1 ? found : [{ type: 'note', text: clause.trim() }]));
-  }
+  const effects = readClauses(rawText, iconType);
   const attacks = effects.some(({ type }) => type === 'damage' || type === 'attack');
   // 红技能一定会造成伤害；绿技能一定会回复。说明里没写清楚时补上。
-  if (iconType === 1 && !attacks) effects.unshift({ type: 'damage', target: 'foe', hits: 1, plain: false });
-  if (iconType === 2 && !effects.some(({ type }) => type === 'heal' || type === 'cleanse' || type === 'revive')) effects.unshift({ type: 'heal', target: 'party', percent: 20 });
-  return effects.map((effect) => (effect.type === 'damage' ? { ...effect, hits: effect.hits * repeat } : effect));
+  if (iconType === 1 && !attacks) return [{ type: 'damage', target: 'foe', hits: 1, plain: false }, ...effects];
+  if (iconType === 2 && !effects.some(({ type }) => type === 'heal' || type === 'cleanse' || type === 'revive')) return [{ type: 'heal', target: 'party', percent: 20 }, ...effects];
+  return effects;
 }
+
+/** 召唤的说明：大多先写打多少伤害，没提到伤害的就是不打伤害。 */
+export const readCallText = (rawText) => readClauses(rawText, 1).filter(({ type, text }) => type !== 'note' || !ABOUT_CALLING.test(text));

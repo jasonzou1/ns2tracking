@@ -81,6 +81,8 @@ function readBoss(raw, pos) {
     enemyId: String(raw.enemy_id ?? raw.cjs ?? ''),
     name: localizedName(raw.name),
     names: namesOf(raw.name),
+    /** 立绘可能用的编号。 */
+    images: [raw.cjs, raw.enemy_id].map((value) => String(value ?? '').replace(/^enemy_/, '')).filter(Boolean),
     element: number(raw.attr),
     hp: number(raw.hp),
     hpMax: number(raw.hpmax),
@@ -96,6 +98,8 @@ function readMember(raw, index) {
   return {
     index,
     pid: String(raw.pid ?? raw.cjs ?? index),
+    /** 现在这身打扮的立绘编号，换了皮肤时和 pid 不一样。 */
+    image: String(raw.pid_image ?? ''),
     // 主角的名字是玩家自己的昵称，不记。
     name: (flag(raw.leader) ? LEADER_NAME : localizedName(raw.name)) || `角色 ${index + 1}`,
     alive: flag(raw.alive ?? 1),
@@ -146,6 +150,8 @@ function readSkills(rawAbility) {
         name: normalizeText(raw['ability-name']),
         text: String(raw['text-data'] ?? ''),
         iconType: number(raw['icon-type']),
+        /** 图标的编号，写在样式名里。 */
+        icon: /\bico-ability(\w+)/.exec(raw.class)?.[1] ?? '',
         recast: number(raw['ability-recast']),
         // 字段名里的拼写错误是游戏自己的。
         recastMax: number(raw['recaset-default']),
@@ -156,19 +162,25 @@ function readSkills(rawAbility) {
   );
 }
 
-/** `recast` 为 null 表示已经不能再用（例如支援石用过了）。 */
+/** `recast` 为 null 表示已经不能再用（例如支援石用过了）；`recastMax` 是用过之后要等几回合，不能再次召唤的是 null。 */
 function readSummon(raw, key) {
   return {
     key,
     id: String(raw.id),
+    image: String(raw.image_id ?? ''),
     name: localizedName(raw.name),
+    element: number(raw.attribute),
     text: String(raw.comment ?? ''),
     recast: number(raw.recast, null),
-    recastMax: number(raw.start_recast, null),
+    recastMax: flag(raw.special_once_flag) ? null : number(raw.require, number(raw.start_recast, null)),
   };
 }
 
-function readSummons(response) {
+/** 这场战斗的敌人。 @param {object} response 进入战斗时的 */
+export const readBosses = (response) => toList(response.boss?.param).map(readBoss);
+
+/** 带进战斗的召唤石，最后一个是好友的。 @param {object} response 进入战斗时的 */
+export function readSummons(response) {
   const own = toList(response.summon).map((raw, index) => (raw?.id ? readSummon(raw, String(index + 1)) : null));
   const support = response.supporter?.id ? readSummon(response.supporter, 'supporter') : null;
   return [...own, support].filter(Boolean);
@@ -217,7 +229,7 @@ function startBattle(previous, response) {
     raidId,
     turn,
     ended: false,
-    bosses: toList(response.boss?.param).map(readBoss),
+    bosses: readBosses(response),
     members: toList(response.player?.param).map(readMember),
     formation: toList(response.formation).map(Number),
     skills: readSkills(response.ability),

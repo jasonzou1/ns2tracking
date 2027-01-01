@@ -2,9 +2,10 @@
  * 战斗画面要显示的内容：把战况整理成文字和数字，界面只管摆出来。
  */
 import { describeNeed, formatCount, formatValue } from '../labels.js';
-import { describeCancel, describeMark, describeMods, describeMoment, describeOutcome, describeRule } from './describe.js';
-import { describeWhen, statusName } from './conditions.js';
-import { amongLabel, belongs, describeEffects, TARGETS, UNIT_EVENTS } from './effects.js';
+import { describeCancel, describeMark, describeMoment, describeOutcome, describeRule } from './describe.js';
+import { statusName } from './conditions.js';
+import { viewCa, viewEffects, viewPassives } from './contents.js';
+import { belongs } from './effects.js';
 import { inRange } from '../guide.js';
 import { contentOf } from './battle/allies.js';
 import { ally, foe, openFight } from './battle/fight.js';
@@ -12,7 +13,6 @@ import { refusal } from './battle/index.js';
 import { levelText } from './battle/levels.js';
 import { amountOf, conditionsOf, ctMaxOf } from './battle/omens.js';
 import { hpMaxOf, hpPercentOf, strengthOf } from './battle/values.js';
-import { FLAGS } from './status-book.js';
 
 /** 只查数值，不推进战斗。 */
 const lookAt = (setup, state) => openFight(setup, state, { record: false, stage: 'command' });
@@ -124,26 +124,6 @@ function viewFoe(fight, index) {
 
 /* ---------- 我方 ---------- */
 
-/** 去掉只是说明的，剩下真正会发生的。 */
-const working = (effects) =>
-  effects.flatMap((effect) => {
-    if (effect.type === 'note' || effect.type === 'remark') return [];
-    if (!effect.effects) return [effect];
-    const inner = working(effect.effects);
-    return inner.length > 0 ? [{ ...effect, effects: inner }] : [];
-  });
-
-/** 某一类说明的文字，带上它在哪种条件下才有用。 @param {'note'|'remark'} type */
-const textsOf = (effects, type, statuses, occasion = []) =>
-  effects.flatMap((effect) => {
-    const when = [...occasion, ...describeWhen(effect.when, statuses)];
-    if (effect.effects) return textsOf(effect.effects, type, statuses, when);
-    return effect.type === type ? [when.length > 0 ? `${when.join('，')}：${effect.text}` : effect.text] : [];
-  });
-
-/** 一串效果的说明：会发生什么、补充说明、哪些没有模拟。 */
-const viewEffects = (effects, statuses) => ({ lines: describeEffects(working(effects), statuses), remarks: textsOf(effects, 'remark', statuses), unknown: textsOf(effects, 'note', statuses) });
-
 const flat = (effects) => effects.flatMap((effect) => (effect.effects ? flat(effect.effects) : effect));
 
 /** 要先选一名队员的，能选前排的哪几个；不用选就是 null。 */
@@ -179,36 +159,6 @@ function viewSkill(fight, unit, index) {
     })),
     original: text ?? skill.text ?? '',
   };
-}
-
-function viewCa({ name, text = '', multiplier, cap, effects, ...power }, statuses) {
-  const main = multiplier > 0 ? [{ type: 'damage', target: 'foe', multiplier, cap, ...power }] : [];
-  return { name, ...viewEffects([...main, ...effects], statuses), original: text };
-}
-
-const limitText = ({ total, perTurn }) => (total ? `（整场最多 ${total} 次）` : perTurn ? `（每回合最多 ${perTurn} 次）` : '');
-
-/** 被动技能：什么时候发动什么、常驻的加成，和没有模拟的部分。同一个被动的写在一起。 */
-function viewPassives({ passives, traits, unread = [] }, statuses) {
-  const groups = new Map();
-  const groupOf = (name) => {
-    if (!groups.has(name)) groups.set(name, { name, lines: [], remarks: [], unknown: [] });
-    return groups.get(name);
-  };
-  for (const { name, on, when, limit, effects } of passives) {
-    const { lines, remarks, unknown } = viewEffects(effects, statuses);
-    const group = groupOf(name);
-    if (lines.length > 0) group.lines.push(`${[UNIT_EVENTS[on], ...describeWhen(when, statuses)].join('，')}${limitText(limit)}：${lines.join('；')}`);
-    group.remarks.push(...remarks);
-    group.unknown.push(...unknown);
-  }
-  for (const { name, when, target, among, mods = {}, flags = [] } of traits) {
-    const changes = [...describeMods(mods), ...flags.map((flag) => FLAGS[flag])];
-    const whom = [target !== 'self' && TARGETS[target], among && amongLabel(among)].filter(Boolean).join('、');
-    if (changes.length > 0) groupOf(name).lines.push([...describeWhen(when, statuses), `${whom && `${whom}：`}${changes.join('、')}`].join('，'));
-  }
-  for (const { name, lines } of unread) groupOf(name).unknown.push(...lines);
-  return [...groups.values()];
 }
 
 function viewUnit(fight, index) {

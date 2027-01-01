@@ -24,6 +24,7 @@ export function versionLabel({ stage, form }) {
  * @property {object|null} ca     见 potencies.js；不打伤害是 null
  * @property {{id: string, label: string}[]} versions 奥义有几个版本时可以选；只有一个就是空的
  * @property {string} version     用的是哪个版本
+ * @property {number} form        技能最像第几种形态
  * @property {ListedSkill[]} skills 按顺序
  * @property {{da?: number, ta?: number}} traits
  *
@@ -61,6 +62,7 @@ function look(library, id, seen, chosen) {
     ca: null,
     versions: [],
     version: '',
+    form: 0,
     skills: [],
     traits: {},
   };
@@ -68,7 +70,8 @@ function look(library, id, seen, chosen) {
   const { ca, forms } = library.read('characters', entry.id);
   // 现在是哪种形态，看技能最像哪一套。
   const fits = forms.map(({ skills }) => fitOf(seen.skills ?? [], skills.map(outlineOf)));
-  const { skills } = forms[fits.indexOf(Math.max(...fits))];
+  const form = fits.indexOf(Math.max(...fits));
+  const { skills } = forms[form];
   const versions = ca.versions.map((version, i) => ({ id: String(i), label: versionLabel(version), version }));
   const used = versions.find((each) => each.id === chosen.version) ?? versions.find(({ version }) => version === ca.best);
   return {
@@ -76,6 +79,7 @@ function look(library, id, seen, chosen) {
     ca: used ? potencyIn(used.version.effects, 'cas') : null,
     versions: versions.length > 1 ? versions.map(({ id: key, label }) => ({ id: key, label })) : [],
     version: used?.id ?? '',
+    form,
     skills: skills.map((skill) => ({ name: skill.name, potency: skillPotency(skill), recastMax: skill.marks.has('once') ? ONCE : (skill.cooldown.recast ?? 1), ...helpOf(skill.effects) })),
     traits: { ...(entry.da !== null && { da: entry.da }), ...(entry.ta !== null && { ta: entry.ta }) },
   };

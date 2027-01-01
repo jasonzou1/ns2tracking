@@ -73,6 +73,11 @@ function editDistance(a, b) {
 
 /** 「Narmaya (Grand)」→「Narmaya」 */
 export const baseName = (name) => name.replace(/ \(.*\)$/, '');
+/** 角色显示成游戏里的日文名，后面的版本照旧：「Narmaya (Grand)」→「ナルメア (Grand)」。对照表里没有的不变。 */
+export const japaneseName = (name) => {
+  const base = baseName(name);
+  return Object.hasOwn(JAPANESE_NAMES, base) ? JAPANESE_NAMES[base] + name.slice(base.length) : name;
+};
 const plain = (name) => name.normalize('NFKC').replace(/[\s・·&＆,，、「」()（）-]/g, '').toLowerCase();
 
 /** 名字有多像，0～1。1 是确定同一个角色。 */
