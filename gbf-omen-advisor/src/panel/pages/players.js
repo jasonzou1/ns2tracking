@@ -20,7 +20,7 @@ function playerCard(player, { now, edit }) {
       h('div', { className: 'segments stars', role: 'group', ariaLabel: `给 ${player.name} 打几分` }, stars),
       riskyButton('删掉', `unmark:${player.id}`, () => edit('players', 'remove', player.id)),
     ),
-    field('备注', `comment:${player.id}`, player.comment, (comment) => change({ comment }), { className: 'full' }),
+    field('备注', `comment:${player.id}`, player.comment, (comment) => change({ comment }), { className: 'stretched' }),
   );
 }
 

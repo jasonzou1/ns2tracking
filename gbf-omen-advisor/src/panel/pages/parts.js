@@ -131,7 +131,7 @@ export function bars(items, format) {
   const rows = items.map(({ label, value, note: text, isOff }) =>
     h(
       'tr',
-      { className: isOff ? 'off' : '' },
+      { className: isOff ? 'faded' : '' },
       h('th', { scope: 'row' }, label, text && h('small', {}, text)),
       h('td', { className: 'bar' }, h('progress', { value, max: most, ariaLabel: label })),
       h('td', {}, format(value)),

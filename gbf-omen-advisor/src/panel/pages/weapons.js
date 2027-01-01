@@ -18,7 +18,7 @@ function grid({ total }, all, items) {
     if (!weapon) return h('li', { className: 'cell empty', ariaLabel: `第 ${row} 行第 ${column} 个，不是禁祸武器` });
     return h(
       'li',
-      { className: isFound ? 'cell found' : 'cell off', title: `第 ${row} 行第 ${column} 个\n${weapon.name}` },
+      { className: isFound ? 'cell found' : 'cell faded', title: `第 ${row} 行第 ${column} 个\n${weapon.name}` },
       h('strong', {}, weapon.label),
       h('small', {}, weapon.name),
       weapon.depth > 0 && h('small', {}, `深度 ${weapon.depth}`),

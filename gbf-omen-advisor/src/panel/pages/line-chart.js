@@ -50,7 +50,7 @@ export function lineChart({ series, times, from, to, ticks, format, formatTime, 
   ]);
   const axis = ticks.map(({ at, label: text }) => svg('text', { class: 'x-label', x: x(at), y: SIZE.height - 6 }, text));
   const lines = series.map(({ values, final }, i) => [
-    final !== undefined && svg('polyline', { class: `line series-${i + 1} forecast`, points: [point(times.at(-1), values.at(-1)), point(to, final)].join(' ') }),
+    final !== undefined && svg('polyline', { class: `line series-${i + 1} projected`, points: [point(times.at(-1), values.at(-1)), point(to, final)].join(' ') }),
     svg('polyline', { class: `line series-${i + 1}`, points: values.map((value, at) => point(times[at], value)).join(' ') }),
   ]);
   const names = spreadLabels(series.map(({ name, values, final }) => ({ name, y: y(final ?? values.at(-1)), x: x(final === undefined ? times.at(-1) : to) + 5 }))).map(({ name, x: left, y: middle }) => svg('text', { class: 'name', x: left, y: middle, dy: '0.35em' }, name));
@@ -104,6 +104,6 @@ export function lineChart({ series, times, from, to, ticks, format, formatTime, 
     show((shown ?? times.length) + by);
   });
 
-  const legend = series.length > 1 && h('ul', { className: 'legend' }, series.map(({ name }, i) => h('li', {}, h('i', { className: `key series-${i + 1}` }), name)), series.some(({ final }) => final !== undefined) && h('li', {}, h('i', { className: 'key forecast' }), '照现在的速度'));
+  const legend = series.length > 1 && h('ul', { className: 'legend' }, series.map(({ name }, i) => h('li', {}, h('i', { className: `key series-${i + 1}` }), name)), series.some(({ final }) => final !== undefined) && h('li', {}, h('i', { className: 'key projected' }), '照现在的速度'));
   return h('figure', { className: 'chart' }, legend, h('div', { className: 'plot' }, surface, tooltip));
 }

@@ -84,7 +84,7 @@ export function playerList(list, marked, { edit }) {
     const tags = [player.rank && `Rank ${player.rank}`, player.element, player.isHost && '房主', player.isDead && '倒下了', player.group !== null && `第 ${player.group} 组`].filter(Boolean);
     return h(
       'li',
-      { className: player.isDead ? 'off' : '' },
+      { className: player.isDead ? 'faded' : '' },
       h('span', {}, player.name, ' ', h('span', { className: 'muted' }, tags.join(' · ')), mark && h('small', {}, [mark.rating > 0 && '★'.repeat(mark.rating), mark.comment].filter(Boolean).join(' ') || '标记过')),
       toggle(mark ? '已标记' : '标记', `mark:${player.id}`, Boolean(mark), () => (mark ? edit('players', 'remove', player.id) : edit('players', 'mark', player)), { ariaLabel: `${mark ? '取消标记' : '标记'} ${player.name}` }),
     );

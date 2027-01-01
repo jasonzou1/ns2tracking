@@ -39,7 +39,7 @@ function map(nodes, highlighted, zoom) {
   const lines = edgesOf(nodes).map(({ from, to }) => svg('line', { x1: from.x, y1: from.y, x2: to.x, y2: to.y }));
   const marks = nodes.map((node) => {
     const isOff = node.type === CLEARED || (highlighted !== null && node.label !== highlighted);
-    const classes = ['node', isFight(node.type) && 'fight', node.type === CLEARED && 'cleared', isOff && 'off', node.isCurrent && 'current', highlighted === node.label && 'picked'].filter(Boolean).join(' ');
+    const classes = ['node', isFight(node.type) && 'fight', node.type === CLEARED && 'cleared', isOff && 'faded', node.isCurrent && 'current', highlighted === node.label && 'picked'].filter(Boolean).join(' ');
     return svg(
       'g',
       { class: classes, transform: `translate(${node.x} ${node.y})` },
@@ -76,7 +76,7 @@ function partyCard({ party }, { now }) {
     h(
       'table',
       { className: 'meters' },
-      h('tbody', {}, party.map(({ element, hp, hpMax }, i) => h('tr', { className: hp === 0 ? 'off' : '' }, h('th', { scope: 'row' }, `第 ${i + 1} 位${element ? ` · ${element}` : ''}`), h('td', { className: 'bar' }, h('progress', { value: hp, max: Math.max(1, hpMax), ariaLabel: `第 ${i + 1} 位的 HP` })), h('td', {}, hpMax > 0 ? `${Math.round((hp / hpMax) * 100)}%` : '')))),
+      h('tbody', {}, party.map(({ element, hp, hpMax }, i) => h('tr', { className: hp === 0 ? 'faded' : '' }, h('th', { scope: 'row' }, `第 ${i + 1} 位${element ? ` · ${element}` : ''}`), h('td', { className: 'bar' }, h('progress', { value: hp, max: Math.max(1, hpMax), ariaLabel: `第 ${i + 1} 位的 HP` })), h('td', {}, hpMax > 0 ? `${Math.round((hp / hpMax) * 100)}%` : '')))),
     ),
   );
 }
@@ -92,7 +92,7 @@ function booksCard({ books, keys }, ui) {
     '导本',
     null,
     ui.now,
-    h('ul', { className: 'chips' }, keys.map(({ label, amount, text }) => h('li', { className: amount > 0 ? 'tag good' : 'tag off' }, `${amount > 0 ? '✓' : '·'} ${label}${text && ` ${text}`}`))),
+    h('ul', { className: 'chips' }, keys.map(({ label, amount, text }) => h('li', { className: amount > 0 ? 'tag good' : 'tag faded' }, `${amount > 0 ? '✓' : '·'} ${label}${text && ` ${text}`}`))),
     detail(`一共 ${total} 本。`),
     books.length > 0 && segments('看哪种导本', 'book-rarity', RARITIES, rarity, (value) => ui.set({ rarity: value })),
     h('ul', { className: 'rows order' }, shown.map(({ id, name, count, isStarred, rarity: kind }) => h('li', {}, h('span', { className: kind === CURSED ? 'bad' : '' }, name, h('small', {}, rarityOf(kind))), h('span', {}, `×${count}`), toggle('★', `star:${id}`, isStarred, () => ui.edit('dungeon', 'toggleStar', id), { ariaLabel: `${isStarred ? '取消标星' : '标星'}「${name}」`, title: '标星的排在最前面' })))),
@@ -102,7 +102,7 @@ function booksCard({ books, keys }, ui) {
 
 function shopCard({ shop }, { now }) {
   if (shop.length === 0) return null;
-  return titled('商店', null, now, h('ul', { className: 'rows' }, shop.map(({ text, price, isSold, count, rarity }) => h('li', { className: isSold ? 'off' : '' }, h('span', {}, text, h('small', {}, [rarityOf(rarity), count > 0 && `手上有 ${count} 本`].filter(Boolean).join(' · '))), h('span', { className: 'muted' }, isSold ? '买过了' : String(price))))));
+  return titled('商店', null, now, h('ul', { className: 'rows' }, shop.map(({ text, price, isSold, count, rarity }) => h('li', { className: isSold ? 'faded' : '' }, h('span', {}, text, h('small', {}, [rarityOf(rarity), count > 0 && `手上有 ${count} 本`].filter(Boolean).join(' · '))), h('span', { className: 'muted' }, isSold ? '买过了' : String(price))))));
 }
 
 /** @type {import('./host.js').Page} */

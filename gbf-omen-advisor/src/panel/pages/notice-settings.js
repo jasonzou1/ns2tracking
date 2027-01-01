@@ -39,7 +39,7 @@ export function noticeCard({ notices, quests, state }, { now, edit }) {
     ),
     h('h3', { className: 'section' }, '想要的道具'),
     removable(notices.wanted.map((name) => ({ key: name, text: name })), (name) => change('toggleWanted', name)),
-    field('加一个道具的名字，一部分也行', 'wanted', '', (value) => change('toggleWanted', normalizeText(value)), { className: 'full' }),
+    field('加一个道具的名字，一部分也行', 'wanted', '', (value) => change('toggleWanted', normalizeText(value)), { className: 'stretched' }),
     h('h3', { className: 'section' }, '放了就提醒的技能和召唤'),
     removable(Object.entries(notices.actions).map(([key, text]) => ({ key, text })), (key) => change('toggleAction', { key })),
     available.length > 0

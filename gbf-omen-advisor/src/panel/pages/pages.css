@@ -137,12 +137,12 @@ li small,
   margin-top: 8px;
 }
 
-.full {
+.stretched {
   width: 100%;
   margin-top: 6px;
 }
 
-.off {
+.faded {
   opacity: 0.55;
 }
 
@@ -391,7 +391,7 @@ textarea {
   stroke: none;
 }
 
-.node.off {
+.node.faded {
   opacity: 0.35;
 }
 
@@ -482,7 +482,7 @@ textarea {
   margin: 0;
 }
 
-.key.forecast {
+.key.projected {
   border-top: 2px dashed var(--muted);
 }
 
@@ -527,7 +527,7 @@ textarea {
   stroke-linejoin: round;
 }
 
-.plot .line.forecast {
+.plot .line.projected {
   stroke-dasharray: 2 5;
 }
 

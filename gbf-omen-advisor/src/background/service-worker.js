@@ -136,9 +136,9 @@ const HANDLERS = {
     put({ ...saved, ...completePages({ ...data, ...saved }) });
     isViewStale = true;
   },
-  /** 只清从战斗里学到的，玩家自己设的保留。 */
+  /** 只清从战斗里学到的和读到的队伍，玩家自己设的、各种记录都保留。 */
   forgetLearned() {
-    put(createKnowledge());
+    put({ ...createKnowledge(), parties: emptyPages().parties });
     isViewStale = true;
   },
 };

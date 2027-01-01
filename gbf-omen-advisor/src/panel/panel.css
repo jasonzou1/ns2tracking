@@ -65,7 +65,7 @@ nav {
   margin-bottom: 10px;
 }
 
-nav > * {
+nav button {
   padding: 5px 0;
   font-size: inherit;
   text-align: center;
