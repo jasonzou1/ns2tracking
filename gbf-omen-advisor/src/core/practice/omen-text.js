@@ -170,8 +170,8 @@ const FOE_RULES = [
   { words: /弱体无效/g, build: (_, side) => [toStatus('immune', side, { uses: ALL, turns: 4 })] },
   { words: /进入 OD/g, build: (_, side) => [toStatus('overdrive', side)] },
   { words: /进入「([^」]+)」/g, build: ([, name]) => [{ type: 'level', name, set: 1 }] },
-  { words: /无敌 (\d+) 回合/g, build: ([, turns], side) => [toStatus('nullify', side, { uses: ALL, turns: Number(turns), fixed: true })] },
-  { words: /这两回合敌人不掉血/g, build: (_, side) => [toStatus('nullify', side, { uses: ALL, turns: 2, fixed: true })] },
+  { words: /无敌 (\d+) 回合/g, build: ([, turns], side) => [toStatus('nullify', side, { turns: Number(turns), fixed: true })] },
+  { words: /这两回合敌人不掉血/g, build: (_, side) => [toStatus('nullify', side, { turns: 2, fixed: true })] },
   { words: /反射伤害(?:（每次 (\d+)）)?(?: ?(\d+) 回合)?/g, build: ([, value, turns], side) => [
     toStatus('reflect', side, { ...(value && { value: Number(value) }), ...turnsIn(turns) }),
   ] },

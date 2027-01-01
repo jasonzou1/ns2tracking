@@ -142,13 +142,12 @@ function endTurn(fight) {
 
 export function attackTurn(fight) {
   fight.stage = 'attack';
-  const chargeAttacks = [];
   for (const unit of frontline(fight)) {
     if (livingFoes(fight).length === 0) break;
-    if (bodyOf(fight, ally(unit)).hp > 0) takeTurn(fight, unit, chargeAttacks);
+    if (bodyOf(fight, ally(unit)).hp > 0) takeTurn(fight, unit);
     settle(fight);
   }
-  chainBurst(fight, chargeAttacks);
+  chainBurst(fight);
   settle(fight);
   if (isOver(fight)) return;
 

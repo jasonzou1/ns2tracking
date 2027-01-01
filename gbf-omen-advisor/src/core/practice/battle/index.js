@@ -6,7 +6,7 @@
  */
 import { callSummon, drinkPotion, fatalChain, useSkill } from './allies.js';
 import { notify, notifyFoe } from './events.js';
-import { ally, bodyOf, foe, FRONT_SIZE, frontline, livingFoes, openFight, openFrame, sealFrame, specOf } from './fight.js';
+import { ally, bodyOf, foe, FRONT_SIZE, frontline, FULL_GAUGE, livingFoes, openFight, openFrame, sealFrame, specOf } from './fight.js';
 import { strike } from './foe-turn.js';
 import { chooseOmens } from './omens.js';
 import { settle } from './settle.js';
@@ -205,7 +205,7 @@ const REFUSALS = {
     const caller = frontline(fight)[0];
     return caller === undefined ? '没有人能召唤' : blockedBy(fight, ally(caller), 'noSummon');
   },
-  fatalChain: ({ state }) => (state.chainGauge < 100 ? 'FC 槽还没满' : null),
+  fatalChain: ({ state }) => (state.chainGauge < FULL_GAUGE ? 'FC 槽还没满' : null),
   potion: ({ state }, { kind }) => (state.potions[kind] <= 0 ? '用完了' : null),
   guard: (fight, { unit, on }) => (on ? guardRefusal(fight, unit ?? frontline(fight)[0]) : null),
 };

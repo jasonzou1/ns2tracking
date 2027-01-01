@@ -38,10 +38,14 @@ describe('练习场：我方的行动', () => {
     assert.equal(battle.state.chainGauge, 50);
   });
 
+  const startingAt = (...charges) => charges.map((charge, i) => plainUnit(`${i}`, { passives: [{ on: 'battleStart', effects: [{ type: 'charge', target: 'self', amount: charge }] }] }));
+
   it('100/90/80/70 也能四连', () => {
-    const start = [100, 90, 80, 70];
-    const units = start.map((charge, i) => plainUnit(`${i}`, { passives: [{ on: 'battleStart', effects: [{ type: 'charge', target: 'self', amount: charge }] }] }));
-    assert.equal(arena({ units }).attack().kinds().filter((kind) => kind === 'ca').length, 4);
+    assert.equal(arena({ units: startingAt(100, 90, 80, 70) }).attack().kinds().filter((kind) => kind === 'ca').length, 4);
+  });
+
+  it('有人放奥义，这回合还没放过的人都 +10，已经普攻过的也涨', () => {
+    assert.deepEqual(arena({ units: startingAt(0, 0, 100, 0) }).attack().state.units.map(({ charge }) => charge), [20, 20, 0, 20]);
   });
 
   it('关掉奥义就只普攻', () => {
@@ -113,13 +117,21 @@ describe('练习场：我方的行动', () => {
     assert.equal(battle.why({ type: 'summon', index: 0 }), null);
   });
 
-  it('FC：满 100 才能用，固定 150 万，这回合敌人多受 20%', () => {
+  it('FC：满 100 才能用，固定 450 万，这回合敌人多受 20%', () => {
     const battle = arena();
     assert.equal(battle.why({ type: 'fatalChain' }), 'FC 槽还没满');
     battle.state.chainGauge = 100;
-    assert.deepEqual(values(battle.do({ type: 'fatalChain' }).pops('foe')), [1_500_000]);
+    assert.deepEqual(values(battle.do({ type: 'fatalChain' }).pops('foe')), [4_500_000]);
     isAbout(values(battle.attack().pops('foe'))[0], 1_800);
     isAbout(values(battle.attack().pops('foe'))[0], 1_500);
+  });
+
+  it('FC 槽攒到 100 为止，有的敌人能攒到 200，用一次去掉 100', () => {
+    const gaugeWith = (boss) => arena({ units: [withSkill({ type: 'gauge', amount: 150 }), ...others], boss }).skill(0);
+    assert.equal(gaugeWith({}).state.chainGauge, 100);
+    const battle = gaugeWith({ chainGaugeMax: 200 });
+    assert.equal(battle.state.chainGauge, 150);
+    assert.equal(battle.do({ type: 'fatalChain' }).state.chainGauge, 50);
   });
 
   it('被动：三连击之后发动，每回合最多一次', () => {
@@ -157,6 +169,13 @@ describe('练习场：我方的行动', () => {
     assert.equal(battle.skill(0, 0, 2).hp(2), 4_000);
     assert.equal(battle.do({ type: 'potion', kind: 'green', to: 2 }).hp(2), 9_000);
     assert.equal(battle.state.potions.green, 2);
+  });
+
+  it('蓝药水给全队回复 35%', () => {
+    const battle = arena();
+    for (const unit of battle.state.units) unit.hp = 1_000;
+    battle.do({ type: 'potion', kind: 'blue' });
+    assert.deepEqual([0, 1, 2, 3].map((unit) => battle.hp(unit)), [4_500, 4_500, 4_500, 4_500]);
   });
 });
 
@@ -199,6 +218,15 @@ describe('练习场：我方受到伤害', () => {
     const strong = arena({ units: [withSkill(status('endure', 'self')), plainUnit('乙', { skills: [skill(status('revive', 'self', { value: 30 }))] })], boss: { ...all, attack: 50_000 } });
     strong.skill(0).skill(1).attack();
     assert.deepEqual([strong.hp(0), strong.hp(1)], [1, 3_000]);
+  });
+
+  it('写着 1 次的回避、伤害无效，敌人一次出手打几下都挡得住，出手结束才用掉', () => {
+    for (const id of ['dodge', 'nullify']) {
+      const battle = arena({ units: [withSkill(status(id, 'self', { uses: 1 }))], boss: { normal: { target: 'single', hits: 3, ta: 100 } } }).skill(0);
+      assert.equal(battle.attack().hp(0), 10_000, id);
+      assert.deepEqual(battle.statuses(0), []);
+      isAbout(10_000 - battle.attack().hp(0), 9_000);
+    }
   });
 
   it('援护：单体攻击都由援护的人挨', () => {

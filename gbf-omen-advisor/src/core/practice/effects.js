@@ -107,8 +107,11 @@ function describeStrength({ value, amount, least, percent, hits }, kind, isFixed
   return ` ${commas(Math.abs(main))}${kind.unit}${second === undefined ? '' : ` 几率减少 ${second}%`}${hits > 1 ? ` × ${hits} 下` : ''}`;
 }
 
+/** 持续几回合，null 是一直有效。写了几次却没写多久的，用完为止。 */
+export const turnsOf = ({ turns, uses }, kind) => (turns !== undefined ? turns : uses !== undefined ? null : (kind.turns ?? null));
+
 /** 秒数写成大约多少分钟没有意义，照原样写。 */
-const durationOf = ({ turns, seconds }, kind) => (turns === undefined && seconds ? `，${seconds} 秒` : lasting(turns === undefined ? (kind.turns ?? null) : turns));
+const durationOf = (effect, kind) => (effect.turns === undefined && effect.seconds ? `，${effect.seconds} 秒` : lasting(turnsOf(effect, kind)));
 
 /** @param {Record<string, import('./status-book.js').StatusKind>} statuses */
 function describeStatus(effect, statuses) {
@@ -116,13 +119,14 @@ function describeStatus(effect, statuses) {
   const kind = statuses[status];
   if (!kind) return `附加「${status}」`;
   const isFixed = kind.perTurn === 'damage' && (target === 'foe' || target === 'foes');
-  const limit = uses ?? kind.uses;
+  const limit = uses ?? kind.uses ?? 0;
+  const isCounted = limit > 1 || (limit === 1 && !kind.uses);
   return [
     `${statusName(kind, element)}${describeStrength(effect, kind, isFixed)}`,
     levels > 1 && ` +${levels} 级`,
     kind.text && `（${kind.text}）`,
     stack && `（可叠加 ${stack} 次）`,
-    limit > 1 && `，${limit} 次`,
+    isCounted && limit < ALL && `，${limit} 次`,
     durationOf(effect, kind),
     rate !== undefined && rate < 100 && `，成功率 ${rate}%`,
   ]

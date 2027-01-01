@@ -7,6 +7,8 @@
  *   random  这条指令用的随机序列
  *   stage   进行到哪一步：start / command / attack / foe / end
  *   queue   接下来要处理的事：被动、敌人的机制、追加的普攻，见 settle.js
+ *   charges 这回合放过的奥义，依次是谁放的、打了多少
+ *   shields 这次出手已经挡下过攻击的状态，见 suffer.js
  *   books   每个敌人这一步受到了什么，用来推进预兆，见 ../../contribution.js
  *   frames  给界面逐步播放的画面；只想知道结果时是 null
  */
@@ -15,6 +17,8 @@ import { createRandom } from '../../damage/simulate.js';
 
 /** 前排四个人。 */
 export const FRONT_SIZE = 4;
+/** 用一次 FC 要多少槽。 */
+export const FULL_GAUGE = 100;
 
 /**
  * @typedef {{side: 'ally'|'foe', index: number}} Who
@@ -45,6 +49,10 @@ export function openFight(setup, state, { record, stage }) {
     random: createRandom(mix(state.seed, state.step)),
     stage,
     queue: [],
+    /** @type {{unit: number, damage: number}[]} */
+    charges: [],
+    /** @type {Map<Status, Who>} */
+    shields: new Map(),
     books: setup.foes.map(() => createContribution()),
     frames: record ? [] : null,
   };
@@ -69,6 +77,12 @@ export const livingFoes = ({ state }) => state.foes.flatMap(({ hp }, index) => (
 export function targetFoe(fight) {
   const alive = livingFoes(fight);
   return alive.includes(fight.state.target) ? fight.state.target : (alive[0] ?? 0);
+}
+
+/** FC 槽最多攒到多少，看敌人。 */
+export const chainGaugeMax = ({ setup }) => Math.max(FULL_GAUGE, ...setup.foes.map((spec) => spec.chainGaugeMax ?? 0));
+export function gainChainGauge(fight, amount) {
+  fight.state.chainGauge = Math.min(chainGaugeMax(fight), Math.max(0, fight.state.chainGauge + amount));
 }
 
 /** 从几个里面随机挑一个。 */

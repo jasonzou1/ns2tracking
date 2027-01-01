@@ -138,19 +138,18 @@ const VALUES = {
 
 /** 句子里写着的百分比、回合数、次数。只在说得通的时候才用。 */
 function numbersIn(clause, id) {
-  const { unit, uses } = STATUS_BOOK[id];
+  const { unit, uses, flags = [] } = STATUS_BOOK[id];
   const percent = unit === '%' ? /(\d+(?:\.\d+)?)%/.exec(clause)?.[1] : VALUES[id]?.(clause);
   const turns = TURNS.exec(clause)?.[1];
   const seconds = turns ? undefined : SECONDS.exec(clause)?.[1];
-  const times = uses ? USES.exec(clause)?.[1] : undefined;
-  // 「1 回合无敌」：这一回合里不管挨几下都有效。
-  const lastsTurn = turns && !times && STATUS_BOOK[id].flags?.includes('nullify');
+  // 无敌、完全回避写了次数就挡那么多次，没写的整回合都有效。
+  const isShield = flags.includes('nullify') || flags.includes('dodge');
+  const times = uses || isShield ? USES.exec(clause)?.[1] : undefined;
   return {
     ...(percent && { value: Number(percent) }),
     ...(turns && { turns: Number(turns) }),
     ...(seconds && { seconds: Number(seconds) }),
     ...(times && { uses: Number(times) }),
-    ...(lastsTurn && { uses: ALL }),
   };
 }
 

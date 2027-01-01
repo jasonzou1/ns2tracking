@@ -95,11 +95,19 @@ describe('练习场效果：攻击方式', () => {
     assert.deepEqual([battle.pops('foe', 0).length, battle.pops('foe', 1).length], [1, 1]);
   });
 
-  it('奥义连放两次：第二次不消耗奥义槽，也不算连锁', () => {
-    const battle = arena({ units: [unit('甲', skill([status('caAgain'), { type: 'charge', target: 'self', amount: 100 }])), ...mates] }).skill(0).attack();
-    assert.deepEqual(battle.kinds().filter((kind) => kind === 'ca' || kind === 'chain'), ['ca', 'ca']);
-    assert.equal(battle.state.units[0].charge, 0);
-    assert.equal(battle.state.chainGauge, 10);
+  const charged = (...effects) => skill([...effects, { type: 'charge', target: 'self', amount: 100 }]);
+
+  it('奥义连放两次：第二次不消耗奥义槽，一样给队友涨奥义槽、算进连锁', () => {
+    const battle = arena({ units: [unit('甲', charged(status('caAgain'))), ...mates] }).skill(0).attack();
+    assert.deepEqual(battle.kinds().filter((kind) => kind === 'ca' || kind === 'chain'), ['ca', 'ca', 'chain']);
+    assert.deepEqual(battle.state.units.map(({ charge }) => charge), [0, 30, 30, 30]);
+    assert.equal(battle.state.chainGauge, 23);
+  });
+
+  it('再行动：每次出手都看奥义槽够不够，放完奥义接着普攻', () => {
+    const battle = solo(charged(status('thrice'))).skill(0).attack();
+    assert.deepEqual(battle.kinds().filter((kind) => kind === 'ca' || kind === 'attack'), ['ca', 'attack', 'attack']);
+    assert.equal(battle.state.units[0].charge, 20);
   });
 
   it('普攻不涨奥义槽', () => {

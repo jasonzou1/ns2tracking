@@ -4,7 +4,7 @@
 import { ALL, belongs } from '../effects.js';
 import { RANDOM_BAD, RANDOM_GOOD } from '../status-book.js';
 import { aimAt, hurtFoe, landSkill } from './deal.js';
-import { ally, backline, bodyOf, foe, frontline, livingFoes, pop, specOf, targetFoe } from './fight.js';
+import { ally, backline, bodyOf, foe, frontline, gainChainGauge, livingFoes, pop, specOf, targetFoe } from './fight.js';
 import { changeLevel } from './levels.js';
 import { cancelOmen, ctMaxOf } from './omens.js';
 import { attach, clear, drop, extend, lower, shorten } from './statuses.js';
@@ -216,10 +216,7 @@ const RUN = {
 
 /** 和对象无关的效果。 */
 const RUN_ONCE = {
-  gauge(fight, by, { amount }) {
-    const { state } = fight;
-    state.chainGauge = Math.min(100, Math.max(0, state.chainGauge + amount));
-  },
+  gauge: (fight, by, { amount }) => gainChainGauge(fight, amount),
   summonRecast({ state, setup }, by, { amount }) {
     state.summons.forEach((summon, i) => {
       summon.recast = Math.max(0, amount >= ALL ? Math.max(summon.recast, setup.summons[i].call.recast ?? 0) : summon.recast + amount);

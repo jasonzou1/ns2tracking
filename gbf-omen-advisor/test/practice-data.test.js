@@ -193,6 +193,11 @@ describe('技能的文字说明 → 效果', () => {
     assert.match(read('敵に氷結Lvが1上昇(最大10)', 'debuff')[0], /^敌人：冰冻等级 5%（可叠加 10 次），180 秒$/);
   });
 
+  it('无敌、回避：写了次数就挡那么多次，没写的整回合都有效', () => {
+    assert.deepEqual(read('味方全体に被ダメージ無効/敵の全ての攻撃を回避(1回)', 'buff'), ['我方全体：伤害无效，1 回合', '我方全体：完全回避，1 次']);
+    assert.deepEqual(read('自分に被ダメージ無効(2回)効果(3ターン)', 'buff'), ['自身：伤害无效，2 次，3 回合']);
+  });
+
   it('「合計」写的是全部加起来的倍率', () => {
     const [{ hits, multiplier }] = readSkillText('敵に10回合計20倍ダメージ', SKILL_TYPES.damage);
     assert.deepEqual([hits, multiplier], [10, 200]);

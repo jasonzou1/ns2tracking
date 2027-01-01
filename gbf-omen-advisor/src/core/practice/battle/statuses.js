@@ -1,7 +1,7 @@
 /**
  * 状态的变化：附加、加级、消耗、清除、延长、到期。查询在 values.js。
  */
-import { FOE_DRAIN } from '../effects.js';
+import { FOE_DRAIN, turnsOf } from '../effects.js';
 import { bodyOf, isLucky, pop, specOf } from './fight.js';
 import { changeOf, findFlag, hpMaxOf, statusesOn, strengthOf } from './values.js';
 
@@ -55,8 +55,9 @@ function blockedBy(fight, who, { side }, effect, by) {
 }
 
 /** 持续几回合。按秒算的换成回合；敌人回合里附加的，这回合结束时马上会减一回合，所以至少给两回合。 */
-function turnsFor({ stage, setup }, { turns, seconds }, kind) {
-  const lasts = turns !== undefined ? turns : seconds ? Math.max(1, Math.round(seconds / setup.options.turnSeconds)) : (kind.turns ?? null);
+function turnsFor({ stage, setup }, effect, kind) {
+  const { turns, seconds } = effect;
+  const lasts = turns === undefined && seconds ? Math.max(1, Math.round(seconds / setup.options.turnSeconds)) : turnsOf(effect, kind);
   return lasts !== null && stage === 'foe' ? Math.max(2, lasts) : lasts;
 }
 

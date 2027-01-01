@@ -27,7 +27,7 @@ function actionButton(ui, action, { className, dataset, tip }, ...children) {
 
 /* ---------- 攻击那一排 ---------- */
 
-const POTIONS = { green: { name: '绿药水', what: '一名队员回复一半 HP' }, blue: { name: '蓝药水', what: '全队回复一半 HP' } };
+const POTIONS = { green: { name: '绿药水', what: '一名队员回复一半 HP' }, blue: { name: '蓝药水', what: '全队回复 35% HP' } };
 
 export function actions(ui, view) {
   const { front, potions, chainGauge, fatalChainReason, caOn, attackReason } = view;
@@ -37,7 +37,7 @@ export function actions(ui, view) {
   return h(
     'div',
     { className: 'actions' },
-    actionButton(ui, { command: { type: 'fatalChain' }, name: 'FC', reason: fatalChainReason, targets: null }, { className: 'chain', tip: () => ['固定造成大量伤害，这回合敌人受到的伤害还会增加。放奥义时攒，攒到 100% 才能用。'] }, 'FC ', h('b', {}, `${chainGauge}%`)),
+    actionButton(ui, { command: { type: 'fatalChain' }, name: 'FC', reason: fatalChainReason, targets: null }, { className: 'chain', tip: () => ['固定造成大量伤害，这回合敌人受到的伤害还会增加。放奥义时攒，用一次花掉 100%；有的敌人可以攒到 200%。'] }, 'FC ', h('b', {}, `${chainGauge}%`)),
     toggle(caOn ? '奥义 开' : '奥义 关', 'ca-on', caOn, () => ui.run({ type: 'caOn', on: !caOn }), { title: '关掉之后，奥义槽满了也只普攻' }),
     toggle('全员防御', 'guard-all', isGuarding, () => ui.run({ type: 'guard', unit: null, on: !isGuarding }), { disabled: Boolean(guardReason) && !isGuarding, title: guardReason ?? '这回合不攻击，受到的伤害大幅减少' }),
     potions.map(({ kind, left, reason }) =>

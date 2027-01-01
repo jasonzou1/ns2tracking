@@ -9,18 +9,19 @@ import { chargeStrike } from '../../damage/strikes.js';
 import { SKILL_TYPES } from '../pack.js';
 import { aimAt, hurtFoe, land, landNormal } from './deal.js';
 import { notify, notifyFoe } from './events.js';
-import { ally, bodyOf, foe, frontline, isLucky, livingFoes, openFrame, pop, specOf, targetFoe } from './fight.js';
+import { ally, bodyOf, foe, frontline, FULL_GAUGE, gainChainGauge, isLucky, livingFoes, openFrame, pop, specOf, targetFoe } from './fight.js';
 import { gainCharge, heal, poweredUp, runEffects } from './run-effects.js';
 import { attach, useUp } from './statuses.js';
 import { whiffs } from './suffer.js';
 import { changeOf, findFlag, hasFlag, holds, hpMaxOf, strengthOf } from './values.js';
 
 const CA_COST = 100;
-/** 一回合里几个人放了奥义，FC 槽涨多少；再多每人 +10。 */
+/** 一回合里放了几次奥义，FC 槽涨多少：每次 +10，连锁另外再加一些。再多的每次 +10。 */
 const GAUGE_BY_CAS = [0, 10, 23, 36, 50];
 /** FC 的固定伤害。 */
-const FATAL_DAMAGE = 1_500_000;
-const POTION_PERCENT = 50;
+const FATAL_DAMAGE = 4_500_000;
+/** 回复最大 HP 的百分之几：绿药水给一个人，蓝药水给全队。 */
+const POTIONS = { green: 50, blue: 35 };
 
 /** 打出伤害之后，「下一次攻击」的强化就用掉了。 */
 function spendBoosts(fight, who) {
@@ -101,17 +102,19 @@ export function callSummon(fight, index, to) {
   creditAll(fight, { summon: 1 });
 }
 
-/** 绿药水回复一个人，蓝药水回复全队。 */
 export function drinkPotion(fight, kind, to) {
   fight.state.potions[kind] -= 1;
   openFrame(fight, 'potion', kind === 'green' ? '绿药水' : '蓝药水');
   const units = kind === 'green' ? [to] : frontline(fight);
-  for (const unit of units) heal(fight, ally(unit), (hpMaxOf(fight, ally(unit)) * POTION_PERCENT) / 100);
+  for (const unit of units) heal(fight, ally(unit), (hpMaxOf(fight, ally(unit)) * POTIONS[kind]) / 100);
 }
 
 /* ---------- 奥义和普攻 ---------- */
 
-/** 放一次奥义。「再发动」的那一次不消耗奥义槽，也不算进连锁。 @returns {number} 奥义本身的伤害 */
+/** 平常涨这么多奥义槽时，这个人实际涨多少。 */
+const chargeRate = (fight, unit, usual) => Math.round(usual * Math.max(0, 1 + changeOf(fight, ally(unit), 'chargeGain') / 100));
+
+/** 放一次奥义。「再发动」的那一次不消耗奥义槽，也算进连锁。 */
 function chargeAttack(fight, unit, { isRepeat = false } = {}) {
   const who = ally(unit);
   const [{ ca }, body, index] = [specOf(fight, who), bodyOf(fight, who), targetFoe(fight)];
@@ -127,12 +130,15 @@ function chargeAttack(fight, unit, { isRepeat = false } = {}) {
     const ready = findFlag(fight, who, 'caReady');
     if (ready) useUp(fight, who, ready);
   }
+  // 这回合自己也放过的不涨。
+  fight.charges.push({ unit, damage: dealt });
+  const waiting = frontline(fight).filter((other) => !fight.charges.some((charge) => charge.unit === other));
+  for (const other of waiting) gainCharge(fight, other, chargeRate(fight, other, CHAIN_CHARGE));
   runEffects(fight, who, ca.effects, { ...moment, dealt });
   spendBoosts(fight, who);
   drainHp(fight, who);
   notify(fight, 'ca', [unit]);
   notify(fight, 'allyCa', frontline(fight).filter((other) => other !== unit));
-  return dealt;
 }
 
 function swingsOf(fight, who, bonuses) {
@@ -158,7 +164,7 @@ export function attackRound(fight, unit) {
   spendBoosts(fight, who);
   drainHp(fight, who);
   addContribution(fight.books[index], createContribution({ attackAction: 1, ta: swings === 3 ? 1 : 0 }));
-  if (!hasFlag(fight, who, 'noAttackCharge')) gainCharge(fight, unit, Math.round(chargeFrom(swings) * Math.max(0, 1 + changeOf(fight, who, 'chargeGain') / 100)));
+  if (!hasFlag(fight, who, 'noAttackCharge')) gainCharge(fight, unit, chargeRate(fight, unit, chargeFrom(swings)));
   notify(fight, 'attack', [unit]);
   if (swings === 3) notify(fight, 'ta', [unit]);
 }
@@ -173,11 +179,22 @@ function idleReason(fight, who) {
 
 export const canCharge = (fight, unit) => bodyOf(fight, ally(unit)).charge >= CA_COST || hasFlag(fight, ally(unit), 'caReady');
 
-/**
- * 攻击阶段轮到这个人。
- * @param {number[]} chargeAttacks 这回合前面几个人的奥义伤害，放了奥义就加进去
- */
-export function takeTurn(fight, unit, chargeAttacks) {
+/** 出手一次：奥义槽够就放奥义，不够就普攻。 */
+export function act(fight, unit) {
+  const who = ally(unit);
+  if (!fight.state.caOn || !canCharge(fight, unit) || hasFlag(fight, who, 'noCa')) {
+    attackRound(fight, unit);
+    return;
+  }
+  chargeAttack(fight, unit);
+  const again = findFlag(fight, who, 'caAgain');
+  if (!again) return;
+  useUp(fight, who, again);
+  chargeAttack(fight, unit, { isRepeat: true });
+}
+
+/** 攻击阶段轮到这个人。「再行动」的每一次都重新看能不能放奥义。 */
+export function takeTurn(fight, unit) {
   const who = ally(unit);
   if (bodyOf(fight, who).guarding) return;
   const reason = idleReason(fight, who);
@@ -185,32 +202,21 @@ export function takeTurn(fight, unit, chargeAttacks) {
     openFrame(fight, 'attack', `${reason}，不能行动`, who);
     return;
   }
-  gainCharge(fight, unit, chargeAttacks.length * CHAIN_CHARGE);
-  if (fight.state.caOn && canCharge(fight, unit) && !hasFlag(fight, who, 'noCa')) {
-    chargeAttacks.push(chargeAttack(fight, unit));
-    const again = findFlag(fight, who, 'caAgain');
-    if (again) {
-      useUp(fight, who, again);
-      chargeAttack(fight, unit, { isRepeat: true });
-    }
-    return;
-  }
-  const rounds = hasFlag(fight, who, 'thrice') ? 3 : hasFlag(fight, who, 'again') ? 2 : 1;
-  attackRound(fight, unit);
-  for (let i = 1; i < rounds; i += 1) fight.queue.push({ do: 'attack', unit });
+  const times = hasFlag(fight, who, 'thrice') ? 3 : hasFlag(fight, who, 'again') ? 2 : 1;
+  act(fight, unit);
+  for (let i = 1; i < times; i += 1) fight.queue.push({ do: 'act', unit });
 }
 
-/** 两个人以上放了奥义时的连锁，以及 FC 槽上升。 */
-export function chainBurst(fight, chargeAttacks) {
-  const { state } = fight;
-  const count = chargeAttacks.length;
-  state.chainGauge = Math.min(100, state.chainGauge + (GAUGE_BY_CAS[count] ?? GAUGE_BY_CAS.at(-1) + (count - GAUGE_BY_CAS.length + 1) * 10));
+/** 放了两次以上奥义时的连锁，以及 FC 槽上升。 */
+export function chainBurst(fight) {
+  const count = fight.charges.length;
+  gainChainGauge(fight, GAUGE_BY_CAS[count] ?? GAUGE_BY_CAS.at(-1) + (count - GAUGE_BY_CAS.length + 1) * 10);
   const [lead] = frontline(fight);
   if (count < 2 || lead === undefined || livingFoes(fight).length === 0) return;
   const index = targetFoe(fight);
   const { matchup, element, bonuses } = aimAt(fight, lead, index);
-  openFrame(fight, 'chain', `${count} 人奥义连锁`);
-  const damage = chainDamage(chargeAttacks, matchup, { capUp: bonuses.chainCap, damageUp: bonuses.chainDamage });
+  openFrame(fight, 'chain', `${count} 次奥义连锁`);
+  const damage = chainDamage(fight.charges.map(({ damage: each }) => each), matchup, { capUp: bonuses.chainCap, damageUp: bonuses.chainDamage });
   hurtFoe(fight, index, damage, { source: 'chain', element, by: null });
   addContribution(fight.books[index], createContribution({ chainBurst: 1 }));
   notify(fight, 'chain');
@@ -220,7 +226,7 @@ export function chainBurst(fight, chargeAttacks) {
 export function fatalChain(fight) {
   const index = targetFoe(fight);
   const [lead] = frontline(fight);
-  fight.state.chainGauge = 0;
+  gainChainGauge(fight, -FULL_GAUGE);
   openFrame(fight, 'fatalChain', 'FC');
   hurtFoe(fight, index, FATAL_DAMAGE, { source: 'chain', element: specOf(fight, ally(lead)).element, by: null });
   addContribution(fight.books[index], createContribution({ fatalChain: 1 }));

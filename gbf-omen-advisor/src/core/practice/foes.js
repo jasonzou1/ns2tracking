@@ -18,7 +18,7 @@ import { check } from './schema.js';
 const HARD_CONTROL = ['paralyze', 'petrify', 'sleep', 'icePrison', 'charm', 'confusion', 'fear', 'gravity', 'stun'];
 
 /** 攻略没写的数值先按这些算。 */
-const DEFAULTS = { attack: 4_000, resist: 10, ct: 2 };
+const DEFAULTS = { attack: 4_000, resist: 10, ct: 2, chainGaugeMax: 100 };
 const NORMAL_ATTACK = { target: 'single', hits: 1, da: 0, ta: 0 };
 
 const MARK = { on: 'foe', start: 0, startsRandom: false, min: 0, max: ALL, wraps: false, perLevel: {}, mods: {}, reach: [] };
@@ -52,6 +52,7 @@ const MARK = { on: 'foe', start: 0, startsRandom: false, min: 0, max: ALL, wraps
  * @property {string[]} immune
  * @property {number|null} ct
  * @property {boolean} keepsCt
+ * @property {number} chainGaugeMax FC 槽最多攒到多少
  * @property {object|null} normal
  * @property {object[]} phases  从高 HP 到低 HP
  * @property {object[]} marks
@@ -173,6 +174,7 @@ export function toFoe(guide, profile) {
     immune: (profile.immune ?? HARD_CONTROL).filter((id) => !required.includes(id)),
     ct: profile.ct === undefined ? DEFAULTS.ct : profile.ct,
     keepsCt: profile.keepsCt ?? false,
+    chainGaugeMax: profile.chainGaugeMax ?? DEFAULTS.chainGaugeMax,
     normal: profile.normal === null ? null : { ...NORMAL_ATTACK, ...profile.normal },
     phases: [...profile.phases].sort((a, b) => b.below - a.below).map((phase) => (phase.normal ? { ...phase, normal: { ...NORMAL_ATTACK, ...phase.normal } } : phase)),
     marks: completeMarks(profile.marks, [moves, rules]),

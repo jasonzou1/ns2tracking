@@ -365,6 +365,8 @@ const bossFields = {
   ct: optional(orNull(number({ min: 1, integer: true }))),
   /** 放了 HP 预兆之后 CT 不清零。 */
   keepsCt: optional(flag),
+  /** FC 槽最多攒到多少，平常是 100。 */
+  chainGaugeMax: optional(number({ min: 100 })),
   /** null 是没有普攻。 */
   normal: optional(orNull(normalAttack)),
   /** HP 降到 below 以下之后改成什么样。 */

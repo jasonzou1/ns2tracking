@@ -180,7 +180,7 @@ export const STATUS_BOOK = {
   fullHostility: good('单体攻击集中', { flags: ['taunts'], turns: 1 }),
   regen: good('再生', { value: 1000, perTurn: 'heal', unit: '' }),
   revitalize: good('活性', { value: 500, perTurn: 'vigor', unit: '', text: 'HP 已满时奥义槽 +10%' }),
-  nullify: good('伤害无效', { flags: ['nullify'], uses: 1 }),
+  nullify: good('伤害无效', { flags: ['nullify'], turns: 1 }),
   dodge: good('完全回避', { flags: ['dodge'], turns: 1 }),
   mirror: good('幻影', { flags: ['mirror'], uses: 1, turns: null }),
   shield: good('护盾', { value: 5000, flags: ['shield'], turns: null, unit: '' }),

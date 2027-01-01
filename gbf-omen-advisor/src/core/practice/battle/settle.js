@@ -2,12 +2,13 @@
  * 收尾：一个行动做完之后，推进预兆，再依次处理它引发的事情，直到没有新的事情为止。
  */
 import { typicalPotency } from '../../damage/infer.js';
-import { attackRound, castSkill } from './allies.js';
+import { act, attackRound, castSkill } from './allies.js';
 import { aimAt, hurtFoe, landSkill } from './deal.js';
 import { takeLimit } from './events.js';
 import { ally, bodyOf, foe, livingFoes, openFrame, pop, specOf } from './fight.js';
 import { credit, hasFailed } from './omens.js';
 import { runEffects } from './run-effects.js';
+import { dropShields } from './suffer.js';
 import { holds } from './values.js';
 
 /** 被动互相触发停不下来时，处理这么多件就算了。 */
@@ -34,8 +35,12 @@ const TASKS = {
     openFrame(fight, 'rule', title, by);
     runEffects(fight, by, effects);
   },
+  /** 追加的普攻，奥义槽满了也不放奥义。 */
   attack(fight, { unit }) {
     if (isUp(fight, ally(unit)) && livingFoes(fight).length > 0) attackRound(fight, unit);
+  },
+  act(fight, { unit }) {
+    if (isUp(fight, ally(unit)) && livingFoes(fight).length > 0) act(fight, unit);
   },
   cast(fight, { unit, skill }) {
     if (isUp(fight, ally(unit))) castSkill(fight, unit, skill);
@@ -55,6 +60,7 @@ const TASKS = {
 export function settle(fight) {
   for (let done = 0; ; done += 1) {
     credit(fight);
+    dropShields(fight);
     const task = fight.queue.shift();
     if (!task) return;
     if (done === MAX_TASKS) {

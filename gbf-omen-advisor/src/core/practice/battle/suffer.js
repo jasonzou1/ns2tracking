@@ -77,13 +77,24 @@ export function loseHp(fight, unit, amount, { noRevive = false, note } = {}) {
   } else knockDown(fight, unit, { noRevive });
 }
 
+/** 写着「1 次」的状态，敌人这次出手打几下都挡得住，出手结束才用掉。 */
+function shield(fight, who, status) {
+  if (status.uses !== null) fight.shields.set(status, who);
+}
+
+/** 一次出手结束。 */
+export function dropShields(fight) {
+  for (const [status, who] of fight.shields) useUp(fight, who, status);
+  fight.shields.clear();
+}
+
 /** 回避、幻影。必中的攻击躲不开。 */
 function evades(fight, unit, { isSingle, sureHit, from }) {
   const who = ally(unit);
   const [dodge, mirror] = [findFlag(fight, who, 'dodge'), findFlag(fight, who, 'mirror')];
   if (!sureHit && !hasFlag(fight, foe(from), 'sureHit')) {
     if (dodge) {
-      useUp(fight, who, dodge);
+      shield(fight, who, dodge);
       return true;
     }
     const chance = changeOf(fight, who, 'evade');
@@ -159,7 +170,7 @@ export function hurtAlly(fight, unit, hit) {
   }
   const immune = findFlag(fight, who, 'nullify');
   if (immune) {
-    useUp(fight, who, immune);
+    shield(fight, who, immune);
     pop(fight, who, { kind: 'text', text: '伤害无效', tone: 'good' });
     return true;
   }
