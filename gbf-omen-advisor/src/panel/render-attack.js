@@ -41,9 +41,10 @@ function renderOther(other, isCrossingNow) {
   return h('p', { className: 'muted' }, `${caOn ? '打开' : '关掉'}奥义的话：${damage}`, hpAfter !== null && `，${describeLeft(other)}`, reach);
 }
 
-function renderMembers({ members, chain }) {
+function renderMembers({ members, chain, after }) {
   const rows = members.map(({ name, move, damage, basis }) => [name, move, damage, basis]);
   if (chain) rows.push(['奥义连锁', '', chain, '']);
+  if (after) rows.push(['敌人行动后', '被动、持续伤害', after, '']);
   return table(['角色', '动作', '平均伤害', '依据'], rows);
 }
 

@@ -36,12 +36,20 @@ describe('认图片', () => {
     assert.equal(at('assets/img/sp/ui/icon/ability/m/1_1.png').key, 'ability/m/1_1');
     assert.equal(at('assets/img/sp/ui/icon/skill/skill_atk_6_3.png').key, 'skill//skill_atk_6_3');
     assert.equal(at('assets/img/sp/raid/bg/event_82.jpg').key, 'background//event_82');
+    assert.equal(at('assets/img/sp/quest/assets/lobby/305191.png').key, 'quest/lobby/305191');
+    assert.equal(at('assets/img/sp/cjs/enemy_7300553.png').key, 'sheet//7300553');
+    assert.equal(at('assets/img/sp/ui/icon/weapon_skill_label/04_icon_ws_skill_damage_cap.png').key, 'total//04_icon_ws_skill_damage_cap');
+    assert.equal(at('assets/img/sp/ui/icon/augment_skill/ex_skill_atk.png').key, 'augment//ex_skill_atk');
+    assert.equal(at('assets/img/sp/ui/icon/bonus/1.png').key, 'bonus//1');
+    assert.equal(at('assets/img/sp/assets/artifact/s/301010101.jpg').key, 'artifact/s/301010101');
+    assert.equal(at('assets/img/sp/ui/icon/job/310601.png').key, 'job//310601');
   });
 
   it('别的网站、用不到的图、不是图片的都不要', () => {
     assert.equal(imageKeyOf('x://example.com/assets/npc/s/3040036000_01.jpg'), null);
     assert.equal(imageKeyOf('x://game.granbluefantasy.jp/assets/img/sp/banner/a.jpg'), null);
     assert.equal(imageKeyOf('x://game.granbluefantasy.jp/assets/js/npc/s/a.js'), null);
+    assert.equal(imageKeyOf('x://game.granbluefantasy.jp/assets/img/sp/cjs/npc_3040036000_01.png'), null, '我方的动作图太多，也用不上');
     assert.equal(imageKeyOf(''), null);
   });
 

@@ -15,6 +15,10 @@ describe('状态字典', () => {
     assert.deepEqual(names, { 9001: { detail: '次に受ける被ダメージを無効化する状態', name: '無敵' }, 9002: { name: '防御DOWN' } });
   });
 
+  it('「奥義ゲージ＋16%」说的是这回合涨了多少，不是状态的名字', () => {
+    assert.deepEqual(learn({ scenario: [message('player', ['1061', '奥義ゲージ＋16%'], ['1061', 'FCゲージ＋100%'], ['1044', 'TA UP'])] }), { 1044: { name: 'TA UP' } });
+  });
+
   it('行动之后返回的技能也看；同一个编号有几种说明时都留着', () => {
     const many = skillWith({ status: '9003', detail: 'A' }, { status: '9003', detail: 'B' }, { status: '9003', detail: 'A' });
     assert.deepEqual(learn({ status: { ability: many } }), { 9003: { detail: 'A\nB' } });

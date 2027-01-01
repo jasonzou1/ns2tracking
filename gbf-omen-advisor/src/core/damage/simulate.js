@@ -2,13 +2,8 @@
  * 模拟：一支队伍从现在开始连续攻击若干回合。
  * 连击次数和伤害都带随机，所以把这几回合反复打很多遍，看结果大多落在哪里。
  */
-
+import { CHAIN_CHARGE, chargeFrom } from '../charge.js';
 import { reaches } from '../skill-parser.js';
-
-/** 每一击各增加多少奥义槽：单次 10%，二连 22%，三连 37%。 */
-const CHARGE_BY_SWING = [10, 12, 15];
-/** 每有一个队友先放了奥义，后面的人奥义槽 +10%（所以 100/90/80/70 就能四连）。 */
-export const CHAIN_CHARGE = 10;
 
 const DEFAULT_RUNS = 400;
 
@@ -23,21 +18,17 @@ export function createRandom(seed) {
   };
 }
 
-/** 三连击两轮的话，充能也算两轮。 */
-export function chargeFrom(swings) {
-  let gained = 0;
-  for (let i = 0; i < swings; i += 1) gained += CHARGE_BY_SWING[i % CHARGE_BY_SWING.length];
-  return gained;
-}
-
 /**
  * @typedef {object} Actor 一个前排角色
  * @property {number} charge
  * @property {number} chargeMax
  * @property {number} caCost
  * @property {boolean} caAllowed
+ * @property {number} [chargeRate] 奥义槽涨得多快，省略是 1，即平常的速度
  * @property {boolean} [sureTa]   第一回合必定三连击
  * @property {number} [attackCount] 第一回合出手几次，省略是 1
+ * @property {boolean} [canAttack]  第一回合能不能普攻，省略是能
+ * @property {number} [repeats]     第一回合有几次奥义会白送一次，省略是 0
  * @property {boolean} [isLeader] 是不是主角
  * @property {(random: () => number, sureTa: boolean) => {damage: number, swings: number}} attack
  * @property {(random: () => number) => number} ca
@@ -56,6 +47,11 @@ export function chargeFrom(swings) {
  * @property {Actor[]} actors 按出手顺序
  * @property {(random: () => number, chargeAttacks: number[]) => number} chain 奥义连锁的伤害
  * @property {(Boost & {owner: number})[]} [openers] 只在第一回合攻击前用的行动；owner 是使用者在 actors 里的位置，没有就是 -1
+ *
+ * @typedef {object} Move 一个人一回合怎么出手
+ * @property {number} cas       放几次奥义，白送的也算
+ * @property {number} attacks   普攻几轮
+ * @property {boolean} isTriple 普攻必定三连击
  */
 
 /** 打一回合，伤害记进 tally，返回总伤害。 */
@@ -80,32 +76,45 @@ function playTurn({ actors, chain, openers = [] }, fight, { caOn, random, isFirs
     });
   });
 
+  const gainCharge = (i, amount) => {
+    fight[i].charge = Math.min(actors[i].chargeMax, fight[i].charge + amount * (actors[i].chargeRate ?? 1));
+  };
+  const isForMe = (reach, { owner }, i) => reaches(reach, { isUser: owner === i, isLeader: Boolean(actors[i].isLeader) });
+  for (const [i] of actors.entries()) {
+    for (const { skill, owner } of used) gainCharge(i, skill.charge.party + (owner === i ? skill.charge.self : 0));
+  }
+
   const chargeAttacks = [];
+  const released = new Set();
   actors.forEach((actor, i) => {
     const me = fight[i];
-    const isMine = ({ owner }) => owner === i;
-    const isForMe = (reach, use) => reaches(reach, { isUser: isMine(use), isLeader: Boolean(actor.isLeader) });
-    const boost = used.reduce((sum, use) => sum + use.skill.charge.party + (isMine(use) ? use.skill.charge.self : 0), 0);
-    const sureTa = Boolean(isFirst && actor.sureTa) || used.some((use) => isForMe(use.skill.ta, use));
-    let isCharged = used.some((use) => isForMe(use.skill.instantCa, use));
-    me.charge = Math.min(actor.chargeMax, me.charge + boost + chargeAttacks.length * CHAIN_CHARGE);
+    const sureTa = Boolean(isFirst && actor.sureTa) || used.some((use) => isForMe(use.skill.ta, use, i));
+    let isCharged = used.some((use) => isForMe(use.skill.instantCa, use, i));
+    let repeats = (isFirst && actor.repeats) || 0;
+    const release = () => {
+      const damage = actor.ca(random);
+      deal(damage, tally.actors[i], 'ca');
+      chargeAttacks.push(damage);
+      released.add(i);
+      actors.forEach((_, other) => released.has(other) || gainCharge(other, CHAIN_CHARGE));
+      if (isFirst) tally.moves[i].cas += 1;
+    };
 
     // 几个「再攻击」不会叠加，取次数最多的。
-    const strikes = used.flatMap((use) => (isForMe(use.skill.multiAttack?.reach, use) ? use.skill.multiAttack.count : []));
+    const strikes = used.flatMap((use) => (isForMe(use.skill.multiAttack?.reach, use, i) ? use.skill.multiAttack.count : []));
     const count = Math.max(1, (isFirst && actor.attackCount) || 1, ...strikes);
     for (let strike = 0; strike < count; strike += 1) {
-      const isRelease = caOn && actor.caAllowed && (isCharged || me.charge >= actor.caCost);
-      if (isFirst && strike === 0) tally.moves[i] = { move: isRelease ? 'ca' : sureTa ? 'ta' : 'attack', count };
-      if (isRelease) {
-        const damage = actor.ca(random);
-        deal(damage, tally.actors[i], 'ca');
-        if (strike === 0) chargeAttacks.push(damage);
+      if (caOn && actor.caAllowed && (isCharged || me.charge >= actor.caCost)) {
         me.charge = Math.max(0, me.charge - actor.caCost);
         isCharged = false;
-      } else {
+        release();
+        if (repeats > 0) release();
+        repeats -= 1;
+      } else if (!isFirst || actor.canAttack !== false) {
         const { damage, swings } = actor.attack(random, sureTa);
         deal(damage, tally.actors[i], 'attack');
-        me.charge = Math.min(actor.chargeMax, me.charge + chargeFrom(swings));
+        gainCharge(i, chargeFrom(swings));
+        if (isFirst) Object.assign(tally.moves[i], { attacks: tally.moves[i].attacks + 1, isTriple: sureTa });
       }
     }
   });
@@ -122,14 +131,19 @@ function playTurn({ actors, chain, openers = [] }, fight, { caOn, random, isFirs
  *   actors: {attack: number, ca: number, skill: number}[],
  *   chain: number,
  *   openers: number,
- *   moves: {move: 'ca'|'ta'|'attack', count: number}[],
+ *   moves: Move[],
  * }} cumulative[t] 是到第 t+1 回合结束时的累计伤害，每遍模拟一个数，从小到大排好；
- *   actors、chain、openers 是平均每遍打了多少；moves 是第一回合各人先做什么、一共出手几次
+ *   actors、chain、openers 是平均每遍打了多少；moves 是第一回合各人通常怎么出手
  */
 export function simulate(team, { turns = 1, caOn = true, runs = DEFAULT_RUNS, seed = 1 } = {}) {
   const random = createRandom(seed);
   const cumulative = Array.from({ length: turns }, () => []);
-  const tally = { actors: team.actors.map(() => ({ attack: 0, ca: 0, skill: 0 })), chain: 0, openers: 0, moves: [] };
+  const tally = {
+    actors: team.actors.map(() => ({ attack: 0, ca: 0, skill: 0 })),
+    chain: 0,
+    openers: 0,
+    moves: team.actors.map(() => ({ cas: 0, attacks: 0, isTriple: false })),
+  };
 
   for (let run = 0; run < runs; run += 1) {
     const fight = team.actors.map(({ charge, skills = [] }) => ({ charge, recasts: skills.map(({ recast }) => recast) }));
@@ -146,7 +160,7 @@ export function simulate(team, { turns = 1, caOn = true, runs = DEFAULT_RUNS, se
     actors: tally.actors.map(perRun),
     chain: tally.chain / runs,
     openers: tally.openers / runs,
-    moves: tally.moves,
+    moves: tally.moves.map(({ cas, attacks, isTriple }) => ({ cas: Math.round(cas / runs), attacks: Math.round(attacks / runs), isTriple })),
   };
 }
 

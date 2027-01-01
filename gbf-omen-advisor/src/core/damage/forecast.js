@@ -3,9 +3,10 @@
  * 用的是实战里打出来的数字，自然包含了武器盘、增减益和敌人的防御；和现在局面越像的记录越优先。
  */
 import { measure } from '../contribution.js';
-import { average, recall, situationOf } from '../learner.js';
+import { average, recall, recallAfter, recallChain, situationOf } from '../learner.js';
 import { reaches } from '../skill-parser.js';
 import { GUESSED_DAMAGE, GUESSED_SWINGS, previewActions } from '../solver.js';
+import { traitsOf } from '../traits.js';
 import { chainDamage, rollOf } from './formula.js';
 import { simulate, summarize } from './simulate.js';
 
@@ -56,10 +57,10 @@ function drawAttack(draws, random, sureTa) {
   return { damage: (damage * actual * rollOf(random)) / swings, swings: actual };
 }
 
-function drawChain(samples, random, chargeAttacks) {
-  const known = samples.filter(({ count }) => count === chargeAttacks.length);
-  // 还没见过这么多人的连锁，就按公式算；带的多半是有利属性。
-  return known.length > 0 ? pick(known, random).damage : chainDamage(chargeAttacks, 'strong');
+function drawChain(chain, random, chargeAttacks) {
+  const known = recallChain(chain, chargeAttacks.length);
+  // 还没见过连锁，就按公式算；带的多半是有利属性。
+  return known.length > 0 ? measure(DAMAGE, pick(known.map((sample) => ({ ...sample, weight: 1 })), random)) : chainDamage(chargeAttacks, 'strong');
 }
 
 /**
@@ -68,9 +69,10 @@ function drawChain(samples, random, chargeAttacks) {
  * @property {number} average
  * @property {number} high
  * @property {number[]} outcomes 每次模拟的总伤害，从小到大
- * @property {{pos: number, move: 'ca'|'ta'|'attack', count: number, damage: number, basis: Basis}[]} members
- *   move 是第一次出手的动作，count 是一共出手几次，damage 是合计
+ * @property {(import('./simulate.js').Move & {pos: number, damage: number, basis: Basis})[]} members
+ *   damage 是这个人的合计
  * @property {number} chain    奥义连锁平均打多少
+ * @property {number} after    敌人行动之后还会打多少：被动、持续伤害、反击
  */
 
 /**
@@ -82,9 +84,10 @@ export function forecastDamage(context, { keys, caOn }) {
   const { state, learned } = context;
   const front = state.formation.flatMap((index, pos) => {
     const member = state.members[index];
-    if (!member?.alive || member.guarding) return [];
+    const traits = member && traitsOf(member, context);
+    if (!member?.alive || member.guarding || !traits.canAct) return [];
     const [attacks, cas] = ['attacks', 'cas'].map((kind) => recall(learned[kind], member.pid, situationOf(state, member)).map(toDraw));
-    return { pos, member, attacks, cas };
+    return { pos, member, traits, attacks, cas };
   });
   const everyAttack = front.flatMap(({ attacks }) => attacks);
   const everyCa = front.flatMap(({ cas }) => cas);
@@ -95,9 +98,9 @@ export function forecastDamage(context, { keys, caOn }) {
     attack: sourceOf(attacks, everyAttack, guessed.attack),
     ca: sourceOf(cas, everyCa, guessed.ca),
   }));
-  const chainSamples = learned.chain.samples.map((sample) => ({ damage: measure(DAMAGE, sample), count: sample.count, weight: 1 }));
 
-  const actors = front.map(({ member }, i) => ({
+  const actors = front.map(({ member, traits }, i) => ({
+    ...traits,
     charge: member.charge,
     chargeMax: member.chargeMax,
     caCost: member.caCost,
@@ -110,7 +113,7 @@ export function forecastDamage(context, { keys, caOn }) {
   }));
   const openers = previewActions(context, keys).map(({ pos, effect, damage }) => {
     const owner = front.findIndex((member) => member.pos === pos);
-    const extra = sources.filter((_, i) => reaches(effect.extraAttack, { isUser: i === owner, isLeader: front[i].member.index === 0 }));
+    const extra = sources.filter((_, i) => front[i].traits.canAttack && reaches(effect.extraAttack, { isUser: i === owner, isLeader: front[i].member.index === 0 }));
     return {
       ...effect,
       owner,
@@ -118,16 +121,19 @@ export function forecastDamage(context, { keys, caOn }) {
     };
   });
 
-  const result = simulate({ actors, openers, chain: (random, dealt) => drawChain(chainSamples, random, dealt) }, { caOn });
-  const [outcomes] = result.cumulative;
+  const result = simulate({ actors, openers, chain: (random, dealt) => drawChain(learned.chain, random, dealt) }, { caOn });
+  const target = state.bosses.find(({ alive }) => alive);
+  const after = recallAfter(learned.after, target?.enemyId);
+  const outcomes = result.cumulative[0].map((damage) => damage + after);
   return {
     ...summarize(outcomes),
     outcomes,
     members: front.map(({ pos }, i) => {
-      const { move, count } = result.moves[i];
+      const move = result.moves[i];
       const { attack, ca } = result.actors[i];
-      return { pos, move, count, damage: attack + ca, basis: sources[i][move === 'ca' ? 'ca' : 'attack'].basis };
+      return { pos, ...move, damage: attack + ca, basis: sources[i][move.cas > 0 ? 'ca' : 'attack'].basis };
     }),
     chain: result.chain,
+    after,
   };
 }

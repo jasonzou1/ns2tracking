@@ -7,10 +7,12 @@
  * 推进量有保守和平均两种估计。先按保守的求解，不行再逐级放宽，这样给出的总是把握最大的方案。
  */
 import { FATAL_CHAIN_ID, FATAL_CHAIN_KEY, isFatalChainReady, isSkillReady, readySummons, skillKey, summonKey } from './battle-state.js';
+import { CHAIN_CHARGE } from './charge.js';
 import { createContribution, measure, skillUseOf } from './contribution.js';
-import { CHAIN_CHARGE } from './damage/simulate.js';
-import { average as averageOf, estimate, recall, situationOf } from './learner.js';
+import { MAX_CHAIN } from './damage/formula.js';
+import { average as averageOf, estimate, recall, recallChain, situationOf } from './learner.js';
 import { parseSkill, reaches } from './skill-parser.js';
+import { traitsOf } from './traits.js';
 
 /**
  * @typedef {'safe'|'average'} Mode safe 用偏低的估计值，average 用平均值
@@ -169,7 +171,7 @@ function buildFatalChain({ learned }, { conditions, needs, mode }) {
 }
 
 /** 每个前排角色在攻击阶段的三种可能：普攻、必定三连击的普攻、奥义。 */
-function buildMember(member, pos, { state, learned }, { conditions, needs, mode }, isFirst) {
+function buildMember({ member, pos, traits }, { state, learned }, { conditions, needs, mode }, isFirst) {
   const now = situationOf(state, member);
   const attacks = recall(learned.attacks, member.pid, now);
   const swings = attacks.length > 0 ? averageOf(attacks, (sample) => sample.swings) : GUESSED_SWINGS[mode];
@@ -197,6 +199,7 @@ function buildMember(member, pos, { state, learned }, { conditions, needs, mode 
     }
   });
   return {
+    ...traits,
     pos,
     isLeader: member.index === 0,
     charge: member.charge,
@@ -228,9 +231,10 @@ function buildProblem(context, conditions, needs, targets, mode) {
   const fatalChain = isFatalChainReady(state) ? [buildFatalChain(context, basis)] : [];
   const attackers = state.formation.flatMap((index, pos) => {
     const member = state.members[index];
-    return member?.alive && !member.guarding ? { member, pos } : [];
+    const traits = member && traitsOf(member, context);
+    return member?.alive && !member.guarding && traits.canAct ? { member, pos, traits } : [];
   });
-  const members = attackers.map(({ member, pos }, i) => buildMember(member, pos, context, basis, i === 0));
+  const members = attackers.map((attacker, i) => buildMember(attacker, context, basis, i === 0));
   const guessedChain = createContribution({ hits: evenHits(1, GUESSED_DAMAGE.chain[mode], 'chain'), chainBurst: 1 });
   return {
     needs,
@@ -239,7 +243,8 @@ function buildProblem(context, conditions, needs, targets, mode) {
       .filter(({ key }) => !context.reserved?.has(key))
       .map((candidate) => (context.saving?.has(candidate.key) ? { ...candidate, cost: candidate.cost + SAVING_COST } : candidate)),
     members,
-    chainGain: gainOf(learned.chain.samples, guessedChain, conditions, mode),
+    /** 下标是一共几次奥义；4 次以上都一样。 */
+    chainGains: Array.from({ length: MAX_CHAIN + 1 }, (_, count) => (count < 2 ? null : gainOf(recallChain(learned.chain, count), guessedChain, conditions, mode))),
   };
 }
 
@@ -260,7 +265,7 @@ const attackCountOf = (member, chosen) =>
  * @param {object} problem
  * @param {Candidate[]} chosen 攻击前使用的行动
  * @param {boolean} caOn 奥义开关
- * @returns {{gain: number[], moves: {pos: number, move: 'ca'|'ta'|'attack', count: number}[]}} move 是第一次出手的动作，count 是一共出手几次
+ * @returns {{gain: number[], moves: (import('./damage/simulate.js').Move & {pos: number})[]}}
  */
 function simulateAttack(problem, chosen, caOn) {
   const gain = zeros(problem.needs.length);
@@ -269,26 +274,34 @@ function simulateAttack(problem, chosen, caOn) {
   for (const member of problem.members) {
     const sureTa = member.sureTa || chosen.some((candidate) => isFor(candidate.effect.ta, candidate, member));
     const attackGain = sureTa ? member.taGain : member.attackGain;
-    for (const candidate of chosen) if (isFor(candidate.effect.extraAttack, candidate, member)) addInto(gain, attackGain);
+    if (member.canAttack) for (const candidate of chosen) if (isFor(candidate.effect.extraAttack, candidate, member)) addInto(gain, attackGain);
 
     const boost = chosen.reduce(
       (sum, { effect, pos }) => sum + effect.charge.party + (pos === member.pos ? effect.charge.self : 0),
       chain * CHAIN_CHARGE,
     );
     let isCharged = chosen.some((candidate) => isFor(candidate.effect.instantCa, candidate, member));
-    let charge = Math.min(member.chargeMax, member.charge + boost);
+    let charge = Math.min(member.chargeMax, member.charge + boost * member.chargeRate);
+    let { repeats } = member;
+    const move = { pos: member.pos, cas: 0, attacks: 0, isTriple: sureTa };
     const count = attackCountOf(member, chosen);
     for (let i = 0; i < count; i += 1) {
-      const isRelease = caOn && member.caAllowed && (isCharged || charge >= member.caCost);
-      if (i === 0) moves.push({ pos: member.pos, move: isRelease ? 'ca' : sureTa ? 'ta' : 'attack', count });
-      addInto(gain, isRelease ? member.caGain : attackGain);
-      if (!isRelease) continue;
-      if (i === 0) chain += 1;
-      charge = Math.max(0, charge - member.caCost);
-      isCharged = false;
+      if (caOn && member.caAllowed && (isCharged || charge >= member.caCost)) {
+        const times = repeats > 0 ? 2 : 1;
+        for (let n = 0; n < times; n += 1) addInto(gain, member.caGain);
+        move.cas += times;
+        repeats -= 1;
+        charge = Math.max(0, charge - member.caCost);
+        isCharged = false;
+      } else if (member.canAttack) {
+        addInto(gain, attackGain);
+        move.attacks += 1;
+      }
     }
+    chain += move.cas;
+    moves.push(move);
   }
-  if (chain >= 2) addInto(gain, problem.chainGain);
+  if (chain >= 2) addInto(gain, problem.chainGains[Math.min(chain, MAX_CHAIN)]);
   return { gain, moves };
 }
 
@@ -298,12 +311,14 @@ function attackCeiling(problem, caOn) {
   for (const member of problem.members) {
     const extras = problem.candidates.filter((candidate) => isFor(candidate.effect.extraAttack, candidate, member)).length;
     const count = attackCountOf(member, problem.candidates);
-    const bestSwing = member.attackGain.map((value, i) => Math.max(value, member.taGain[i]));
+    const bestSwing = member.attackGain.map((value, i) => (member.canAttack ? Math.max(value, member.taGain[i]) : 0));
+    const free = Math.min(member.repeats, count);
     ceiling.forEach((_, i) => {
-      ceiling[i] += count * Math.max(bestSwing[i], caOn && member.caAllowed ? member.caGain[i] : 0) + extras * bestSwing[i];
+      const ca = caOn && member.caAllowed ? member.caGain[i] : 0;
+      ceiling[i] += count * Math.max(bestSwing[i], ca) + free * ca + extras * bestSwing[i];
     });
   }
-  if (caOn) addInto(ceiling, problem.chainGain);
+  if (caOn) ceiling.forEach((_, i) => (ceiling[i] += Math.max(...problem.chainGains.map((gain) => gain?.[i] ?? 0))));
   return ceiling;
 }
 
@@ -416,7 +431,7 @@ function blend(safe, average, optimism) {
       taGain: mix(member.taGain, average.members[k].taGain),
       caGain: mix(member.caGain, average.members[k].caGain),
     })),
-    chainGain: mix(safe.chainGain, average.chainGain),
+    chainGains: safe.chainGains.map((gain, count) => gain && mix(gain, average.chainGains[count])),
   };
 }
 

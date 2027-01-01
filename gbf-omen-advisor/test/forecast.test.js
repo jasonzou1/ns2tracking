@@ -91,6 +91,34 @@ describe('现在按攻击能打多少', () => {
     assert.equal(session.start(null, guard(NAMES)).attack, null);
   });
 
+  it('敌人行动之后才打出的伤害另外列一行，也算进合计', () => {
+    const afterRound = (...late) => {
+      const session = createSession();
+      session.start(null);
+      return session.attack([...everyone(1, 1_000_000), bossTurn, ...late], { turn: 6 }).attack;
+    };
+    const { damage, after } = afterRound({ cmd: 'damage', to: 'boss', list: [hit(2_000_000)] });
+    assert.deepEqual([damage, after, afterRound().after], ['600 万', '200 万', '']);
+  });
+
+  it('身上带着让他不能普攻的状态时不算他的普攻；奥义会白送一次的写「×2」', () => {
+    const session = createSession();
+    session.start(null, party([0, 0, 0, 0]));
+    const shroud = conditionOf('player', [], ['6278']);
+    session.skill(301, [shroud]);
+    const idle = session.attack([1, 2, 3].map((pos) => attack(pos, 1, 1, 1_000_000)).concat(bossTurn), { turn: 6 });
+    assert.deepEqual([idle.attack.members[0].move, idle.attack.damage], ['不出手', '300 万']);
+    const free = session.skill(302, [conditionOf('player', [], [])]);
+    assert.equal(free.attack.members[0].move, '普攻');
+
+    session.start(null, { ...party([100, 0, 0, 0]), turn: 7 });
+    session.skill(301, [conditionOf('player', [], ['3321'])]);
+    const emptied = { cmd: 'recast', to: 'player', pos: 0, value: 0 };
+    session.attack([chargeAttack(0, 20_000_000), emptied, chargeAttack(0, 20_000_000), attack(1, 1, 1, 1_000_000), bossTurn], { turn: 8 });
+    session.start(null, { ...party([100, 0, 0, 0]), turn: 9 });
+    assert.equal(session.skill(301, [conditionOf('player', [], ['3321'])]).attack.members[0].move, '奥义 ×2');
+  });
+
   it('可能会打到触发线时说明机会有多大', () => {
     const session = createSession();
     session.start(null);

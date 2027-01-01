@@ -12,6 +12,7 @@ const MAX_SUMMONS = 200;
  * @typedef {object} SeenBoss
  * @property {string[]} images    立绘可能用的编号
  * @property {string} background  背景图的名字
+ * @property {string} quest       副本的编号，没有立绘时用副本列表里的图
  * @property {string} element
  * @property {number} hp          最大 HP；和攻略里的难度对不上时是 0
  * @property {number|null} ct     CT 一共几格，没有 CT 是 null
@@ -36,7 +37,7 @@ function bossesIn(response, at) {
   for (const boss of readBosses(response)) {
     const found = findBoss(boss);
     if (!found || seen[found.guide.id]) continue;
-    seen[found.guide.id] = { images: boss.images, background, element: elementFrom(boss.element), hp: found.sameDifficulty ? boss.hpMax : 0, ct: boss.ctMax, at };
+    seen[found.guide.id] = { images: boss.images, background, quest: String(response.quest_id ?? ''), element: elementFrom(boss.element), hp: found.sameDifficulty ? boss.hpMax : 0, ct: boss.ctMax, at };
   }
   return seen;
 }

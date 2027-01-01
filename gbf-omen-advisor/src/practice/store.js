@@ -11,6 +11,7 @@ import { libraryFoes, packFoe } from '../core/practice/foes.js';
 import { belongingsOf, teamFrom } from '../core/practice/own.js';
 import { readPack } from '../core/practice/pack.js';
 import { completePractice, completeTeam } from '../core/practice/settings.js';
+import { statusIconsIn } from '../core/practice/status-icons.js';
 import { tuneFoe } from '../core/practice/tune.js';
 import { SAMPLE_PACK, sampleTeam } from '../data/practice-samples.js';
 import { openDatabase } from '../images/database.js';
@@ -31,10 +32,10 @@ function potencyFrom({ potencies, inferred }) {
 
 /** @param {() => void} onChange 后台读到了新东西，或者资料库读好了 */
 export async function openPractice(onChange) {
-  const [{ practice, encounters: met }, { packs: packTable }, pictures] = await Promise.all([
-    chrome.storage.local.get({ practice: {}, encounters: encounters.initial }),
+  const [{ practice, encounters: met, statusNames }, { packs: packTable }, pictures] = await Promise.all([
+    chrome.storage.local.get({ practice: {}, encounters: encounters.initial, statusNames: {} }),
     openDatabase(),
-    openPictures(),
+    openPictures(onChange),
   ]);
   const settings = completePractice(practice);
   const model = await openStore(() => {
@@ -42,13 +43,15 @@ export async function openPractice(onChange) {
     onChange();
   });
   let seen = met;
+  let statusIcons = statusIconsIn(statusNames);
   let packs = (await packTable.values()).map((json) => ({ json, ...readPack(json) })).filter(({ pack }) => pack);
   let derived = null;
 
   function refresh() {
     derived = null;
   }
-  chrome.storage.local.onChanged.addListener(({ encounters: changed }) => {
+  chrome.storage.local.onChanged.addListener(({ encounters: changed, statusNames: names }) => {
+    if (names) statusIcons = statusIconsIn(names.newValue ?? {});
     if (!changed) return;
     seen = changed.newValue ?? encounters.initial;
     refresh();
@@ -93,6 +96,7 @@ export async function openPractice(onChange) {
         own: now().own,
         library: now().library,
         bosses: seen.bosses,
+        statusIcons,
         written: (kind, id) => (kind === 'bosses' ? now().foes.find((boss) => boss.id === id) : now().catalog.find(kind, id)),
       }),
     packs: () => packs,

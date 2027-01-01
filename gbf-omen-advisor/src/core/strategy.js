@@ -70,7 +70,8 @@ function appraise({ state, priorities, statusNames = {} }, { guide, name, commen
     taken,
     element: state.bosses[pos]?.element,
     ignoresCut: IGNORES_CUT.test(guide?.effect ?? ''),
-    sureHit: SURE_HIT.test(guide?.effect ?? ''),
+    // 普攻都躲不掉的敌人，特殊技多半也躲不掉。
+    sureHit: SURE_HIT.test(guide?.effect ?? '') || Boolean(state.enemyTurns?.at(-1)?.sureHit),
     names: isShown ? statusNames : null,
   });
   const priority = priorityKey(guide, { name, conditions });

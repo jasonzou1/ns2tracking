@@ -103,6 +103,28 @@ describe('面板内容', () => {
     assert.equal(session.start(null, { raid_id: 90002 }).phase, 'battle', '下一场照常');
   });
 
+  it('敌人照常攻击就可能打倒人时提醒；解不掉的预兆会发动，就不提普攻', () => {
+    const session = createSession();
+    const hp = (...values) => ({ player: { param: values.map((value, i) => member(`队员${i}`, { leader: i === 0 ? 1 : 0, hp: value })) } });
+    /** 敌人随机打 4 下，每下 5,000；回合结束再固定掉 1,000。 */
+    const struck = [
+      bossTurn,
+      { cmd: 'attack', from: 'boss', pos: 0, damage: [[0, 1, 1, 2].map((pos) => ({ pos, value: 5_000, hp: 25_000, miss: 0 }))] },
+      { cmd: 'damage', to: 'player', turn_end: true, list: [0, 1, 2, 3].map((pos) => ({ pos, value: 1_000, hp: 24_000, miss: 0 })) },
+    ];
+    session.start(null);
+    assert.equal(session.attack([attack(0, 1), ...struck], { turn: 6 }).danger, null, '剩得还多');
+
+    const low = session.start(null, { ...hp(6_000, 30_000, 1_000, 30_000), turn: 6 });
+    assert.deepEqual(low.danger, {
+      summary: '敌人照常攻击时，队员2几乎一定会倒下，主角有 68% 的机会倒下',
+      basis: '按敌人上次的打法估计：一共打 4 下、随机打人，每下约 5,000；回合结束时还会固定掉 1,000',
+    });
+    const showing = (text) => session.start([text], { ...hp(6_000, 30_000, 30_000, 30_000), turn: 6 }).danger;
+    assert.ok(showing('敵の強化効果を1つ消去'), '预兆解得掉，敌人照常攻击');
+    assert.equal(showing('敵の強化効果を9つ消去'), null);
+  });
+
   it('没有预兆时，提示为见过的预兆留技能', () => {
     const session = createSession();
     session.start(['敵の強化効果を1つ消去']);

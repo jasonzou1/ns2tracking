@@ -463,7 +463,7 @@ const luciliusZero = {
       when: special('攻击前就解掉 CT 预兆时，有几率出现'),
       cancel: either([hits(7, { threshold: 1_500_000 })], [skills(5)]),
       hurt: [toAll(30)],
-      effect: '强化全部消除、奥义槽下降',
+      effect: '强化全部消除、奥义槽下降；不能回避',
       level: 'should',
     },
     {

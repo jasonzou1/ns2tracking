@@ -2,10 +2,11 @@
  * 战斗状态：把游戏接口的返回值整理成扩展自己的数据结构，并随每次行动更新。
  * 状态是纯 JSON，会存进 `chrome.storage.session`，后台休眠后也能接着用。
  */
+import { chargeRate, keepGains, measureGains } from './charge.js';
 import { addContribution, createContribution, skillUseOf } from './contribution.js';
-import { rawDamage } from './incoming.js';
+import { EnemyTurnRecorder } from './enemy-turn.js';
 import { LEADER_NAME } from './party.js';
-import { isMissed, nestedHits, tallyScenario, toEntries, toList } from './scenario.js';
+import { hitsOnBosses, tallyScenario, toEntries, toList } from './scenario.js';
 import { parseSkill, reaches } from './skill-parser.js';
 import { namedStatuses } from './status-names.js';
 import { normalizeText } from './text.js';
@@ -34,8 +35,7 @@ const COMMANDS_BY_INDEX = new Set(['die_back', 'resurrection', 'resurrection_bac
 
 /** 奥义槽每回合大约涨多少，推算之后的局面时用。 */
 const CHARGE_PER_TURN = 20;
-/** 普攻伤害、掉血速度都只看最近几次。 */
-const RECENT_NORMAL_HITS = 3;
+/** 掉血速度只看最近几回合。 */
 const RECENT_TURNS = 6;
 
 /** FC 没有技能编号，学习时借用这个。 */
@@ -106,7 +106,7 @@ function readMember(raw, index) {
     hp: number(raw.hp),
     hpMax: number(raw.hpmax),
     element: number(raw.attr),
-    /** 最近几次被敌人普攻打中的伤害，减伤之前的；防御时挨的不算。 */
+    /** 最近挨过的敌人普攻，见 enemy-turn.js；防御时挨的不算。 @type {import('./enemy-turn.js').NormalHits[]} */
     normalHits: [],
     charge: number(raw.recast),
     chargeMax: number(raw.recastmax, 100),
@@ -120,6 +120,8 @@ function readMember(raw, index) {
     sureTaTurn: null,
     /** 这回合要出手几次，平时是 1。 */
     attackCount: 1,
+    /** 最近几次奥义槽涨的是平常的几倍，见 charge.js。 */
+    chargeGains: [],
   };
 }
 
@@ -215,7 +217,7 @@ function continueOmens(current, previous, turn) {
   });
 }
 
-function startBattle(previous, response) {
+function startBattle(previous, response, names) {
   const raidId = String(response.raid_id ?? '');
   const turn = number(response.turn, 1);
   const indicated = toList(response.special_skill_indicate);
@@ -247,14 +249,16 @@ function startBattle(previous, response) {
     cleared: earlier?.cleared ?? [],
     /** 最近几回合开始时各个敌人的 HP 百分比，用来估计掉血速度。 */
     trail: earlier?.trail ?? [],
+    /** 敌人最近几次照常普攻的样子。 @type {import('./enemy-turn.js').EnemyTurn[]} */
+    enemyTurns: earlier?.enemyTurns ?? [],
   };
   state.members.forEach((member, i) => {
-    const known = earlier?.members[i];
-    member.normalHits = known?.normalHits ?? [];
-    member.attackCount = known?.attackCount ?? 1;
-    member.labels = known?.labels ?? {};
+    const { normalHits, attackCount, labels, chargeGains } = earlier?.members[i] ?? {};
+    Object.assign(member, { normalHits: normalHits ?? [], attackCount: attackCount ?? 1, labels: labels ?? {}, chargeGains: chargeGains ?? [] });
   });
   state.bosses.forEach((boss, i) => (boss.labels = earlier?.bosses[i]?.labels ?? {}));
+  // 刚开战时，上面都是开场效果（敌人的先手、给我方的状态）发生之前的数值。
+  applyScenario(state, toList(response.scenario), names);
   settleAttackCounts(state);
   extendTrail(state);
   return { state, outcome: null, appeared: newOmens(state.omens, known) };
@@ -271,24 +275,17 @@ function extendTrail(state) {
 /** 按回放逐条更新敌人和我方的数值，返回本次行动中预兆的结局。`fired` 的值是各角色受到的伤害。 */
 function applyScenario(state, scenario, names) {
   const cancelled = new Set();
-  const fired = new Map();
-  /** 正在结算的特殊技造成的伤害，以队伍下标为键。 */
-  let taken = null;
+  const suffered = new EnemyTurnRecorder(state, names);
   for (const entry of scenario) {
     const pos = Number(entry.pos);
     if (entry.cmd === 'special_skill_interrupt') cancelled.add(pos);
-    if (entry.cmd === 'super') {
-      taken = fired.get(pos) ?? new Map();
-      fired.set(pos, taken);
-    }
-    if (entry.cmd === 'attack' || entry.cmd === 'turn') taken = null;
     if (BATTLE_OVER.has(entry.cmd)) state.ended = true;
     if (entry.cmd === 'message') readMessages(state, entry.data);
     if (entry.cmd === 'chain_burst_gauge') state.chainGauge = number(entry.value, state.chainGauge);
     // `replace`：后备角色顶上来。
     if (entry.cmd === 'replace') state.formation[pos] = Number(entry.npc);
     applyHits(state.bosses, entry);
-    applyHitsOnParty(state, entry, taken, names);
+    suffered.apply(entry);
     if (entry.to === 'boss' || entry.cmd === 'boss_gauge') {
       if (state.bosses[pos]) applyToBoss(state.bosses[pos], entry);
     } else if (entry.to === 'player' || entry.to === undefined) {
@@ -296,7 +293,8 @@ function applyScenario(state, scenario, names) {
       if (member) applyToMember(member, entry);
     }
   }
-  return { cancelled, fired };
+  suffered.finish();
+  return { cancelled, fired: suffered.fired };
 }
 
 /** 上状态时跳出来的提示：记下名字；「再攻撃」「三回攻撃」还要记下这个人要出手几次。 */
@@ -322,79 +320,12 @@ function settleAttackCounts({ members }) {
   }
 }
 
-/** 打在敌人身上的每一下都带着结算后的 HP。 */
+/** 打在敌人身上的每一下都带着结算后的 HP，敌人回血时也一样。 */
 function applyHits(bosses, entry) {
-  for (const hit of hitsOnBosses(entry)) {
+  const isHeal = entry.cmd === 'heal' && entry.to === 'boss';
+  for (const hit of isHeal ? toList(entry.list).flat() : hitsOnBosses(entry)) {
     const boss = bosses[Number(hit?.pos ?? 0)];
     if (boss) boss.hp = number(hit?.hp, boss.hp);
-  }
-}
-
-/** 打在我方身上的伤害：更新 HP，并记下普攻和特殊技各打了多少。 */
-function applyHitsOnParty(state, entry, taken, names) {
-  const memberAt = (hit) => state.members[state.formation[Number(hit?.pos)]];
-  const landed = hitsOnParty(entry).filter((hit) => memberAt(hit) && !isMissed(hit));
-  for (const hit of landed) memberAt(hit).hp = number(hit.hp, memberAt(hit).hp);
-
-  /** 减伤之前的伤害；看不出来的、防御时挨的都不要。0 是伤害无效，也不能说明敌人打多少。 */
-  const rawOf = (hit) => {
-    const member = memberAt(hit);
-    const value = number(hit.value);
-    const element = number(hit.attr ?? hit.color, state.bosses[Number(entry.pos)]?.element ?? 0);
-    return member.guarding || value <= 0 ? null : rawDamage(member, value, element, names);
-  };
-  if (entry.cmd === 'attack' && entry.from === 'boss') {
-    const swings = toList(entry.damage).map((hits) => toList(hits).filter((hit) => landed.includes(hit)));
-    rememberNormalHits(swings, memberAt, rawOf);
-  }
-  if (!taken || entry.cmd === 'heal') return;
-  for (const hit of landed) {
-    const raw = rawOf(hit);
-    if (raw !== null) taken.set(memberAt(hit).index, (taken.get(memberAt(hit).index) ?? 0) + Math.round(raw));
-  }
-}
-
-/** 同一击里打中同一个人的几下算在一起，那才是「1 倍」的伤害。 */
-function rememberNormalHits(swings, memberAt, rawOf) {
-  for (const swing of swings) {
-    const sums = new Map();
-    for (const hit of swing) {
-      const raw = rawOf(hit);
-      if (raw !== null) sums.set(memberAt(hit), (sums.get(memberAt(hit)) ?? 0) + raw);
-    }
-    for (const [member, sum] of sums) member.normalHits = [...member.normalHits, Math.round(sum)].slice(-RECENT_NORMAL_HITS);
-  }
-}
-
-function hitsOnParty(entry) {
-  switch (entry.cmd) {
-    case 'attack':
-      return entry.from === 'boss' ? toList(entry.damage).flatMap(toList) : [];
-    case 'super':
-      return nestedHits(entry);
-    case 'damage':
-    case 'loop_damage':
-    case 'heal':
-      return entry.to === 'player' ? toList(entry.list).flat() : [];
-    default:
-      return [];
-  }
-}
-
-function hitsOnBosses(entry) {
-  switch (entry.cmd) {
-    case 'attack':
-      return entry.from === 'player' ? toList(entry.damage).flatMap(toList) : [];
-    case 'damage':
-    case 'loop_damage':
-    case 'heal':
-      return entry.to === 'boss' ? toList(entry.list).flat() : [];
-    case 'special':
-    case 'special_npc':
-    case 'summon':
-      return nestedHits(entry);
-    default:
-      return [];
   }
 }
 
@@ -531,6 +462,8 @@ export function projectState(state, turns, { spent = new Map(), releaseNow = fal
   return {
     ...state,
     turn: state.turn + turns,
+    /** 身上的状态到时候多半不一样了，见 traits.js。 */
+    isLater: true,
     skills: state.skills.map(coolDown(skillKey)),
     summons: state.summons.map(coolDown(summonKey)),
     summonEnabled: true,
@@ -538,7 +471,7 @@ export function projectState(state, turns, { spent = new Map(), releaseNow = fal
     members: state.members.map((member) => {
       const charge = releaseNow && member.charge >= member.caCost ? 0 : member.charge;
       // 「再攻击」基本只有一回合。
-      return { ...member, guarding: false, attackCount: 1, charge: Math.min(member.chargeMax, charge + CHARGE_PER_TURN * turns) };
+      return { ...member, guarding: false, attackCount: 1, charge: Math.min(member.chargeMax, charge + CHARGE_PER_TURN * chargeRate(member) * turns) };
     }),
   };
 }
@@ -590,6 +523,10 @@ function applyResult(previous, action, request, response, names) {
   const tally = tallyScenario(scenario, action);
   if (isExecuted) countAction(tally.total, action, used);
 
+  for (const { pos, ratio } of measureGains(scenario, state.formation.map((index) => state.members[index]))) {
+    const member = state.members[state.formation[pos]];
+    member.chargeGains = keepGains(member.chargeGains, ratio);
+  }
   const { cancelled, fired } = applyScenario(state, scenario, names);
   settleAttackCounts(state);
   rememberSureTa(state, used);
@@ -649,7 +586,7 @@ function withTaken(omen, fired) {
 export function reduceBattle(previous, { endpoint, request, response }, names = {}) {
   const only = (state) => ({ state, outcome: null, appeared: [] });
 
-  if (endpoint === 'start') return response?.boss ? startBattle(previous, response) : only(previous);
+  if (endpoint === 'start') return response?.boss ? startBattle(previous, response, names) : only(previous);
   if (!previous) return only(null);
   if (Object.hasOwn(ACTIONS, endpoint)) return response ? applyResult(previous, ACTIONS[endpoint], request, response, names) : only(previous);
   switch (endpoint) {

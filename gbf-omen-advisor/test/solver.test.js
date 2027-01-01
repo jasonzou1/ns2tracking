@@ -132,7 +132,7 @@ describe('求解器', () => {
     const settings = { player: party([100, 100, 100, 100]), options: { holdCharge: true } };
     assert.equal(solveFor(['奥義を1回発動'], settings).verdict, 'impossible');
     const { plan, average } = solveFor(['敵に4回ダメージを与える'], settings);
-    assert.ok(evaluatePlan(average, plan).moves.every(({ move }) => move !== 'ca'));
+    assert.ok(evaluatePlan(average, plan).moves.every(({ cas }) => cas === 0));
   });
 
   it('攻击行动：能攻击的每人算一次，普攻奥义都行', () => {
@@ -227,6 +227,9 @@ function randomProblem(random) {
     caCost: 100,
     caAllowed: random(5) > 0,
     sureTa: random(6) === 0,
+    canAttack: random(8) > 0,
+    repeats: maybe([0, 0, 0, 0, 1, Infinity]),
+    chargeRate: maybe([1, 1, 1.5]),
     attackGain: vector(3),
     taGain: vector(6),
     caGain: vector(5),
@@ -238,7 +241,7 @@ function randomProblem(random) {
     targets: [{ mode: maybe(['all', 'all', 'any']), goals }],
     candidates,
     members,
-    chainGain: vector(4),
+    chainGains: [null, null, vector(3), vector(4), vector(5)],
   };
 }
 

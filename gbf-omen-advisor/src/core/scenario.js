@@ -5,8 +5,10 @@ import { addContribution, createContribution } from './contribution.js';
 import { findStatuses } from './statuses.js';
 
 /** 伤害条目的 miss 字段：1 未命中，4 被回避；2、3 是弱体被抵抗 / 无效。 */
-const MISSED = new Set([1, 4]);
+const DODGED = 4;
+const MISSED = new Set([1, DODGED]);
 export const isMissed = (raw) => MISSED.has(Number(raw?.miss));
+export const isDodged = (raw) => Number(raw?.miss) === DODGED;
 /** 状态提示的 type：1、7 是强化（金色字），其余按弱体处理。 */
 const BUFF_MESSAGE_TYPES = new Set([1, 7]);
 
@@ -22,6 +24,23 @@ export function toList(collection) {
 /** 奥义和召唤的伤害藏在 `list[].damage[]` 里。 */
 export function nestedHits(entry) {
   return toList(entry.list).flatMap((part) => toList(part?.damage));
+}
+
+/** 一条指令打在敌人身上的每一下。 */
+export function hitsOnBosses(entry) {
+  switch (entry.cmd) {
+    case 'attack':
+      return entry.from === 'player' ? toList(entry.damage).flatMap(toList) : [];
+    case 'damage':
+    case 'loop_damage':
+      return entry.to === 'boss' ? toList(entry.list).flat() : [];
+    case 'special':
+    case 'special_npc':
+    case 'summon':
+      return nestedHits(entry);
+    default:
+      return [];
+  }
 }
 
 function toHit(raw, source, commandColor) {
@@ -97,6 +116,7 @@ const INITIAL_SOURCE = { ability: 'skill', summon: 'summon', fatalChain: 'chain'
  * @typedef {object} Action 一次出手：普攻一轮，或者奥义一次
  * @property {boolean} isCharge  是不是奥义
  * @property {number} swings     普攻连击几下，奥义是 0
+ * @property {number|null} charge 出手前的奥义槽，这次攻击里变过才知道
  * @property {TargetedContributions} dealt 包括由它触发的追加伤害
  */
 class Actor {
@@ -107,12 +127,16 @@ class Actor {
   actions = [];
 
   /** 开始一次出手。还没出手就触发的伤害算在第一次头上。 */
-  begin(isCharge, swings) {
+  begin(isCharge, swings, charge = null) {
     const dealt = new TargetedContributions();
-    if (this.actions.length === 0) dealt.absorb(this.dealt);
-    this.actions.push({ isCharge, swings, dealt });
+    if (!this.hasActed) dealt.absorb(this.dealt);
+    this.actions.push({ isCharge, swings, charge, dealt });
     if (isCharge) this.caCount += 1;
     else this.swings += swings;
+  }
+
+  get hasActed() {
+    return this.actions.length > 0;
   }
 
   /** 要记账的地方：合计，和正在进行的这一次出手。 */
@@ -123,52 +147,74 @@ class Actor {
 }
 
 /**
+ * 一次行动打出了什么。攻击时还要分清是谁的功劳，好预测下一回合：
+ * - 一个人出手之后触发的伤害，不管是谁的被动，都算在他这次出手里，因为他不出手就不会有；
+ * - 奥义连锁和它触发的，合成一份；
+ * - 敌人身上的状态触发的、敌人行动之后才打出的（回合结束时的被动、持续伤害、反击），每回合都差不多，另外算一份。
+ *
+ * @typedef {object} Tally
+ * @property {TargetedContributions} total       推进预兆的部分，不含敌人行动之后的
+ * @property {Map<number, Actor>} actors          以前排位置为键，攻击阶段里每个人各自的
+ * @property {TargetedContributions} chainBurst
+ * @property {TargetedContributions} aftermath
+ * @property {boolean} hasEnemyTurn               攻击之后敌人行动了；中途就打完了的没有
+ */
+
+/**
  * @param {object[]} scenario
  * @param {'attack'|'ability'|'summon'|'fatalChain'|'other'} action 这次行动的种类
- * @returns {{
- *   total: TargetedContributions,
- *   actors: Map<number, Actor>,
- *   chainBurst: TargetedContributions,
- * }} actors 以前排位置为键，是攻击阶段里每个角色各自的贡献
+ * @returns {Tally}
  */
 export function tallyScenario(scenario, action) {
   const total = new TargetedContributions();
   const chainBurst = new TargetedContributions();
+  const aftermath = new TargetedContributions();
   const actors = new Map();
   const actorAt = (pos) => {
     if (!actors.has(pos)) actors.set(pos, new Actor());
     return actors.get(pos);
   };
 
+  const isAttack = action === 'attack';
+  // 攻击之后轮到敌人行动，预兆在这时结算，后面的伤害不再计入。
+  const enemyTurn = isAttack ? scenario.findIndex(isBossActing) : -1;
+  const hasEnemyTurn = enemyTurn >= 0;
+
   let source = INITIAL_SOURCE[action] ?? 'other';
+  /** 正在出手的人；还没人出手就触发的，先算在触发的人头上。 */
   let actor = null;
+  /** 奥义连锁、敌人身上的状态触发的，不算在谁头上，记在这里。 */
+  let common = null;
   let swing = 0;
+  /** 前排位置 → 奥义槽，变过的才有。 */
+  const charges = new Map();
   /** 用技能或召唤时，第一条 `ability` 是它本身，后面的都是被动、反应之类顺带触发的。 */
   let abilities = 0;
+  const booksNow = () => (common ? [common] : (actor?.books ?? []));
+  const act = (pos) => {
+    actor = actorAt(Number(pos));
+    common = null;
+  };
   const addHits = (rawHits, hitSource, commandColor, extra = {}) => {
-    const isExtra = action !== 'attack' && abilities > 1;
+    const isExtra = !isAttack && abilities > 1;
     total.addHits(rawHits, hitSource, commandColor, { ...(isExtra && { extra: true }), ...extra });
-    if (hitSource === 'chain') chainBurst.addHits(rawHits, hitSource, commandColor);
-    else for (const book of actor?.books ?? []) book.addHits(rawHits, hitSource, commandColor, extra);
+    for (const book of booksNow()) book.addHits(rawHits, hitSource, commandColor, extra);
   };
   const countActor = (key) => {
     total.shared[key] += 1;
     for (const book of actor.books) book.shared[key] += 1;
   };
 
-  for (const entry of scenario) {
-    // 攻击之后轮到敌人行动，预兆在这时结算，后面的伤害不再计入。
-    if (action === 'attack' && isBossActing(entry)) break;
-
+  for (const entry of hasEnemyTurn ? scenario.slice(0, enemyTurn) : scenario) {
     switch (entry.cmd) {
       case 'attack': {
         if (entry.from !== 'player') break;
         const swings = toEntries(entry.damage);
-        actor = actorAt(Number(entry.pos));
+        act(entry.pos);
         // 一次连击可能拆成几条指令，每条只带自己是第几击，所以第一击才算开始出手。
         const isBeginning = swings[0]?.[0] === 0 && !entry.companion_weapon_flag;
         const count = Number(entry.total_attack_num ?? swings.length);
-        if (isBeginning) actor.begin(false, count);
+        if (isBeginning) actor.begin(false, count, charges.get(Number(entry.pos)));
         for (const [, hits] of swings) {
           // 同一击里有攻击本身和追击，编上号才分得出哪些是一起的。
           swing += 1;
@@ -183,8 +229,8 @@ export function tallyScenario(scenario, action) {
       }
       case 'special':
       case 'special_npc':
-        actor = actorAt(Number(entry.pos));
-        if (!entry.is_summon) actor.begin(true, 0);
+        act(entry.pos);
+        if (!entry.is_summon) actor.begin(true, 0, charges.get(Number(entry.pos)));
         addHits(nestedHits(entry), 'ca', entry.color);
         source = 'other';
         if (!entry.is_summon) {
@@ -193,20 +239,23 @@ export function tallyScenario(scenario, action) {
         }
         break;
       case 'chain_cutin':
+        common = chainBurst;
         total.shared.chainBurst += 1;
         chainBurst.shared.chainBurst += 1;
         source = 'chain';
-        actor = null;
         break;
       case 'ability':
         abilities += 1;
         if (entry.to === 'boss') {
           // 敌人身上的状态被触发了，不是谁打的。
-          if (action === 'attack') [source, actor] = ['other', null];
+          if (isAttack) {
+            common = aftermath;
+            source = 'other';
+          }
           break;
         }
         source = 'skill';
-        if (action === 'attack' && entry.pos !== undefined) actor = actorAt(Number(entry.pos));
+        if (isAttack && entry.pos !== undefined && !common && !actor?.hasActed) actor = actorAt(Number(entry.pos));
         break;
       case 'summon':
         addHits(nestedHits(entry), 'summon', entry.color);
@@ -214,18 +263,22 @@ export function tallyScenario(scenario, action) {
         break;
       case 'damage':
       case 'loop_damage':
-        if (entry.to === 'boss') addHits(toList(entry.list).flat(), source, entry.color);
+        addHits(hitsOnBosses(entry), source, entry.color);
         break;
       case 'message':
         for (const [pos, messages] of toEntries(entry.data?.boss)) {
           countMessages(messages, total.boss(pos));
-          for (const book of actor?.books ?? []) countMessages(messages, book.boss(pos));
+          for (const book of booksNow()) countMessages(messages, book.boss(pos));
         }
         break;
       case 'heal':
         if (entry.to === 'player') total.shared.heal += 1;
         break;
+      case 'recast':
+        if (entry.to === 'player') charges.set(Number(entry.pos), Number(entry.value));
+        break;
     }
   }
-  return { total, actors, chainBurst };
+  if (hasEnemyTurn) for (const entry of scenario.slice(enemyTurn)) aftermath.addHits(hitsOnBosses(entry), 'other', entry.color);
+  return { total, actors, chainBurst, aftermath, hasEnemyTurn };
 }

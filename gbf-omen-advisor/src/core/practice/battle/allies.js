@@ -4,7 +4,7 @@
 import { addContribution, createContribution, skillUseOf } from '../../contribution.js';
 import { comboOdds, countSwings } from '../../damage/calculator.js';
 import { chainDamage } from '../../damage/formula.js';
-import { CHAIN_CHARGE, chargeFrom } from '../../damage/simulate.js';
+import { CHAIN_CHARGE, chargeFrom } from '../../charge.js';
 import { chargeStrike } from '../../damage/strikes.js';
 import { SKILL_TYPES } from '../pack.js';
 import { aimAt, hurtFoe, land, landNormal } from './deal.js';

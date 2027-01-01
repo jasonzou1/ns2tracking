@@ -117,12 +117,13 @@ export function describeChoice(condition) {
   return `${describeCondition(condition)}（${KINDS[condition.kind].amount ? '总量' : '次数'}）`;
 }
 
-const MOVES = { ca: '奥义', ta: '三连击', attack: '普攻' };
-
-/** 一个人这回合怎么出手，例如「普攻 ×2」「奥义＋普攻」。 */
-export function describeMove({ move, count = 1 }) {
-  if (move !== 'ca' || count === 1) return `${MOVES[move]}${count > 1 ? ` ×${count}` : ''}`;
-  return `奥义＋普攻${count > 2 ? ` ×${count - 1}` : ''}`;
+/**
+ * 一个人这回合怎么出手，例如「奥义 ×2＋普攻」「三连击」。
+ * @param {import('./damage/simulate.js').Move} move
+ */
+export function describeMove({ cas, attacks, isTriple }) {
+  const times = (label, count) => (count > 0 ? [`${label}${count > 1 ? ` ×${count}` : ''}`] : []);
+  return [...times('奥义', cas), ...times(isTriple ? '三连击' : '普攻', attacks)].join('＋') || '不出手';
 }
 
 /** 会影响攻击阶段的效果。 */

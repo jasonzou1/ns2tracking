@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { forecastHurt, rawDamage } from '../src/core/incoming.js';
+import { forecastHurt, forecastNormalTurn, rawDamage } from '../src/core/incoming.js';
 import { fixedRandom, fixedSingle, fixedToAll, harmless, maxHpToAll, currentHpToAll, pierce, random, single, toAll, wipe } from '../src/data/notation.js';
 
+/** 某一回合里挨的普攻，每一下一个数。 */
+const struck = (...hits) => [{ turn: 1, hits }];
 const fighter = (index, extra = {}) => ({
   index,
   name: `队员${index}`,
   alive: true,
   hp: 30_000,
   hpMax: 40_000,
-  normalHits: [3_000],
+  normalHits: struck(3_000),
   guarding: false,
   canGuard: true,
   statuses: [],
@@ -28,7 +30,7 @@ describe('预估受到的伤害', () => {
   });
 
   it('几次普攻取平均；自己没挨过时参考队友', () => {
-    const state = stateOf({ normalHits: [2_000, 4_000] }, { normalHits: [] });
+    const state = stateOf({ normalHits: struck(2_000, 4_000) }, { normalHits: [] });
     assert.deepEqual(forecast(toAll(1), { state }).members.map(({ expected }) => expected), [3_000, 3_000, 3_000, 3_000]);
   });
 
@@ -93,6 +95,68 @@ describe('预估受到的伤害', () => {
   it('写明打几个人的，人数够了就不是只打其中几个', () => {
     assert.equal(forecast(fixedSingle(1_000, 4)).picksSome, false);
     assert.equal(forecast(fixedSingle(1_000, 2)).picksSome, true);
+  });
+});
+
+describe('敌人的每一下有固定加上的一截', () => {
+  /** 按攻击力算的部分浮动 ±5%，固定的部分不变。 */
+  const mixed = (scaled, flat, count) => Array.from({ length: count }, (_, i) => Math.round(flat + scaled * (0.95 + (0.1 * (i + 0.5)) / count)));
+  const withHits = (...hits) => stateOf(...Array(4).fill({ normalHits: struck(...hits) }));
+
+  it('浮动小得反常时，预兆的倍数只乘按攻击力算的部分', () => {
+    const [expected, worst] = numbers(forecast(toAll(30), { state: withHits(...mixed(500, 3_000, 6)) }));
+    assert.ok(Math.abs(expected - 18_000) < 1_500, `${expected} 应该约等于 30 × 500 + 3000`);
+    assert.ok(worst > expected && worst < 24_000, String(worst));
+  });
+
+  it('浮动正常、或者见过的不够多时，当作全部按攻击力算', () => {
+    const plain = forecast(toAll(30), { state: withHits(...mixed(3_500, 0, 6)) });
+    assert.ok(Math.abs(plain.members[0].expected - 105_000) < 200);
+    const few = stateOf({ normalHits: struck(3_500, 3_501) }, { normalHits: [] }, { normalHits: [] }, { normalHits: [] });
+    assert.equal(forecast(toAll(10), { state: few }).members[0].expected, 35_005);
+  });
+
+  it('近的回合够多就只看近的，敌人的攻击力变过也不影响', () => {
+    const normalHits = [{ turn: 1, hits: [1_000, 1_001] }, { turn: 2, hits: mixed(3_500, 0, 6) }];
+    const [expected] = numbers(forecast(toAll(10), { state: stateOf(...Array(4).fill({ normalHits })) }));
+    assert.ok(Math.abs(expected - 35_000) < 100, String(expected));
+  });
+});
+
+describe('敌人照常攻击时谁会倒下', () => {
+  const NAMES = { dodge: { name: '完全回避' }, 1028: { name: '無敵' }, 10281: { name: '無敵' }, cut: { name: '全属性ダメージカット(50%)' }, cover: { name: 'かばう' } };
+  const turnOf = (extra = {}) => ({ turn: 1, hits: 12, isAll: false, actions: 1, sureHit: false, end: {}, ...extra });
+  const facing = (enemyTurn, ...changes) => ({ ...stateOf(...changes), bosses: [{ element: 1, alive: true }], enemyTurns: [turnOf(enemyTurn)] });
+  const chances = (state) => forecastNormalTurn(state, NAMES).members.map(({ chance }) => Number(chance.toFixed(3)));
+
+  it('没见过敌人普攻就不说', () => assert.equal(forecastNormalTurn({ ...facing(), enemyTurns: [] }, NAMES), null));
+
+  it('随机打人时，按挨到几下的机会算，回合结束固定掉的血也算上', () => {
+    // 12 下、每下 1/4 的机会打中他、每下 3,000：剩 9,000 要挨 3 下，剩 4,000 + 固定 5,000 也是。
+    const state = facing({ end: { 1: 5_000, 2: 5_000 } }, { hp: 9_000 }, { hp: 14_000 }, { hp: 5_000 }, { hp: 41_000 });
+    const atLeast3 = 1 - 0.75 ** 12 - 12 * 0.25 * 0.75 ** 11 - 66 * 0.25 ** 2 * 0.75 ** 10;
+    assert.deepEqual(chances(state), [0.842, Number(atLeast3.toFixed(3)), 1, 0], '主角上次没掉固定的血，大家掉得一样多，所以也有他的份');
+  });
+
+  it('打全体的每一轮都会中', () => {
+    assert.deepEqual(chances(facing({ hits: 2, isAll: true }, { hp: 6_000 }, { hp: 6_001 })), [1, 0, 0, 0]);
+  });
+
+  it('防御只受一成，减伤照算；有人援护时都由他挨', () => {
+    const low = { hp: 3_000 };
+    assert.deepEqual(chances(facing({ hits: 2, isAll: true }, { ...low, guarding: true }, { ...low, statuses: ['cut'] }, { hp: 3_001, statuses: ['cut'] })), [0, 1, 0, 0]);
+    assert.deepEqual(chances(facing({ hits: 4 }, { hp: 12_000, statuses: ['cover'] }, { hp: 1 })), [1, 0, 0, 0]);
+  });
+
+  it('整回合的无敌全挡住；只有一次的挡得住一整次行动，敌人行动两次就剩一半', () => {
+    const everyone = (statuses, turn) => chances(facing(turn, ...Array(4).fill({ hp: 1, statuses })))[0];
+    assert.deepEqual([everyone(['1028'], { actions: 2 }), everyone(['10281']), everyone(['dodge'])], [0, 0, 0]);
+    assert.equal(everyone(['10281'], { actions: 2 }), Number((1 - 0.75 ** 6).toFixed(3)));
+  });
+
+  it('知道他的攻击躲不掉，就不靠回避', () => {
+    assert.ok(chances(facing({ sureHit: true }, { hp: 1, statuses: ['dodge'] }))[0] > 0.9);
+    assert.equal(chances(facing({ sureHit: true }, { hp: 1, statuses: ['1028'] }))[0], 0, '无敌照样有用');
   });
 });
 

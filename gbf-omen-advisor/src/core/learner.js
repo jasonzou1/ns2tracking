@@ -3,6 +3,7 @@
  * 只保留最近几次，换了队伍或敌人后会很快适应。
  */
 import { measure } from './contribution.js';
+import { chainCap, MAX_CHAIN } from './damage/formula.js';
 
 /** 普攻和奥义多留几次，好从里面挑出和现在局面相近的；有「再攻击」时一回合就有好几次普攻。 */
 const LIMITS = {
@@ -10,8 +11,12 @@ const LIMITS = {
   summons: { samples: 5, entries: 200 },
   attacks: { samples: 12, entries: 60 },
   cas: { samples: 8, entries: 60 },
+  idle: { samples: 4, entries: 60 },
 };
 const MAX_CHAIN_SAMPLES = 8;
+const MAX_AFTERMATHS = 6;
+/** 记的东西变了就加 1，旧版本的见 upgrade.js。 */
+export const LEARNED_VERSION = 2;
 /** 同一种伤害只差随机浮动，相差不到这个比例的几下合成一条来存。 */
 const SAME_VALUE = 0.95;
 
@@ -29,19 +34,26 @@ const EPSILON = 1e-9;
  * @property {string[]} boss 敌人身上的增减益
  * @property {string[]} self 自己身上的增减益
  *
- * @typedef {Contribution & Situation & {swings: number}} AttackSample 一次出手；swings 是连击次数，奥义是 0
+ * @typedef {object} Strike
+ * @property {number} swings     连击次数，奥义是 0
+ * @property {boolean} [repeated] 这次奥义之后，没有奥义槽又白送了一次
+ * @property {boolean} [isRepeat] 这次就是白送的
+ * @typedef {Contribution & Situation & Strike} AttackSample 一次出手
  *
  * @typedef {object} Learned
+ * @property {number} version
  * @property {Record<string, {samples: Contribution[], at: number}>} skills    以技能 id 为键
  * @property {Record<string, {samples: Contribution[], at: number}>} summons   以召唤石 id 为键
  * @property {Record<string, {samples: AttackSample[], at: number}>} attacks   以角色 id 为键，普攻
  * @property {Record<string, {samples: AttackSample[], at: number}>} cas       以角色 id 为键，奥义
- * @property {{samples: (Contribution & {count: number})[]}} chain 奥义连锁，count 是几个人一起放
+ * @property {{samples: (Contribution & {count: number})[]}} chain 奥义连锁，count 是一共几次奥义
+ * @property {Record<string, {samples: {self: string[]}[], at: number}>} idle 以角色 id 为键：轮到攻击却没出手的时候，身上有什么状态
+ * @property {{samples: {enemyId: string, damage: number}[]}} after 敌人行动之后才打出的伤害，每回合一份
  */
 
 /** @returns {Learned} */
 export function createLearned() {
-  return { skills: {}, summons: {}, attacks: {}, cas: {}, chain: { samples: [] } };
+  return { version: LEARNED_VERSION, skills: {}, summons: {}, attacks: {}, cas: {}, chain: { samples: [] }, idle: {}, after: { samples: [] } };
 }
 
 /** 一次普攻能有七八十下，数值相近的合成一条，`n` 是几下。是第几击、是不是顺带的，只在反推倍率时有用，不存。 */
@@ -64,7 +76,7 @@ function compact(hits) {
     ...(n > 1 && { n }),
   }));
 }
-const push = (samples, sample, limit) => [...samples, { ...sample, hits: compact(sample.hits) }].slice(-limit);
+const push = (samples, sample, limit) => [...samples, { ...sample, ...(sample.hits && { hits: compact(sample.hits) }) }].slice(-limit);
 
 function record(learned, kind, id, sample, at) {
   if (!id) return;
@@ -100,25 +112,51 @@ export function situationAt({ before, after }, index, target, nth) {
   return { ...situation, self: situation.self.filter((status) => left.has(baseOf(status))) };
 }
 
-/** 把一次行动的结果记进 learned（原地修改）。 */
-export function learn(learned, outcome, at) {
-  const { action, used, tally, before } = outcome;
-  if (used) record(learned, used.type === 'skill' ? 'skills' : 'summons', used.id, tally.total.toward(tally.total.mainTarget()), at);
-  if (action !== 'attack') return;
+/** 奥义槽不够却又放了一次，就是前一次奥义附送的。 */
+const isRepeat = (actions, nth, { caCost }) => nth > 0 && actions[nth].isCharge && actions[nth - 1].isCharge && (actions[nth].charge ?? caCost) < caCost;
 
+function learnAttack(learned, outcome, at) {
+  const { tally, before, after } = outcome;
   for (const [pos, { actions }] of tally.actors) {
     const index = before.formation[pos];
-    if (!before.members[index]) continue;
+    const member = before.members[index];
+    if (!member) continue;
     actions.forEach(({ isCharge, swings, dealt }, nth) => {
       const target = dealt.mainTarget();
-      const sample = { ...dealt.toward(target), ...situationAt(outcome, index, target, nth), swings };
-      record(learned, isCharge ? 'cas' : 'attacks', before.members[index].pid, sample, at);
+      const isFollowed = nth + 1 < actions.length && isRepeat(actions, nth + 1, member);
+      const sample = {
+        ...dealt.toward(target),
+        ...situationAt(outcome, index, target, nth),
+        swings,
+        ...(isFollowed && { repeated: true }),
+        ...(isRepeat(actions, nth, member) && { isRepeat: true }),
+      };
+      record(learned, isCharge ? 'cas' : 'attacks', member.pid, sample, at);
     });
   }
   if (tally.chainBurst.shared.chainBurst > 0) {
     const sample = { ...tally.chainBurst.toward(tally.chainBurst.mainTarget()), count: tally.total.shared.caCount };
     learned.chain.samples = push(learned.chain.samples, sample, MAX_CHAIN_SAMPLES);
   }
+
+  // 敌人行动了，说明这一轮攻击完整打完了，没有中途打倒敌人。
+  if (!tally.hasEnemyTurn || after.ended) return;
+  const acted = [...tally.actors].filter(([, { actions }]) => actions.length > 0).map(([pos]) => pos);
+  before.formation.forEach((index, pos) => {
+    const member = before.members[index];
+    const isIdle = member?.alive && !member.guarding && acted.length > 0 && !acted.includes(pos);
+    if (isIdle) record(learned, 'idle', member.pid, { self: member.statuses }, at);
+  });
+  const target = tally.aftermath.mainTarget();
+  const damage = Math.round(measure({ kind: 'damage', source: 'any' }, tally.aftermath.toward(target)));
+  learned.after.samples = push(learned.after.samples, { enemyId: before.bosses[target]?.enemyId ?? '', damage }, MAX_AFTERMATHS);
+}
+
+/** 把一次行动的结果记进 learned（原地修改）。 */
+export function learn(learned, outcome, at) {
+  const { action, used, tally } = outcome;
+  if (used) record(learned, used.type === 'skill' ? 'skills' : 'summons', used.id, tally.total.toward(tally.total.mainTarget()), at);
+  if (action === 'attack') learnAttack(learned, outcome, at);
 }
 
 /* ---------- 取用 ---------- */
@@ -133,13 +171,10 @@ export function differences(then, now) {
   }, 0);
 }
 
-/** 以前的版本没有记局面，那些记录就当作什么增减益都没有。 */
-function relevance({ enemyId, boss = [], self = [] }, now) {
-  return STATUS_DISCOUNT ** (differences(boss, now.boss) + differences(self, now.self)) * (enemyId === now.enemyId ? 1 : ENEMY_DISCOUNT);
-}
+const relevance = ({ enemyId, boss, self }, now) =>
+  STATUS_DISCOUNT ** (differences(boss, now.boss) + differences(self, now.self)) * (enemyId === now.enemyId ? 1 : ENEMY_DISCOUNT);
 
-/** 0.4.0 把一回合里的几次出手合在一起记，那样的记录会让预测翻倍，不能用。 */
-export const samplesOf = (book, id) => (book[id]?.samples ?? []).filter(({ attackAction = 1 }) => attackAction <= 1);
+export const samplesOf = (book, id) => book[id]?.samples ?? [];
 
 /**
  * 取出一个角色的普攻或奥义记录，`weight` 是参考价值，局面和现在一模一样时是 1。
@@ -149,6 +184,27 @@ export const samplesOf = (book, id) => (book[id]?.samples ?? []).filter(({ attac
  */
 export function recall(book, id, now) {
   return samplesOf(book, id).map((sample) => ({ ...sample, weight: relevance(sample, now) }));
+}
+
+/**
+ * 一共放这么多次奥义时，连锁打过多少。4 次以上都一样；没见过这么多次的，拿最接近的按上限的比例换算。
+ * @param {Learned['chain']} chain
+ */
+export function recallChain({ samples }, count) {
+  const sizeOf = (sample) => Math.min(sample.count, MAX_CHAIN);
+  const wanted = Math.min(count, MAX_CHAIN);
+  const distance = (sample) => Math.abs(sizeOf(sample) - wanted);
+  const nearest = Math.min(...samples.map(distance));
+  return samples.filter((sample) => distance(sample) === nearest).map((sample) => {
+    const ratio = chainCap(wanted) / chainCap(sizeOf(sample));
+    return ratio === 1 ? sample : { ...sample, hits: sample.hits.map((hit) => ({ ...hit, value: hit.value * ratio })) };
+  });
+}
+
+/** 敌人行动之后平均还会打出多少：被动、持续伤害、反击。没和这个敌人打过就是 0。 */
+export function recallAfter({ samples }, enemyId) {
+  const known = samples.filter((sample) => sample.enemyId === enemyId);
+  return known.length > 0 ? average(known, ({ damage }) => damage) : 0;
 }
 
 /** 加权平均；没有 weight 的都算 1。 */

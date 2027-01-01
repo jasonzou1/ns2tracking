@@ -12,11 +12,16 @@ const MAX_STATUSES = 1500;
 
 /** @typedef {Record<string, {name?: string, detail?: string}>} StatusNames 以状态编号为键，编号里的下划线后面是层数、属性等 */
 
+/** 「奥義ゲージ+14%」是某个状态这回合起的作用，不是它的名字。 */
+const IS_GAIN = /(?:ゲージ|槽|奥义值|\bbar|\bgauge)\s*[+-]\d+%$/i;
+
+export const isStatusName = (name) => !IS_GAIN.test(name);
+
 /** 提示里的状态。没命中的没有编号。 */
 export const namedStatuses = (messages) =>
   toList(messages).flatMap((message) => {
     const name = normalizeText(message?.text);
-    return message?.status && name ? { id: String(message.status), name } : [];
+    return message?.status && name && isStatusName(name) ? { id: String(message.status), name } : [];
   });
 
 function fromMessages(scenario) {

@@ -77,6 +77,35 @@ export function viewThreat(threat) {
   };
 }
 
+/* ---------- 敌人照常攻击时的危险 ---------- */
+
+/** 倒下的机会不到这么多就不提，超过那么多就当作一定会。 */
+const WORTH_A_WARNING = 0.1;
+const ALMOST_SURE = 0.95;
+
+const describeChance = ({ name, chance }) => (chance >= ALMOST_SURE ? `${name}几乎一定会倒下` : `${name}有 ${Math.round(chance * 100)}% 的机会倒下`);
+
+/**
+ * 没有预兆、或者预兆解掉之后，敌人照常普攻，谁有危险。
+ * @param {import('./incoming.js').NormalThreat|null} threat
+ */
+export function viewDanger(threat) {
+  const members = (threat?.members ?? []).filter(({ chance }) => chance >= WORTH_A_WARNING).sort((a, b) => b.chance - a.chance);
+  if (members.length === 0) return null;
+  const { hits, isAll, sureHit } = threat;
+  const [{ perHit, end }] = members;
+  return {
+    summary: `敌人照常攻击时，${members.map(describeChance).join('，')}`,
+    basis: [
+      `按敌人上次的打法估计：${isAll ? `打全体 ${hits} 轮，每轮` : `一共打 ${hits} 下、随机打人，每下`}约 ${formatCount(perHit)}`,
+      end > 0 && `回合结束时还会固定掉 ${formatCount(end)}`,
+      sureHit && '带着完全回避也照样挨打',
+    ]
+      .filter(Boolean)
+      .join('；'),
+  };
+}
+
 /* ---------- 接下来的预兆 ---------- */
 
 /** 几组条件里会随机来一组时，用「或」连起来。 */

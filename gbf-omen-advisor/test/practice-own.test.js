@@ -36,7 +36,7 @@ describe('遇到过的 Boss 和召唤石', () => {
     });
     const [[id, seen]] = Object.entries(bosses);
     assert.equal(libraryFoes().find((foe) => foe.id === id).name, '威尔纳斯');
-    assert.deepEqual(seen, { images: ['7300001', '6050001'], background: 'common_063', element: 'fire', hp: 464_000_000, ct: 2, at: AT });
+    assert.deepEqual(seen, { images: ['7300001', '6050001'], background: 'common_063', quest: '300000', element: 'fire', hp: 464_000_000, ct: 2, at: AT });
   });
 
   it('攻略里没有的 Boss 不记', () => assert.deepEqual(meet({ boss: { param: [{ name: { ja: 'Lv1 スライム', en: '' }, hp: 100, hpmax: 100 }] } }).bosses, {}));

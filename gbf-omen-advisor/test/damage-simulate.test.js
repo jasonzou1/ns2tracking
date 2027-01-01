@@ -16,6 +16,7 @@ const actor = (extra = {}) => ({
 });
 const skill = (extra = {}) => ({ recast: 0, recastMax: 3, damage: () => 0, ...NO_EFFECT, ...extra });
 const chain = (_random, chargeAttacks) => chargeAttacks.length * 10;
+const moveOf = (cas, attacks, isTriple = false) => ({ cas, attacks, isTriple });
 const totalsOf = (actors, options, extra) => simulate({ actors, chain, ...extra }, { runs: 1, ...options }).cumulative.map(([total]) => total);
 
 describe('模拟引擎', () => {
@@ -69,15 +70,32 @@ describe('模拟引擎', () => {
     assert.deepEqual(totalsOf([actor({ skills: [again('others')] }), actor(), actor()]), [500]);
     assert.deepEqual(totalsOf([actor({ isLeader: true }), actor({ skills: [again('leader', 3), again('party')] })]), [500], '不叠加，取次数多的');
     assert.deepEqual(totalsOf([actor({ charge: 100, attackCount: 2 })], { turns: 1 }), [1_100]);
-    assert.deepEqual(totalsOf([actor({ charge: 200, chargeMax: 200, attackCount: 3 })], { turns: 1 }), [2_100]);
+    assert.deepEqual(totalsOf([actor({ charge: 200, chargeMax: 200, attackCount: 3 })], { turns: 1 }), [2_120], '一个人连放两次也算连锁');
     assert.deepEqual(totalsOf([actor({ charge: 90, attackCount: 2 })], { turns: 1 }), [1_100], '第一次普攻攒满，第二次放奥义');
     const { moves } = simulate({ actors: [actor({ charge: 100, attackCount: 2 }), actor()], chain }, { runs: 1 });
-    assert.deepEqual(moves, [{ move: 'ca', count: 2 }, { move: 'attack', count: 1 }]);
+    assert.deepEqual(moves, [moveOf(1, 1), moveOf(0, 1)]);
+  });
+
+  it('奥义白送一次、不能普攻只管第一回合', () => {
+    // 白送的那次不用奥义槽，也算进连锁；四次以上都一样。
+    assert.deepEqual(totalsOf([actor({ charge: 100, repeats: 1 })], { turns: 2 }), [2_020, 2_120]);
+    assert.deepEqual(totalsOf([actor({ charge: 200, chargeMax: 200, attackCount: 2, repeats: 1 })]), [3_030], '只送一次');
+    assert.deepEqual(totalsOf([actor({ charge: 200, chargeMax: 200, attackCount: 2, repeats: Infinity })]), [4_040], '次次都送');
+    assert.deepEqual(totalsOf([actor({ canAttack: false })], { turns: 2 }), [0, 100]);
+    assert.deepEqual(totalsOf([actor({ canAttack: false, charge: 100 })]), [1_000], '奥义照放');
+  });
+
+  it('有人放了奥义，其他人的奥义槽马上就涨；自己放过的不涨，涨得快的按自己的速度涨', () => {
+    // 先普攻的人也会涨：第二回合凑满。
+    const [first, second] = [actor({ charge: 80 }), actor({ charge: 100 })];
+    assert.deepEqual(totalsOf([first, second], { turns: 2 }), [1_100, 2_200], '80 + 普攻 10 + 奥义 10');
+    assert.deepEqual(totalsOf([actor({ charge: 100 }), actor({ charge: 85, chargeRate: 1.5 })]), [2_020], '85 + 15');
+    assert.deepEqual(totalsOf([actor({ charge: 100 }), actor({ charge: 85 })]), [1_100]);
   });
 
   it('记下每个人打了多少、第一回合各做了什么', () => {
     const result = simulate({ actors: [actor({ charge: 100 }), actor({ sureTa: true }), actor()], chain }, { runs: 10 });
-    assert.deepEqual(result.moves, ['ca', 'ta', 'attack'].map((move) => ({ move, count: 1 })));
+    assert.deepEqual(result.moves, [moveOf(1, 0), moveOf(0, 1, true), moveOf(0, 1)]);
     assert.deepEqual(result.actors, [
       { attack: 0, ca: 1_000, skill: 0 },
       { attack: 300, ca: 0, skill: 0 },

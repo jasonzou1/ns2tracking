@@ -35,7 +35,7 @@ function scene(shown, omens = [], { charges = [20, 20, 20, 20], player, book = {
   });
   const result = reduceBattle(null, { endpoint: 'start', request: null, response });
   const { state } = result;
-  if (measured) for (const each of state.members) each.normalHits = [NORMAL_HIT];
+  if (measured) for (const each of state.members) each.normalHits = [{ turn: TURN - 1, hits: [NORMAL_HIT] }];
   recordOmens(book, result, 1);
   const context = { state, learned: createLearned(), book, rules: {}, anyModes: {}, preferences: {}, priorities };
   const found = { guide: guideWith(omens), sameDifficulty: true };

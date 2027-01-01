@@ -104,11 +104,42 @@ describe('战斗回放统计', () => {
     assert.deepEqual(actionsOf(1), [[true, 0, 1], [false, 1, 1]]);
   });
 
-  it('敌人自己受到的反应伤害不算在谁头上', () => {
-    const reaction = [{ cmd: 'ability', pos: 0, to: 'boss', name: '烙印' }, { cmd: 'damage', to: 'boss', list: [hit(2_000_000)] }];
-    const { total, actors } = tallyScenario([attack(0, 1), ...reaction], 'attack');
-    assert.equal(measure(count('hits'), total.toward(0)), 2);
-    assert.equal(actors.get(0).dealt.toward(0).hits.length, 1);
+  it('队友的被动跟着谁的出手触发，就算在谁头上；还没人出手时算触发的人的', () => {
+    const passive = (pos, value) => [{ cmd: 'ability', pos, to: 'player' }, { cmd: 'damage', to: 'boss', color: '1', list: [hit(value)] }];
+    const { actors } = tallyScenario([...passive(2, 3), attack(0, 1, 1, 10), ...passive(1, 5), chargeAttack(1, 100), ...passive(0, 7), ...passive(2, 9), attack(2, 1, 1, 10)], 'attack');
+    const dealtBy = (pos) => measure(count('damage'), actors.get(pos).dealt.toward(0));
+    assert.deepEqual([0, 1, 2].map(dealtBy), [15, 116, 13]);
+    const [own] = actors.get(2).actions;
+    assert.equal(measure(count('damage'), own.dealt.toward(0)), 13, '出手之前触发的，算在第一次出手里');
+  });
+
+  it('连锁之后触发的都算连锁的；敌人身上的状态触发的、敌人行动之后的另外算', () => {
+    const dealt = (value) => ({ cmd: 'damage', to: 'boss', list: [hit(value)] });
+    const scenario = [
+      chargeAttack(0, 100),
+      { cmd: 'ability', pos: 0, to: 'boss', name: '烙印' },
+      dealt(20),
+      chargeAttack(1, 100),
+      { cmd: 'chain_cutin', chain_num: 2 },
+      dealt(1_000),
+      { cmd: 'ability', pos: 1, to: 'player', name: '连锁后的被动' },
+      dealt(300),
+      bossTurn,
+      { cmd: 'ability', pos: 1, to: 'player', name: '回合结束的被动' },
+      dealt(4),
+    ];
+    const { total, actors, chainBurst, aftermath, hasEnemyTurn } = tallyScenario(scenario, 'attack');
+    const sumOf = (book) => measure(count('damage'), book.toward(0));
+    assert.deepEqual([sumOf(total), sumOf(actors.get(0).dealt), sumOf(actors.get(1).dealt), sumOf(chainBurst), sumOf(aftermath)], [1_520, 100, 100, 1_300, 24]);
+    assert.equal(hasEnemyTurn, true);
+    assert.equal(tallyScenario([attack(0, 1)], 'attack').hasEnemyTurn, false, '敌人先倒下了');
+  });
+
+  it('每次出手记下当时的奥义槽，看得出哪次奥义是白送的', () => {
+    const recast = (pos, value) => ({ cmd: 'recast', to: 'player', pos, value });
+    const { actors } = tallyScenario([chargeAttack(0, 1), recast(0, 0), recast(1, 30), chargeAttack(0, 1), attack(1, 1)], 'attack');
+    assert.deepEqual(actors.get(0).actions.map(({ charge }) => charge), [null, 0]);
+    assert.deepEqual(actors.get(1).actions.map(({ charge }) => charge), [30]);
   });
 
   it('弱体和驱散从消息里统计，MISS 和无效不计', () => {

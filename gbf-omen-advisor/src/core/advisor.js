@@ -2,9 +2,10 @@
  * 顾问：把战斗状态、预兆进度、取舍和求解结果整理成面板可以直接显示的内容。
  */
 import { isSkillReady } from './battle-state.js';
-import { describeWait, viewGuide, viewLevel, viewThreat, viewUpcoming } from './briefing.js';
+import { describeWait, viewDanger, viewGuide, viewLevel, viewThreat, viewUpcoming } from './briefing.js';
 import { forecastDamage } from './damage/forecast.js';
 import { findBoss } from './guide.js';
+import { forecastNormalTurn } from './incoming.js';
 import { describeBoost, describeCondition, describeEffect, describeHurt, describeMove, formatValue } from './labels.js';
 import { estimate } from './learner.js';
 import { hpPercentOf, knownOmens } from './omen-book.js';
@@ -134,11 +135,10 @@ function viewStep(state, candidate, conditions) {
 /** 放奥义的写在前面，动作一样的人合在一起。 */
 function viewAttackStep(state, { moves, doneBeforeAttack }) {
   if (doneBeforeAttack) return { type: 'attack', name: '条件已满足，照常攻击', gains: [] };
-  const order = ['ca', 'ta', 'attack'];
   const groups = new Map();
-  for (const entry of [...moves].sort((a, b) => order.indexOf(a.move) - order.indexOf(b.move))) {
-    const label = describeMove(entry);
-    groups.set(label, [...(groups.get(label) ?? []), memberName(state, entry.pos)]);
+  for (const move of moves.toSorted((a, b) => b.cas - a.cas || Number(b.isTriple) - Number(a.isTriple) || b.attacks - a.attacks)) {
+    const label = describeMove(move);
+    groups.set(label, [...(groups.get(label) ?? []), memberName(state, move.pos)]);
   }
   return { type: 'attack', name: '攻击', gains: [...groups].map(([label, names]) => `${names.join('、')}${label}`) };
 }
@@ -320,6 +320,9 @@ function viewPlan({ state }, omens, decision) {
   };
 }
 
+/** 解不掉的预兆这回合会发动，敌人放的是特殊技，不会普攻。 */
+const willFire = ({ action, solution }) => action === 'endure' || solution.verdict === 'impossible' || solution.verdict === 'uncancellable';
+
 /** 照方案打完会怎样。方案就是直接攻击时不用另外算，「现在按攻击」里已经有了。 */
 function viewPlanOutlook(context, omens, { action, solution, hold }, ahead) {
   const { state } = context;
@@ -402,6 +405,7 @@ export function buildView(context) {
     resolved: viewResolved(state, matches),
     omens: [],
     plan: null,
+    danger: null,
     outlook: null,
     attack: null,
     upcoming: [],
@@ -421,6 +425,7 @@ export function buildView(context) {
     ...view,
     omens: omens.map((omen) => viewOmen(context, omen)),
     plan: decision && viewPlan(context, omens, decision),
+    danger: decision && willFire(decision) ? null : viewDanger(forecastNormalTurn(state, context.statusNames ?? {})),
     outlook: decision && viewPlanOutlook(context, omens, decision, ahead),
     attack: viewAttack(context, attack, ahead),
     upcoming: viewUpcoming(state, ahead),

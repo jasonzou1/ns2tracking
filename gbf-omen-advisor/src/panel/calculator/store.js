@@ -7,6 +7,7 @@ import { createEvidence } from '../../core/damage/observe.js';
 import { createInference } from '../../core/damage/potency.js';
 import { choicesOf, composeSetups, editsFor } from '../../core/damage/setup.js';
 import { createLearned } from '../../core/learner.js';
+import { upgradeKnowledge } from '../../core/upgrade.js';
 import { openLibrary } from '../library.js';
 
 const defaultSettings = () => ({
@@ -35,7 +36,7 @@ const WATCHED = { parties: [], roster: {}, learned: createLearned(), evidence: c
  * @param {typeof openLibrary} [open]
  */
 export async function openStore(onChange, open = openLibrary) {
-  const { calculator, ...model } = await chrome.storage.local.get({ ...WATCHED, calculator: {} });
+  const { calculator, ...model } = upgradeKnowledge(await chrome.storage.local.get({ ...WATCHED, calculator: {} }));
   model.settings = { ...defaultSettings(), ...calculator };
   moveChargeAttacks(model.settings);
   model.infer = createInference();

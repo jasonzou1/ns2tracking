@@ -79,7 +79,7 @@ export function stage(app, ui, view, parts) {
       h('div', { className: 'title' }, h('h2', {}, foe.name, ' ', elementBadge(foe.element)), ctPips(foe)),
       hp.element,
       foe.marks.length > 0 && h('ul', { className: 'chips marks' }, foe.marks.map(({ name, text, detail }) => withTip(h('li', {}, text), () => [h('h3', {}, name), detail.map((line) => h('p', {}, line))]))),
-      statusChips(foe.statuses),
+      statusChips(app, faces, foe.statuses),
     ),
     h('div', { className: 'arena' }, face(app, faces.of('bosses', foe.id), foe.name, foe.element, 'boss'), pops),
     parts.caption,

@@ -2,7 +2,6 @@
  * 从玩家的浏览器缓存里导入的游戏图片：存进本机的数据库，要显示时再取出来。不会从网上下载任何图片。
  */
 import { createImageIndex } from '../core/cache/image-index.js';
-import { imageTypeOf } from '../core/cache/image-key.js';
 import { findImages } from '../core/cache/read-cache.js';
 import { CUSTOM } from '../core/practice/faces.js';
 import { openDatabase } from './database.js';
@@ -11,14 +10,30 @@ import { openDatabase } from './database.js';
 const BATCH = 50;
 /** 至少隔这么久才报告一次进度。 */
 const REPORT_EVERY_MS = 150;
+/** 一页里多了、少了图片，告诉别的页（侧边栏、另一个练习场）。 */
+const CHANNEL = 'gbf-pictures';
 
 /** @typedef {{blob: Blob, quality: number}} Stored */
 
-export async function openPictures() {
+/** @param {() => void} [onChange] 别的页导入或者删掉了图片 */
+export async function openPictures(onChange = () => {}) {
   const { images: table } = await openDatabase();
   let index = createImageIndex(await table.keys());
   /** 图片的键 → 显示用的地址 */
   const urls = new Map();
+  const channel = new BroadcastChannel(CHANNEL);
+  const tellOthers = () => channel.postMessage('changed');
+
+  function forget(key) {
+    URL.revokeObjectURL(urls.get(key));
+    urls.delete(key);
+  }
+
+  channel.onmessage = async () => {
+    index = createImageIndex(await table.keys());
+    for (const key of [...urls.keys()]) if (!index.has(key)) forget(key);
+    onChange();
+  };
 
   async function load(key) {
     const stored = await table.get(key);
@@ -37,8 +52,7 @@ export async function openPictures() {
     await table.put([...better]);
     for (const key of better.keys()) {
       index.add(key);
-      URL.revokeObjectURL(urls.get(key));
-      urls.delete(key);
+      forget(key);
     }
     return better.size;
   }
@@ -54,6 +68,8 @@ export async function openPictures() {
       else load(key).then((url) => url && (image.src = url));
       return image;
     },
+    /** 图片本身，没有时是 null。 @param {string} key @returns {Promise<Blob|null>} */
+    read: async (key) => (await table.get(key))?.blob ?? null,
     /**
      * 从选中的文件里找出游戏的图片存起来。
      * @param {import('../core/cache/read-cache.js').CacheFile[]} files
@@ -78,21 +94,28 @@ export async function openPictures() {
       }
       saved += await keep(batch);
       report();
+      if (saved > 0) tellOthers();
     },
-    /** 玩家自己的一张图片。 @param {File} file @returns {Promise<string|null>} 图片的键，不是图片就是 null */
+    /** 玩家自己的一张图片。 @param {Blob} file @returns {Promise<string>} 图片的键 */
     async addOwn(file) {
-      const type = imageTypeOf(new Uint8Array(await file.slice(0, 12).arrayBuffer()));
-      if (!type) return null;
       const key = `${CUSTOM}//${crypto.randomUUID()}`;
-      await table.put([[key, { blob: new Blob([file], { type }), quality: 0 }]]);
+      await table.put([[key, { blob: new Blob([file], { type: file.type }), quality: 0 }]]);
       index.add(key);
+      tellOthers();
       return key;
+    },
+    /** @param {string} key */
+    async remove(key) {
+      await table.remove(key);
+      index.remove(key);
+      forget(key);
+      tellOthers();
     },
     async clear() {
       await table.clear();
-      for (const url of urls.values()) URL.revokeObjectURL(url);
-      urls.clear();
       index = createImageIndex();
+      for (const key of [...urls.keys()]) forget(key);
+      tellOthers();
     },
   };
 }

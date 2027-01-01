@@ -3,6 +3,7 @@
  * 都没有就是 null，界面上用名字代替。
  */
 import { entryIn } from '../library/listed.js';
+import { iconKey } from './status-icons.js';
 
 /** 编队里的四种东西，图片分别是哪一种。 */
 export const IMAGE_KINDS = { characters: 'npc', weapons: 'weapon', summons: 'summon', bosses: 'enemy' };
@@ -20,8 +21,9 @@ export const faceKey = (kind, id) => `${kind} ${entryIn(id) ?? id}`;
  * @param {ReturnType<typeof import('../library/library.js').createLibrary>|null} [parts.library]
  * @param {Record<string, import('../pages/encounters.js').SeenBoss>} [parts.bosses] 打过的 Boss
  * @param {(kind: keyof typeof IMAGE_KINDS, id: string) => {image?: string, skills?: {image?: string}[]}|null|undefined} [parts.written] 资料包里的这件东西
+ * @param {Map<string, string[]>} [parts.statusIcons] 见 status-icons.js
  */
-export function createFaces({ index, chosen, own = null, library = null, bosses = {}, written = () => null }) {
+export function createFaces({ index, chosen, own = null, library = null, bosses = {}, written = () => null, statusIcons = new Map() }) {
   const seen = new Map();
   for (const kind of ['characters', 'summons']) {
     // 同一个资料库角色对上好几个自己的（不同立绘）时，用最近见过的。
@@ -35,21 +37,35 @@ export function createFaces({ index, chosen, own = null, library = null, bosses 
     return [written(kind, id)?.image, ...(met?.images ?? []), entry && library?.find(kind, entry)?.gameId].filter(Boolean);
   };
 
+  /** 主角的图是另一种；Boss 的立绘很少进缓存，用副本列表里的那张。 */
+  function standIn(kind, id, names, sizes) {
+    if (kind === 'characters') return index.find('leader', names, sizes);
+    const quest = kind === 'bosses' && bosses[id]?.quest;
+    return quest ? index.find('quest', [quest]) : null;
+  }
+
   return {
     /** @param {keyof typeof IMAGE_KINDS} kind @param {string} id @param {string[]} [sizes] 先找这几种尺寸 */
     of(kind, id, sizes = []) {
-      const picked = chosen[faceKey(kind, id)];
-      if (picked) {
-        const [picture, , name] = picked.split('/');
-        return picture === CUSTOM ? index.find(CUSTOM, [name]) : index.find(picture, [name], sizes);
-      }
+      const [picture, , picked] = (chosen[faceKey(kind, id)] ?? '').split('/');
+      // 指定的那张后来被清空了，就照没指定过的找。
+      const found = picked && index.find(picture, [picked], sizes);
+      if (found) return found;
       const names = namesOf(kind, id);
-      return index.find(IMAGE_KINDS[kind], names, sizes) ?? (kind === 'characters' ? index.find('leader', names, sizes) : null);
+      return index.find(IMAGE_KINDS[kind], names, sizes) ?? standIn(kind, id, names, sizes);
     },
     /** 技能图标。 @param {string} id 角色 @param {number} skill 第几个技能 */
     skill(id, skill) {
       const icon = written('characters', id)?.skills?.[skill]?.image ?? seen.get(faceKey('characters', id))?.icons[skill];
       return icon ? index.find('ability', [icon]) : null;
+    },
+    /** 状态图标。 @param {string} status @param {string} [element] */
+    status(status, element) {
+      for (const name of statusIcons.get(iconKey(status, element)) ?? []) {
+        const key = index.exact('status', name);
+        if (key) return key;
+      }
+      return null;
     },
     /** 打这个 Boss 时的背景。 */
     background(boss) {

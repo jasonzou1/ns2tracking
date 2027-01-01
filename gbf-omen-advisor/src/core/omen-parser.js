@@ -78,6 +78,10 @@ const COUNTDOWN_BEFORE = /(?:あと|残り|还差|还需|剩余|剩下)\s*$/;
 const COUNTDOWN_AFTER = /^\s*(?:more\b|left\b|remaining\b)/i;
 const PER_TURN = /(?<!\d)1\s*(?:ターン(?:中|に|で|の間)|回合(?:内|中))|同一回合|\b(?:in|within) (?:1|one|a single|the same) turn\b/i;
 
+/** 「3回攻撃4回」是三连击 4 次：前面的数字说的是连击几下，不是目标。二连击之类的没有对应的种类，留给玩家指定。 */
+const COMBO = /([2-4])回(?:攻撃|攻击)(?=\s*\d+\s*[回次])/;
+const spellOutCombo = (text) => text.replace(COMBO, (_, swings) => (swings === '3' ? 'トリプルアタック' : ''));
+
 /** 把数字按角色分开：进度、次数、伤害量；回合数和百分比不参与。 */
 function classifyNumbers(text) {
   const result = { counts: [], amounts: [], progress: null, countdown: false };
@@ -159,7 +163,8 @@ function classify(text, numbers) {
 }
 
 /** @returns {Condition} */
-function parseCondition(text) {
+function parseCondition(raw) {
+  const text = spellOutCombo(raw);
   const numbers = classifyNumbers(text);
   const condition = classify(text, numbers) ?? { kind: 'unknown', need: 1 };
   if (numbers.progress) condition.done = numbers.progress.done;

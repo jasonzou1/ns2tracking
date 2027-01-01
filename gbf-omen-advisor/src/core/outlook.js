@@ -62,7 +62,7 @@ const BASIS = { measured: ({ count }) => `实测 ${count} 次`, teammates: () =>
 
 /** 数字不太可靠时说明原因，只说最要紧的一条。 */
 function describeDoubt(members) {
-  const namesOf = (test) => members.filter(({ basis }) => test(basis)).map(({ name, move }) => `${name}的${describeMove({ move })}`).join('、');
+  const namesOf = (test) => members.filter(({ basis }) => test(basis)).map(({ name, cas }) => `${name}的${cas > 0 ? '奥义' : '普攻'}`).join('、');
   const guessed = namesOf(({ kind }) => kind === 'guess');
   if (guessed) return `还没见过${guessed}，先按大概的水平估计，打过一次就准了。`;
   const borrowed = namesOf(({ kind }) => kind === 'teammates');
@@ -83,16 +83,17 @@ export function viewAttack(context, forecast, ahead) {
   // 开关奥义会有区别时，把另一种打法也算出来。
   const plan = justAttack(state, state.caLocked);
   const other = forecastDamage(context, plan);
-  const isDifferent = [forecast, other].some((result) => result.members.some(({ move }) => move === 'ca'));
+  const isDifferent = [forecast, other].some((result) => result.members.some(({ cas }) => cas > 0));
   return {
     ...viewOutlook(context, forecast, ahead),
-    members: members.map(({ name, move, count, damage, basis }) => ({
+    members: members.map(({ name, damage, basis, ...move }) => ({
       name,
-      move: describeMove({ move, count }),
+      move: describeMove(move),
       damage: formatDamage(damage),
       basis: BASIS[basis.kind](basis),
     })),
     chain: forecast.chain > 0 ? formatDamage(forecast.chain) : '',
+    after: forecast.after > 0 ? formatDamage(forecast.after) : '',
     doubt: describeDoubt(members),
     other: isDifferent ? { caOn: plan.caOn, ...viewOutlook(context, other, ahead) } : null,
   };

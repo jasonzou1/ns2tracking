@@ -13,6 +13,7 @@ import { addNotices, countUnseen, findNotices } from '../core/pages/notices.js';
 import { charactersIn, findParty, rememberCharacters } from '../core/party.js';
 import { recordBattle } from '../core/record/battles.js';
 import { rememberStatusNames } from '../core/status-names.js';
+import { upgradeKnowledge } from '../core/upgrade.js';
 import { appendLog, isLogged } from './event-log.js';
 
 /** 从战斗里学到的，直接在原地修改。 */
@@ -33,7 +34,9 @@ let isViewStale = false;
 
 async function load() {
   if (data) return;
-  const saved = await chrome.storage.local.get(null);
+  const stored = await chrome.storage.local.get(null);
+  const saved = upgradeKnowledge(stored);
+  for (const key of Object.keys(saved)) if (saved[key] !== stored[key]) unsaved.add(key);
   data = { ...createKnowledge(), ...structuredClone(SETTINGS), ...saved, ...completePages(saved), ...(await chrome.storage.session.get(SESSION_DEFAULTS)) };
   showBadge();
 }
@@ -129,16 +132,17 @@ const HANDLERS = {
   setPriority: (entry) => setEntry('priorities', entry),
   /** 面板上改了某一块页面资料，例如加一条神器规则。 */
   edit: (change) => put(editPages(data, change, Date.now())),
-  /** 换成备份里的。伤害计算页的设置由那一页自己管，这里只是代为保存。 */
+  /** 换成备份里的。伤害计算页和练习场的设置由它们自己管，这里只是代为保存。 */
   restore({ data: backup }) {
-    const blank = { ...createKnowledge(), ...SETTINGS, ...emptyPages(), calculator: {} };
-    const saved = restorable(backup, blank);
+    const blank = { ...createKnowledge(), ...SETTINGS, ...emptyPages(), calculator: {}, practice: {} };
+    const saved = upgradeKnowledge(restorable(backup, blank));
     put({ ...saved, ...completePages({ ...data, ...saved }) });
     isViewStale = true;
   },
-  /** 只清从战斗里学到的和读到的队伍，玩家自己设的、各种记录都保留。 */
+  /** 只清从战斗里学到的、读到的队伍和遇到过的敌人，玩家自己设的、各种记录都保留。 */
   forgetLearned() {
-    put({ ...createKnowledge(), parties: emptyPages().parties });
+    const { parties, encounters } = emptyPages();
+    put({ ...createKnowledge(), parties, encounters });
     isViewStale = true;
   },
 };

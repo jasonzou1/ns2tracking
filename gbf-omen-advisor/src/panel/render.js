@@ -34,19 +34,27 @@ function renderResolved(resolved) {
 
 /* ---------- 没有预兆的回合 ---------- */
 
-function renderQuiet({ upcoming }) {
+function renderQuiet({ upcoming, danger }) {
+  const advice = danger ? '先处理上面的危险，再正常输出' : '正常输出就好';
   return card(
     'quiet',
     h('h2', {}, '现在没有预兆'),
     h(
       'p',
       { className: 'detail' },
-      upcoming.length > 0
-        ? '正常输出就好，下面写了要留的技能先别用。'
-        : '正常输出就好。遇到预兆后会记下来，下次再打时提前提醒你留技能。',
+      upcoming.length > 0 ? `${advice}，下面写了要留的技能先别用。` : `${advice}。遇到预兆后会记下来，下次再打时提前提醒你留技能。`,
     ),
   );
 }
+
+/** 敌人照常攻击就可能打倒人时的提醒。 */
+const renderDanger = ({ summary, basis }) =>
+  card(
+    'danger',
+    h('h2', {}, summary),
+    h('p', { className: 'detail' }, '可以让他防御、先回血，或者用无敌、减伤、援护。'),
+    h('p', { className: 'muted' }, `${basis}。`),
+  );
 
 /* ---------- 技能一览 ---------- */
 
@@ -119,6 +127,7 @@ export function renderView(view, actions) {
   return [
     renderHeader(view),
     ...renderResolved(view.resolved),
+    view.danger && renderDanger(view.danger),
     view.plan ? renderPlan(view, actions) : renderQuiet(view),
     renderAttack(view.attack, actions),
     ...view.omens.map((omen) => renderOmen(omen, actions)),

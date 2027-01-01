@@ -96,7 +96,7 @@ function member(app, ui, faces, unit, parts) {
       h('div', { className: 'vitals' }, h('p', { className: 'member-name' }, elementBadge(element), ' ', name), hp.element, charge.element),
       pops,
     ),
-    h('div', { className: 'states' }, statusChips(statuses, MOST_STATUSES)),
+    h('div', { className: 'states' }, statusChips(app, faces, statuses, MOST_STATUSES)),
     h('div', { className: 'skills' }, skills.map((skill, i) => skillButton(app, ui, faces, unit, skill, i))),
     !isDown && toggle('防御', `guard:${index}`, isGuarding, () => ui.run({ type: 'guard', unit: index, on: !isGuarding }), { className: 'guard', disabled: Boolean(guardReason) && !isGuarding, title: guardReason ?? '这回合不攻击，受到的伤害大幅减少' }),
     canPick && button(`给${name}`, `pick:${index}`, () => ui.pick(index), { className: 'pick' }),

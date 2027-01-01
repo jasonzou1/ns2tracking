@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { readProtection, resist } from '../src/core/protection.js';
 
-const read = (name, detail = '') => {
-  const found = readProtection({ name, detail });
+const read = (name, detail = '', id = '') => {
+  const found = readProtection({ id, name, detail });
   if (!found) return null;
   const { name: _, ...rest } = found;
   return rest;
@@ -20,8 +20,15 @@ describe('认出能挡伤害的状态', () => {
     assert.equal(read('弱体無効(1回)', '弱体効果を1回無効化する状態'), null, '挡的是弱体');
   });
 
+  it('「無敵」有两种，名字和说明都一样：挡一次就没的，和整回合都有效的', () => {
+    const detail = '次に受ける被ダメージを無効化する状態';
+    assert.deepEqual([read('無敵', detail, '10281'), read('無敵', detail, '1028')], [{ kind: 'nullify', uses: 1 }, { kind: 'nullify' }]);
+  });
+
   it('回避', () => {
     assert.deepEqual(read('完全回避', '効果中の被ダメージと弱体効果を無効化する状態'), { kind: 'dodge' });
+    assert.deepEqual(read('完全回避', '効果中に回数分、被ダメージと弱体効果を無効化する状態'), { kind: 'dodge', uses: 1 });
+    assert.deepEqual(read('完全回避(2回)'), { kind: 'dodge', uses: 2 });
     assert.deepEqual(read('', '敵の全ての攻撃を回避'), { kind: 'dodge' });
     assert.equal(read('回避率UP'), null, '只是有机会回避');
   });

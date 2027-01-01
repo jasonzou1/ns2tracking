@@ -12,6 +12,7 @@ const SIZES = {
   weapon: ['m', 's', 'ls', 'b'],
   summon: ['m', 's', 'ls', 'b'],
   enemy: ['m', 's', 'b'],
+  quest: ['lobby'],
 };
 /** 主手武器、主召唤用竖着的大图。 */
 export const TALL = ['ls'];
@@ -47,6 +48,11 @@ export function createImageIndex(keys = []) {
       book.get(base).set(key, image);
     },
     /** @param {string} key */
+    remove(key) {
+      const { kind, name } = splitKey(key);
+      books.get(kind)?.get(baseOf(name))?.delete(key);
+    },
+    /** @param {string} key */
     has(key) {
       const { kind, name } = splitKey(key);
       return books.get(kind)?.get(baseOf(name))?.has(key) ?? false;
@@ -69,6 +75,12 @@ export function createImageIndex(keys = []) {
         return images[0].key;
       }
       return null;
+    },
+    /** 编号要一模一样。状态图标后面的数字是层数、属性，换成别的就错了。 @param {string} kind @param {string} name @returns {string|null} */
+    exact(kind, name) {
+      const images = [...(books.get(kind)?.get(baseOf(name))?.values() ?? [])].filter((image) => image.name === name);
+      images.sort((a, b) => sizeRank(kind, a.size, []) - sizeRank(kind, b.size, []));
+      return images[0]?.key ?? null;
     },
     /** 一种图的全部，同一张立绘只留尺寸最合适的。自己选图片时用。 @returns {string[]} */
     list(kind) {

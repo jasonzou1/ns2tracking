@@ -181,6 +181,9 @@ describe('战斗状态', () => {
 const bossAttack = (...hits) => ({ cmd: 'attack', from: 'boss', pos: 0, damage: [hits.map(([pos, value, hp]) => ({ pos, value, hp, miss: value > 0 ? 0 : 1 }))] });
 const bossSuper = (...hits) => ({ cmd: 'super', pos: 0, name: 'x', list: [{ damage: hits.map(([pos, value, hp]) => ({ pos, value, hp })) }] });
 
+/** 记下来的敌人普攻，不分回合。 */
+const hitsOn = ({ members }, index) => members[index].normalHits.flatMap(({ hits }) => hits);
+
 describe('我方受到的伤害', () => {
   const hpOf = ({ members }) => members.slice(0, 4).map(({ hp }) => hp);
 
@@ -199,12 +202,13 @@ describe('我方受到的伤害', () => {
     assert.equal(revived.members[2].hp, 9_000);
   });
 
-  it('记住每人最近三次挨的普攻，同一击打中几下的合在一起', () => {
+  it('记住最近三个挨打的回合里，普攻每一下多少', () => {
     let { state } = start();
     for (const value of [1_000, 2_000, 3_000, 4_000]) {
-      state = attackWith(state, [bossAttack([0, value, 20_000], [0, value, 20_000], [1, 0, 30_000])], { turn: state.turn + 1 }).state;
+      state = attackWith(state, [bossAttack([0, value, 20_000], [0, value + 1, 20_000], [1, 0, 30_000])], { turn: state.turn + 1 }).state;
     }
-    assert.deepEqual([state.members[0].normalHits, state.members[1].normalHits], [[4_000, 6_000, 8_000], []], '打空的不算');
+    assert.deepEqual(state.members[0].normalHits, [2_000, 3_000, 4_000].map((value, i) => ({ turn: 6 + i, hits: [value, value + 1] })));
+    assert.deepEqual(state.members[1].normalHits, [], '打空的不算');
     const mine = attackWith(state, [attack(1, 3)], { turn: 10 }).state;
     assert.deepEqual(mine.members[1].normalHits, [], '自己打出的普攻不能当成敌人的');
   });
@@ -212,7 +216,7 @@ describe('我方受到的伤害', () => {
   it('防御时挨的不能用来估计敌人打多少', () => {
     const { state } = start({ player: { param: [member('剣士', { is_guard_status: 1 }), member('術士')] }, formation: ['0', '1'] });
     const { state: after } = attackWith(state, [bossAttack([0, 100, 29_900], [1, 5_000, 25_000])], { turn: 6 });
-    assert.deepEqual([after.members[0].normalHits, after.members[1].normalHits, after.members[0].hp], [[], [5_000], 29_900]);
+    assert.deepEqual([hitsOn(after, 0), hitsOn(after, 1), after.members[0].hp], [[], [5_000], 29_900]);
   });
 
   it('身上有减伤时，记的是减伤之前的伤害；被封顶的看不出来，不记', () => {
@@ -227,7 +231,7 @@ describe('我方受到的伤害', () => {
     const hits = [[0, 2_000, 1], [1, 3_000, 1], [2, 4_000, 1]];
     const event = { endpoint: 'normal_attack_result', request: {}, response: abilityResponse([bossAttack(...hits), bossSuper(...hits)], { turn: 6 }) };
     const { state: after, outcome } = reduceBattle(state, event, names);
-    assert.deepEqual(after.members.map(({ normalHits }) => normalHits), [[4_000], [], [4_000]]);
+    assert.deepEqual([0, 1, 2].map((index) => hitsOn(after, index)), [[4_000], [], [4_000]]);
     assert.deepEqual(outcome.fired[0].taken, { average: 4_000, max: 4_000 });
   });
 
@@ -258,8 +262,9 @@ describe('这场战斗的经过', () => {
     const next = attackWith(state, [{ cmd: 'damage', to: 'boss', list: [hit(1, { hp: 550_000_000 })] }, bossAttack([0, 3_000, 27_000]), bossTurn], { turn: 6 }).state;
     assert.deepEqual(next.trail, [{ turn: 5, hp: [60] }, { turn: 6, hp: [55] }]);
     const reload = (overrides) => reduceBattle(next, { endpoint: 'start', request: null, response: startResponse({ turn: 6, ...overrides }) }).state;
-    assert.deepEqual([reload().trail.length, reload().members[0].normalHits], [2, [3_000]]);
-    assert.deepEqual([reload({ raid_id: 90002 }).trail.length, reload({ raid_id: 90002 }).members[0].normalHits], [1, []]);
+    assert.deepEqual([reload().trail.length, hitsOn(reload(), 0), reload().enemyTurns.length], [2, [3_000], 1]);
+    const other = reload({ raid_id: 90002 });
+    assert.deepEqual([other.trail.length, hitsOn(other, 0), other.enemyTurns], [1, [], []]);
   });
 
   it('记住上状态时跳出来的名字，刷新页面不丢', () => {

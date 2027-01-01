@@ -34,6 +34,7 @@ export function viewStatus(statuses, status) {
   const name = statusName(kind, status.element);
   return {
     id: status.id,
+    element: status.element,
     name,
     side: kind.side,
     amount,

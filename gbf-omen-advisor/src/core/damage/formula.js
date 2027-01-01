@@ -3,7 +3,7 @@
  *
  * 百分比一律写成 25 这样的数，表示 25%。
  */
-import { attenuate, CURVES, unattenuate } from './curves.js';
+import { attenuate, CURVES, softCap, unattenuate } from './curves.js';
 
 /** 这些加成彼此相乘，同一项里的各个来源先相加；属性攻击另外算，因为要和属性相性相加。 */
 const MULTIPLIED = [
@@ -91,7 +91,10 @@ const CHAINS = {
   3: { share: 1 / 3, curve: CURVES.chain3 },
   4: { share: 1 / 2, curve: CURVES.chain4 },
 };
-const MAX_CHAIN = 4;
+export const MAX_CHAIN = 4;
+
+/** 这么多次奥义的连锁，上限大约多少。 */
+export const chainCap = (count) => softCap(CHAINS[Math.min(count, MAX_CHAIN)].curve);
 
 /**
  * 连锁没有随机浮动，属性只看有利不利，普通的上限提升对它也不起作用。

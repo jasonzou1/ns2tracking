@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { FATAL_CHAIN_ID, reduceBattle } from '../src/core/battle-state.js';
-import { createLearned, estimate, learn, recall } from '../src/core/learner.js';
+import { chainCap } from '../src/core/damage/formula.js';
+import { createLearned, estimate, learn, recall, recallAfter, recallChain } from '../src/core/learner.js';
 import { abilityResponse, attack, bossTurn, chargeAttack, hit, startResponse } from './fixtures.js';
 
 const HITS = { kind: 'hits', source: 'any' };
@@ -77,11 +78,10 @@ describe('从实战结果学习', () => {
       { enemyId: 'a', boss: ['1', '2_4'], self: ['9'] },
       { enemyId: 'a', boss: ['1'], self: ['9', '8'] },
       { enemyId: 'b', boss: ['1', '2_3'], self: ['9'] },
-      { swings: 1 },
     ];
     const weights = recall({ me: { samples } }, 'me', { enemyId: 'a', boss: ['2_3', '1'], self: ['9'] }).map(({ weight }) => weight);
     assert.equal(weights[0], 1, '顺序不同没关系');
-    assert.deepEqual(weights.map((weight) => Math.round(weight * 1000)), [1000, 894, 640, 500, 256], '层数不同、多一个少一个、换了敌人、旧版本的记录');
+    assert.deepEqual(weights.map((weight) => Math.round(weight * 1000)), [1000, 894, 640, 500], '层数不同、多一个少一个、换了敌人');
     assert.deepEqual(recall({}, 'nobody', { enemyId: '', boss: [], self: [] }), []);
   });
 
@@ -113,9 +113,35 @@ describe('从实战结果学习', () => {
     assert.ok(Math.abs(estimate([sample], DAMAGE, 'average') - total) < 90);
   });
 
-  it('以前把几次出手合在一起记的不再使用', () => {
-    const book = { me: { samples: [{ hits: [], statuses: {}, attackAction: 2 }, { hits: [], statuses: {}, attackAction: 1 }, { hits: [], statuses: {} }] } };
-    assert.equal(recall(book, 'me', { enemyId: '', boss: [], self: [] }).length, 2);
+  it('奥义槽不够却又放了一次，就是白送的', () => {
+    const recast = (value) => ({ cmd: 'recast', to: 'player', pos: 0, value });
+    const learned = play([['normal_attack_result', {}, [chargeAttack(0, 9), recast(0), chargeAttack(0, 8), bossTurn]]]);
+    assert.deepEqual(learned.cas['pid-剣士'].samples.map(({ repeated = false, isRepeat = false }) => [repeated, isRepeat]), [[true, false], [false, true]]);
+    const enough = play([['normal_attack_result', {}, [chargeAttack(0, 9), recast(100), chargeAttack(0, 8), bossTurn]]]);
+    assert.ok(enough.cas['pid-剣士'].samples.every(({ repeated }) => !repeated), '奥义槽够放两次的');
+  });
+
+  it('大家都出手了他却没动，记下当时身上的状态；敌人还没行动就打完的不算', () => {
+    const buffed = { cmd: 'condition', to: 'player', pos: 1, condition: { buff: [{ status: '6278' }], debuff: [] } };
+    const round = [attack(0, 1), attack(2, 1), attack(3, 1)];
+    const learned = play([['ability_result', { ability_id: '301' }, [buffed]], ['normal_attack_result', {}, [...round, bossTurn]]]);
+    assert.deepEqual([Object.keys(learned.idle), learned.idle['pid-術士'].samples], [['pid-術士'], [{ self: ['6278'] }]]);
+    assert.deepEqual(play([['normal_attack_result', {}, round]]).idle, {});
+  });
+
+  it('敌人行动之后打出的伤害，按敌人分开记平均', () => {
+    const late = (value) => ['normal_attack_result', {}, [attack(0, 1), bossTurn, { cmd: 'damage', to: 'boss', list: [hit(value)] }]];
+    const { after } = play([late(100), late(300)]);
+    assert.deepEqual([recallAfter(after, '9999001'), recallAfter(after, 'other')], [200, 0]);
+  });
+
+  it('连锁按一共几次奥义取记录，没见过的次数按上限的比例换算', () => {
+    const chain = { samples: [{ count: 2, hits: [{ value: 1_000, source: 'chain' }] }, { count: 6, hits: [{ value: 5_000, source: 'chain' }] }] };
+    const damageOf = (count) => recallChain(chain, count).map((sample) => Math.round(estimate([sample], DAMAGE, 'average')));
+    assert.deepEqual([damageOf(2), damageOf(4), damageOf(7)], [[1_000], [5_000], [5_000]], '4 次以上都一样');
+    const [three] = recallChain({ samples: chain.samples.slice(0, 1) }, 3);
+    assert.equal(estimate([three], DAMAGE, 'average'), (1_000 * chainCap(3)) / chainCap(2));
+    assert.deepEqual(recallChain({ samples: [] }, 2), []);
   });
 
   it('普攻记下当时的局面，每个角色留最近 12 次', () => {

@@ -42,13 +42,22 @@ export function gauge(className, label, max, format, ticks = []) {
   };
 }
 
-/** 身上的状态，一个一个小标签。太多时只显示前面几个，停在上面能看到全部。 @param {ReturnType<typeof import('../core/practice/view.js').viewStatus>[]} statuses */
-export function statusChips(statuses, most = Infinity) {
+/**
+ * 身上的状态，一个一个小标签：有游戏图标的显示图标，没有的写名字。太多时只显示前面几个，停在上面能看到全部。
+ * @param {ReturnType<typeof import('../core/practice/faces.js').createFaces>} faces
+ * @param {ReturnType<typeof import('../core/practice/view.js').viewStatus>[]} statuses
+ */
+export function statusChips(app, faces, statuses, most = Infinity) {
   if (statuses.length === 0) return false;
-  const chip = ({ name, side, amount, turns }) => h('li', { dataset: { side } }, [name, amount].filter(Boolean).join(' '), turns !== null && h('b', {}, turns));
+  const shown = statuses.map((status) => ({ ...status, icon: faces.status(status.id, status.element) }));
+  const picture = ({ icon, name }, props = {}) => icon && app.pictures.show(icon, h('img', { className: 'status-icon', alt: name, draggable: false, ...props }));
+  const chip = (status) => {
+    const { icon, name, side, amount, turns } = status;
+    return h('li', { className: icon ? 'pictured' : '', dataset: { side } }, picture(status) || [name, amount].filter(Boolean).join(' '), turns !== null && h('b', {}, turns));
+  };
   const more = statuses.length - most;
-  const list = h('ul', { className: 'chips' }, statuses.slice(0, most).map(chip), more > 0 && h('li', {}, `+${more}`));
-  return withTip(list, () => statuses.map(({ detail, side }) => h('p', { dataset: { side } }, detail)));
+  const list = h('ul', { className: 'chips' }, shown.slice(0, most).map(chip), more > 0 && h('li', {}, `+${more}`));
+  return withTip(list, () => shown.map((status) => h('p', { dataset: { side: status.side } }, picture(status, { alt: '' }), status.detail)));
 }
 
 /** 一段说明：会发生什么、补充说明、没有模拟的部分。 @param {import('../core/practice/contents.js').Content} content */
