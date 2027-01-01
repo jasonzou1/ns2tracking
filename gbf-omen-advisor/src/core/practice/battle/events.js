@@ -1,13 +1,14 @@
 /**
  * 发生了某件事，谁的被动、敌人的哪条机制要跟着发动。这里只排队，处理在 settle.js。
  */
-import { bodyOf, foe, frontline, specOf } from './fight.js';
+import { backline, bodyOf, foe, frontline, specOf } from './fight.js';
+import { isInPlace } from './values.js';
 
-/** 前排队员的被动。 @param {number[]} [units] 只通知这几个人 */
-export function notify(fight, event, units = frontline(fight)) {
+/** 队员的被动，没写明的要站在前排才发动。 @param {number[]} [units] 只通知这几个人 */
+export function notify(fight, event, units = [...frontline(fight), ...backline(fight)]) {
   for (const unit of units) {
     fight.setup.units[unit].passives.forEach((passive, index) => {
-      if (passive.on === event) fight.queue.push({ do: 'passive', unit, index });
+      if (passive.on === event && isInPlace(fight, passive, unit)) fight.queue.push({ do: 'passive', unit, index });
     });
   }
 }

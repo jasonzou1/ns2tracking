@@ -1,6 +1,7 @@
 /**
  * 技能、奥义、被动里写的效果换成文字：会发生什么、补充说明、哪些没有模拟。战斗画面和选队员时都用。
  */
+import { elementLabel } from '../elements.js';
 import { describeWhen } from './conditions.js';
 import { describeMods } from './describe.js';
 import { amongLabel, describeEffects, TARGETS, UNIT_EVENTS } from './effects.js';
@@ -38,6 +39,14 @@ export function viewCa({ name, text = '', multiplier, cap, effects, ...power }, 
   return { name, ...viewEffects([...main, ...effects], statuses), original: text };
 }
 
+/** 常驻的作用有多强，没写的用 FLAGS 里的说法。 */
+const STRENGTHS = {
+  flurry: ({ value }) => `普攻每一下拆成 ${value} 段`,
+  takenCap: ({ value, element }) => `单次受到的${element ? `${elementLabel(element)}属性` : ''}伤害最多 ${value.toLocaleString('en-US')}`,
+  counters: ({ value, hits = 1 }) => `挨打或回避时反击 ${hits > 1 ? `${hits} 次 ` : ''}${value}%`,
+};
+
+const PLACES = { back: '在后备时', both: '在后备时也有效' };
 const limitText = ({ total, perTurn }) => (total ? `（整场最多 ${total} 次）` : perTurn ? `（每回合最多 ${perTurn} 次）` : '');
 
 /** 被动技能：什么时候发动什么、常驻的加成，和没有模拟的部分。同一个被动的写在一起。 */
@@ -47,17 +56,17 @@ export function viewPassives({ passives, traits, unread = [] }, statuses) {
     if (!groups.has(name)) groups.set(name, { name, lines: [], remarks: [], unknown: [] });
     return groups.get(name);
   };
-  for (const { name, on, when, limit, effects } of passives) {
+  for (const { name, where, on, when, limit, effects } of passives) {
     const { lines, remarks, unknown } = viewEffects(effects, statuses);
     const group = groupOf(name);
-    if (lines.length > 0) group.lines.push(`${[UNIT_EVENTS[on], ...describeWhen(when, statuses)].join('，')}${limitText(limit)}：${lines.join('；')}`);
+    if (lines.length > 0) group.lines.push(`${[PLACES[where], UNIT_EVENTS[on], ...describeWhen(when, statuses)].filter(Boolean).join('，')}${limitText(limit)}：${lines.join('；')}`);
     group.remarks.push(...remarks);
     group.unknown.push(...unknown);
   }
-  for (const { name, when, target, among, mods = {}, flags = [] } of traits) {
-    const changes = [...describeMods(mods), ...flags.map((flag) => FLAGS[flag])];
+  for (const { name, where, when, target, among, mods = {}, flags = [], ...strength } of traits) {
+    const changes = [...describeMods(mods), ...flags.map((flag) => (strength.value === undefined ? FLAGS[flag] : (STRENGTHS[flag]?.(strength) ?? FLAGS[flag])))];
     const whom = [target !== 'self' && TARGETS[target], among && amongLabel(among)].filter(Boolean).join('、');
-    if (changes.length > 0) groupOf(name).lines.push([...describeWhen(when, statuses), `${whom && `${whom}：`}${changes.join('、')}`].join('，'));
+    if (changes.length > 0) groupOf(name).lines.push([PLACES[where], ...describeWhen(when, statuses), `${whom && `${whom}：`}${changes.join('、')}`].filter(Boolean).join('，'));
   }
   for (const { name, lines } of unread) groupOf(name).unknown.push(...lines);
   return [...groups.values()];

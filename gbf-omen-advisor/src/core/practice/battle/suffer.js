@@ -4,11 +4,13 @@
  * 一下打多少 = 敌人的普攻 × 倍数 × 属性相性 × 敌人的攻击增减 ÷ 队员的防御 × 减伤 × 浮动，防御时只剩一成。
  * 固定数值和按 HP 比例的伤害，减伤和防御都挡不住。
  */
+import { chargeFromHurt } from '../../charge.js';
 import { rollOf } from '../../damage/formula.js';
 import { matchupOf } from '../../elements.js';
 import { phaseAt } from '../foes.js';
 import { notify } from './events.js';
 import { ally, bodyOf, foe, frontline, isLucky, pop, specOf } from './fight.js';
+import { gainCharge } from './gauges.js';
 import { drop, useUp } from './statuses.js';
 import { changeOf, cutOf, findFlag, hasFlag, hpMaxOf, hpPercentOf, strengthOf } from './values.js';
 
@@ -106,11 +108,11 @@ function evades(fight, unit, { isSingle, sureHit, from }) {
   return isSingle;
 }
 
-/** 减伤和防御之外的抵消：有几率减伤、减伤并反射、每下减少固定的数值。 */
-function soften(fight, unit, amount, from) {
+/** 减伤和防御之外的抵消：单次伤害的上限、有几率减伤、减伤并反射、每下减少固定的数值。 */
+function soften(fight, unit, amount, { from, element }) {
   const who = ally(unit);
-  const [armored, repel, mitigation] = ['armored', 'repels', 'mitigates'].map((flag) => findFlag(fight, who, flag));
-  let left = amount;
+  const [cap, armored, repel, mitigation] = ['takenCap', 'armored', 'repels', 'mitigates'].map((flag) => findFlag(fight, who, flag));
+  let left = cap && (!cap.element || cap.element === element) ? Math.min(amount, strengthOf(cap)) : amount;
   if (armored && isLucky(fight, strengthOf(armored))) left *= 1 - armored.amount / 100;
   if (repel) {
     const thrown = (left * strengthOf(repel)) / 100;
@@ -174,10 +176,15 @@ export function hurtAlly(fight, unit, hit) {
     pop(fight, who, { kind: 'text', text: '伤害无效', tone: 'good' });
     return true;
   }
-  const amount = hit.isFixed ? hit.amount : soften(fight, unit, reduce(fight, unit, hit.amount, hit), hit.from);
+  const amount = hit.isFixed ? hit.amount : soften(fight, unit, reduce(fight, unit, hit.amount, hit), hit);
   const left = absorb(fight, unit, amount);
   bodyOf(fight, foe(hit.from)).hurt += left;
   if (left > 0 || amount <= 0) loseHp(fight, unit, left, hit);
+  if (left > 0) {
+    bodyOf(fight, who).isHurt = true;
+    // 回合结束时的伤害不涨奥义槽。
+    if (bodyOf(fight, who).hp > 0 && fight.stage !== 'end') gainCharge(fight, unit, chargeFromHurt(left, hpMaxOf(fight, who)));
+  }
   drink(fight, unit, left);
   strikeBack(fight, unit, hit.from);
   drop(fight, who, (status) => fight.setup.statuses[status.id].flags?.includes('asleep'));

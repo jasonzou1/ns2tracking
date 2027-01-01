@@ -168,19 +168,16 @@ const autoPassives = (skills) =>
     return on ? { name, on, limit: { perTurn: 1 }, effects: [{ type: 'cast', target: 'self', skill: i + 1 }] } : [];
   });
 
-/** 被动分成三种：某个时刻发动的，常驻的，和没有模拟的。 */
+/** 被动分成三种：某个时刻发动的，常驻的，和没读懂的。 */
 function splitPassives(passives) {
   const events = [];
   const traits = [];
   const unread = [];
-  for (const { name, text, traits: read, unread: lines } of passives) {
-    // 在后备时才有用的，引擎里没有这个时机。
-    const left = [...lines, ...(read.some(({ sub }) => sub) ? [/When sub ally: .*$/i.exec(text)?.[0] ?? text] : [])];
-    if (left.length > 0) unread.push({ name, lines: left });
-    for (const { on, when, target, among, mods, flags, effects, sub } of read) {
-      if (sub) continue;
-      if (on) events.push(compact({ name, on, when, limit: {}, effects: toEffects(effects) }));
-      else traits.push(compact({ name, when, target, among, mods, flags }));
+  for (const { name, traits: read, unread: lines } of passives) {
+    if (lines.length > 0) unread.push({ name, lines });
+    for (const { on, limit = {}, effects, ...trait } of read) {
+      if (on) events.push(compact({ name, on, ...trait, limit, effects: toEffects(effects) }));
+      else traits.push({ name, ...trait });
     }
   }
   return { events, traits, unread };

@@ -45,6 +45,7 @@ export const UNIT_EVENTS = {
   ca: '自己放奥义之后',
   allyCa: '队友放奥义之后',
   chain: '奥义连锁之后',
+  fatalChain: '用 FC 之后',
   skill: '自己用技能之后',
   damaged: '自己受到伤害之后',
   dodged: '自己回避之后',
@@ -249,7 +250,13 @@ export const EFFECT_TYPES = {
     fields: { percent: optional(percentRule, 50) },
     describe: ({ percent }) => `复活 1 名倒下的队员，HP ${percent}%`,
   },
-  charge: { label: '奥义槽', target: 'party', fields: { amount }, describe: ({ amount: value }) => `奥义槽 ${signed(value, '%')}` },
+  charge: {
+    label: '奥义槽',
+    target: 'party',
+    /** fixed：直接涨到这么多，「奥义槽上升量」没有影响。 */
+    fields: { amount, fixed: optional(flag, false) },
+    describe: ({ amount: value, fixed }) => (fixed ? `奥义槽直接到 ${value}%` : `奥义槽 ${signed(value, '%')}`),
+  },
   recast: {
     label: '技能间隔',
     target: 'self',

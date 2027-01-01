@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { buildView } from '../src/core/advisor.js';
-import { abilities, attack, bossTurn, hit, member, omen, skill, startResponse } from './fixtures.js';
+import { abilities, attack, bossTurn, hit, member, omen, skill } from './fixtures.js';
 import { bossWith, createSession } from './session.js';
 
 const names = (view) => view.plan.steps.map(({ name }) => name);

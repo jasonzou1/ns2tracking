@@ -17,7 +17,7 @@ import { createRandom } from '../../damage/simulate.js';
 
 /** 前排四个人。 */
 export const FRONT_SIZE = 4;
-/** 用一次 FC 要多少槽。 */
+/** 用一次 FC 要多少槽，平常也只能攒这么多。 */
 export const FULL_GAUGE = 100;
 
 /**
@@ -77,12 +77,6 @@ export const livingFoes = ({ state }) => state.foes.flatMap(({ hp }, index) => (
 export function targetFoe(fight) {
   const alive = livingFoes(fight);
   return alive.includes(fight.state.target) ? fight.state.target : (alive[0] ?? 0);
-}
-
-/** FC 槽最多攒到多少，看敌人。 */
-export const chainGaugeMax = ({ setup }) => Math.max(FULL_GAUGE, ...setup.foes.map((spec) => spec.chainGaugeMax ?? 0));
-export function gainChainGauge(fight, amount) {
-  fight.state.chainGauge = Math.min(chainGaugeMax(fight), Math.max(0, fight.state.chainGauge + amount));
 }
 
 /** 从几个里面随机挑一个。 */

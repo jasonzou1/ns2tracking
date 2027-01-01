@@ -4,7 +4,7 @@
  */
 import { BONUSES } from '../../damage/bonuses.js';
 import { belongs } from '../effects.js';
-import { ally, bodyOf, foe, isLucky, specOf, targetFoe } from './fight.js';
+import { ally, bodyOf, foe, frontline, FULL_GAUGE, isLucky, specOf, targetFoe } from './fight.js';
 import { isInLevel } from './levels.js';
 
 /** @typedef {import('./fight.js').Who} Who */
@@ -26,7 +26,10 @@ function strengthNow(fight, who, status) {
 
 const REACHES = { self: (owner, index) => owner === index, others: (owner, index) => owner !== index, party: () => true };
 
-/** 常驻的被动里，现在对这个人有用的：自己的，和站在前排的队友给的。 */
+/** 被动平常要站在前排才有用，有的写明了在后备时也有用，或者只在后备时有用。 @param {{where?: string}} passive */
+export const isInPlace = ({ state }, { where = 'front' }, owner) => where === 'both' || (where === 'front') === state.front.includes(owner);
+
+/** 常驻的被动里，现在对这个人有用的：自己的，和队友给的。 */
 function traitsOn(fight, who, isWanted) {
   if (who.side === 'foe') return [];
   const { setup, state } = fight;
@@ -35,7 +38,7 @@ function traitsOn(fight, who, isWanted) {
       (trait) =>
         isWanted(trait) &&
         state.units[owner].hp > 0 &&
-        state.front.includes(owner) &&
+        isInPlace(fight, trait, owner) &&
         REACHES[trait.target](owner, who.index) &&
         belongs(setup.units[who.index], trait.among) &&
         holds(fight, ally(owner), trait.when),
@@ -43,14 +46,15 @@ function traitsOn(fight, who, isWanted) {
   );
 }
 
-/** 常驻被动的作用没有次数限制，当作一个不会消失的状态。 */
-const INNATE = Object.freeze({ id: 'innate', level: 1, turns: null, uses: null });
+/** 常驻被动的作用没有次数限制，当作一个不会消失的状态。 @returns {import('./fight.js').Status} */
+const innate = ({ value, hits, element }) => ({ id: 'innate', value, hits, element, level: 1, turns: null, uses: null });
 
 /* ---------- 查询 ---------- */
 
 export const findFlag = (fight, who, flag) => {
   const hasIt = ({ flags }) => flags?.includes(flag);
-  return bodyOf(fight, who).statuses.find((status) => hasIt(kindOf(fight, status))) ?? (traitsOn(fight, who, hasIt).length > 0 ? INNATE : undefined);
+  const status = bodyOf(fight, who).statuses.find((each) => hasIt(kindOf(fight, each)));
+  return status ?? traitsOn(fight, who, hasIt).map(innate)[0];
 };
 export const hasFlag = (fight, who, flag) => findFlag(fight, who, flag) !== undefined;
 export const statusesOn = (fight, who, side) => bodyOf(fight, who).statuses.filter((status) => kindOf(fight, status).side === side);
@@ -92,6 +96,14 @@ function sharesOf(fight, who, key, element) {
  */
 export const changeOf = (fight, who, key, element) => sharesOf(fight, who, key, element).reduce((sum, share) => sum + share, levelChange(fight, who, key));
 
+/** 全队共用的项目，例如 FC 的。这类被动都是给全队的，看前排的哪一个人都一样。 */
+export function teamChange(fight, key) {
+  const [lead] = frontline(fight);
+  return lead === undefined ? 0 : changeOf(fight, ally(lead), key);
+}
+/** FC 槽最多攒到多少。 */
+export const chainGaugeMax = (fight) => FULL_GAUGE + teamChange(fight, 'gaugeMax');
+
 /** 减伤一共多少。 @param {boolean} [onlyElemental] 敌人无视全属性减伤时，只有对应属性的减伤有用 */
 export function cutOf(fight, who, element, onlyElemental = false) {
   if (!onlyElemental) return changeOf(fight, who, 'cut', element);
@@ -132,7 +144,7 @@ const isWithin = (value, { min = 1, max = Infinity } = {}) => value >= min && va
  * @param {{cast?: number, charge?: number}} [moment] cast 是第几次用这个技能，charge 是放奥义之前的奥义槽
  */
 export function holds(fight, by, when = {}, { cast = 1, charge = bodyOf(fight, by).charge } = {}) {
-  const { hpBelow = 100, hpAbove = 0, status, foeStatus, foeLevel, foeMode, foeDebuffs = 0, buffs = 0, chargeAbove = 0, level, spend, every = 1, from = 1, chance = 100 } = when;
+  const { hpBelow = 100, hpAbove = 0, status, foeStatus, foeLevel, foeMode, foeDebuffs = 0, buffs = 0, chargeAbove = 0, chains = 0, level, spend, every = 1, from = 1, chance = 100 } = when;
   const enemy = by.side === 'foe' ? by.index : targetFoe(fight);
   const { turn } = fight.state;
   return (
@@ -146,6 +158,9 @@ export function holds(fight, by, when = {}, { cast = 1, charge = bodyOf(fight, b
     statusesOn(fight, foe(enemy), 'bad').length >= foeDebuffs &&
     statusesOn(fight, by, 'good').length >= buffs &&
     (chargeAbove === 0 || charge >= chargeAbove) &&
+    fight.charges.length >= chains &&
+    !(when.unhurt && bodyOf(fight, by).isHurt) &&
+    !(when.idle && bodyOf(fight, by).hasActed) &&
     cast >= (when.cast ?? 1) &&
     (!spend || levelIn(fight, by, spend) >= spend.count) &&
     turn >= from &&

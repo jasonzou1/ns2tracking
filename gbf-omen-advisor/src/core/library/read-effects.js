@@ -103,12 +103,16 @@ const CONDITIONS = [
   [/^at (\d+) ([A-Z][\w' -]*)$/, ([, level, name]) => ({ ...asStatus(name), level: within(level) })],
   [/^([A-Z][\w' -]*?) is (\d+)% or (?:above|higher|more)$/, ([, name, level]) => ({ ...asStatus(name), level: { min: Number(level) } })],
   [/^not in ([A-Z][\w' -]*?)(?: mode)?$/, ([, name]) => ({ ...asStatus(name), level: { min: 0, max: 0 } })],
+  [/^([A-Z][\w' -]*?)(?: mode)? is(?: not|n't) (?:in effect|active)$/, ([, name]) => ({ ...asStatus(name), level: { min: 0, max: 0 } })],
+  [/^(?:caster|[A-Z][\w' ]*?) (?:did not|didn't|has not|hasn't) taken? DMG(?: (?:that|this) turn)?$|^no DMG (?:is|was|has been) taken(?: (?:that|this) turn)?$/, () => ({ unhurt: true })],
+  [/^(?:caster|[A-Z][\w' ]*?) (?:did not|didn't) attack(?: (?:that|this) turn)?$/, () => ({ idle: true })],
 ];
 
 /** 「When below 50% HP」→ 条件；看不懂时把原文留在 text 里。 */
 export function readCondition(words, reader) {
   const text = withoutGroups(words).trim();
   const core = text
+    .replace(/^when attacking while\s+/i, '')
     .replace(/^(?:when|while|if|against|for|to)\s+/i, '')
     .replace(/^(?:cast(?:er)?'s |[A-Z]\w+'s )(?=HP\b|charge bar\b)/i, '')
     .replace(/^(?:caster|[A-Z]\w+)(?: is)? (?=(?:below|above|at) \d+% HP)/i, '')
@@ -220,7 +224,7 @@ function readItems(items, groups, targets, side, reader) {
       continue;
     }
     if (kind === 'instant charge') {
-      effects.push(...each(targets, () => ({ type: 'charge', amount: 100 })));
+      effects.push(...each(targets, () => ({ type: 'charge', amount: 100, fixed: true })));
       continue;
     }
     if (kind === 'fated chain bar') {
@@ -679,6 +683,13 @@ export function readLine(text, reader, effects = []) {
     const more = wide && widen(wide[1], effects, reader);
     if (more) group.effects.push(...more);
     else readPart(body, groups, reader, group.effects);
+    // 「满足条件时再发动一次」说的是前面的全部效果，不是这一组里的。
+    const [only] = group.effects;
+    if (group.effects.length === 1 && only.type === 'encore') {
+      effects.push({ ...only, when });
+      group = null;
+      continue;
+    }
     if (group.effects.length > 0) effects.push(group);
     if (!reader.isAside || group.effects.length === 0) group = null;
   }

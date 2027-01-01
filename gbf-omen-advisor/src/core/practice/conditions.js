@@ -4,7 +4,7 @@
 import { ELEMENTS } from '../elements.js';
 import { describeNeed } from '../labels.js';
 import { KINDS } from '../omen-parser.js';
-import { list, number, object, oneOf, optional, text } from './schema.js';
+import { flag, list, number, object, oneOf, optional, text } from './schema.js';
 import { STATUS_BOOK } from './status-book.js';
 
 /**
@@ -22,12 +22,15 @@ import { STATUS_BOOK } from './status-book.js';
  * @property {'break'|'od'} [foeMode]
  * @property {number} [buffs]          使用者身上至少有几个强化
  * @property {number} [chargeAbove]    奥义槽至少有多少
+ * @property {number} [chains]         这回合放过至少几次奥义
  * @property {number} [cast]           第几次用这个技能起
  * @property {{status: string, element?: string, count: number}} [spend] 身上够这么多级才发生，并且消耗掉
  * @property {import('../omen-parser.js').Condition} [unless]     这回合我方没做到这件事，只有敌人的机制能用
  * @property {number} [every]          每几回合一次
  * @property {number} [from]           从第几回合起
  * @property {number} [chance]
+ * @property {boolean} [unhurt]        使用者这回合没受过伤，敌人的机制不能用
+ * @property {boolean} [idle]          使用者这回合没攻击过，敌人的机制不能用
  * @property {string} [text]           没法判断的条件，永远不满足，照原文显示
  */
 export const percentRule = number({ min: 0, max: 100 });
@@ -61,6 +64,7 @@ const WHEN_FIELDS = {
   foeMode: optional(oneOf(['break', 'od'])),
   buffs: optional(whole),
   chargeAbove: optional(number({ min: 0 })),
+  chains: optional(whole),
   cast: optional(whole),
   spend: optional(object({ status: text, element: optional(elementRule), count: whole })),
   every: optional(whole),
@@ -68,7 +72,7 @@ const WHEN_FIELDS = {
   chance: optional(percentRule),
   text: optional(text),
 };
-export const whenRule = object(WHEN_FIELDS);
+export const whenRule = object({ ...WHEN_FIELDS, unhurt: optional(flag), idle: optional(flag) });
 export const foeWhenRule = object({ ...WHEN_FIELDS, unless: optional(conditionRule) });
 
 /* ---------- 说明 ---------- */
@@ -92,7 +96,7 @@ function describeOwned(name, level, who = '') {
 
 /** @param {When} when @returns {string[]} */
 export function describeWhen(when = {}, statuses = STATUS_BOOK) {
-  const { hpBelow, hpAbove, targetHpBelow, status, element, foeStatus, foeLevel, foeDebuffs, foeMode, buffs, chargeAbove, cast, spend, level, unless, every, from, chance, text: words } = when;
+  const { hpBelow, hpAbove, targetHpBelow, status, element, foeStatus, foeLevel, foeDebuffs, foeMode, buffs, chargeAbove, chains, cast, spend, level, unless, every, from, chance, unhurt, idle, text: words } = when;
   return [
     hpBelow !== undefined && `HP ${hpBelow}% 以下`,
     hpAbove !== undefined && `HP ${hpAbove}% 以上`,
@@ -103,10 +107,13 @@ export function describeWhen(when = {}, statuses = STATUS_BOOK) {
     foeMode && `敌人${{ break: ' BREAK ', od: ' OD ' }[foeMode]}时`,
     buffs && `自己有 ${buffs} 个以上强化时`,
     chargeAbove !== undefined && `奥义槽 ${chargeAbove}% 以上时`,
+    chains && `连放 ${chains} 次以上奥义时`,
     cast && `第 ${cast} 次使用起`,
     spend && `消耗 ${spend.count} 级${nameIn(statuses, spend.status, spend.element)}`,
     level?.name && describeLevel(level),
     unless && `这回合没做到「${describeNeed(unless)}」时`,
+    unhurt && '这回合没受伤时',
+    idle && '这回合没攻击时',
     from && `第 ${from} 回合起`,
     every && `每 ${every} 回合`,
     chance !== undefined && `${chance}% 几率`,

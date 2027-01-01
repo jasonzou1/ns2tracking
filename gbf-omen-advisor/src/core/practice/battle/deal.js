@@ -59,14 +59,15 @@ export function drainFoe(fight, index, amount) {
 /**
  * 打中敌人一下，算上它身上的减伤和伤害限制，并记进这一步的战果。
  * @param {number} amount
- * @param {{source: string, element: string, by: number|null, plain?: boolean, isCrit?: boolean}} hit
+ * @param {{source: string, element: string, by: number|null, plain?: boolean, isFixed?: boolean, isCrit?: boolean}} hit 固定的伤害不吃「受到的伤害增加」
  * @returns {number} 实际伤害
  */
-export function hurtFoe(fight, index, amount, { source, element, by, plain = false, isCrit = false }) {
+export function hurtFoe(fight, index, amount, { source, element, by, plain = false, isFixed = false, isCrit = false }) {
   const who = foe(index);
   if (bodyOf(fight, who).hp <= 0) return 0;
   const cut = changeOf(fight, who, 'cut', element) + (SOURCE_CUTS[source] ? changeOf(fight, who, SOURCE_CUTS[source]) : 0);
-  let value = amount * (1 + changeOf(fight, who, 'taken') / 100) * (1 - Math.min(100, Math.max(0, cut)) / 100);
+  const more = isFixed ? 0 : changeOf(fight, who, 'taken');
+  let value = amount * (1 + more / 100) * (1 - Math.min(100, Math.max(0, cut)) / 100);
 
   const [immune, fixed, cap] = ['nullify', 'takenFixed', 'takenCap'].map((flag) => findFlag(fight, who, flag));
   if (cap) value = Math.min(value, strengthOf(cap));
@@ -83,6 +84,8 @@ export function hurtFoe(fight, index, amount, { source, element, by, plain = fal
   fight.books[index].hits.push({ value, source, element: ELEMENTS[element].id, ...(plain && { plain }) });
   pop(fight, who, { kind: 'damage', value, element, source, by, ...(isCrit && { isCrit }) });
   drop(fight, who, (status) => fight.setup.statuses[status.id].flags?.includes('asleep'));
+  // 写了次数的「受到的伤害增加」，每挨一下用掉一次。
+  for (const status of [...bodyOf(fight, who).statuses]) if (status.uses !== null && fight.setup.statuses[status.id].mods?.taken > 0) useUp(fight, who, status);
 
   const reflect = by !== null && findFlag(fight, who, 'reflect');
   if (reflect) loseHp(fight, by, strengthOf(reflect), { note: '反射' });

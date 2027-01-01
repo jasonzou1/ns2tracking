@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { viewBattle } from '../src/core/practice/view.js';
-import { arena, omen, plainUnit } from './practice-arena.js';
+import { arena, omen, plainUnit, STILL } from './practice-arena.js';
 
 /* 攻击 10000、有利属性、防御值 10：普攻一下 1500（±5%）。 */
 const status = (id, target = 'self', rest = {}) => ({ type: 'status', status: id, target, ...rest });
@@ -98,21 +98,41 @@ describe('练习场效果：攻击方式', () => {
   const charged = (...effects) => skill([...effects, { type: 'charge', target: 'self', amount: 100 }]);
 
   it('奥义连放两次：第二次不消耗奥义槽，一样给队友涨奥义槽、算进连锁', () => {
-    const battle = arena({ units: [unit('甲', charged(status('caAgain'))), ...mates] }).skill(0).attack();
+    const battle = arena({ units: [unit('甲', charged(status('caAgain'))), ...mates], boss: STILL }).skill(0).attack();
     assert.deepEqual(battle.kinds().filter((kind) => kind === 'ca' || kind === 'chain'), ['ca', 'ca', 'chain']);
     assert.deepEqual(battle.state.units.map(({ charge }) => charge), [0, 30, 30, 30]);
     assert.equal(battle.state.chainGauge, 23);
   });
 
   it('再行动：每次出手都看奥义槽够不够，放完奥义接着普攻', () => {
-    const battle = solo(charged(status('thrice'))).skill(0).attack();
+    const battle = solo(charged(status('thrice')), {}, { boss: STILL }).skill(0).attack();
     assert.deepEqual(battle.kinds().filter((kind) => kind === 'ca' || kind === 'attack'), ['ca', 'attack', 'attack']);
     assert.equal(battle.state.units[0].charge, 20);
   });
 
   it('普攻不涨奥义槽', () => {
-    assert.equal(solo(skill([]), { traits: [{ name: '沉默', flags: ['noAttackCharge'] }] }).attack().state.units[0].charge, 0);
-    assert.equal(solo(skill([])).attack().state.units[0].charge, 10);
+    assert.equal(solo(skill([]), { traits: [{ name: '沉默', flags: ['noAttackCharge'] }] }, { boss: STILL }).attack().state.units[0].charge, 0);
+    assert.equal(solo(skill([]), {}, { boss: STILL }).attack().state.units[0].charge, 10);
+  });
+
+  it('奥义槽上升量：普攻、技能给的都算，零头进位；直接充满的不受影响', () => {
+    const chargeBy = (effect, chargeGain) => solo(skill(effect), { traits: [{ name: '充能', mods: { chargeGain } }] }, { boss: STILL }).skill(0).state.units[0].charge;
+    const charge = (amount, rest) => ({ type: 'charge', target: 'self', amount, ...rest });
+    assert.deepEqual([chargeBy(charge(10), 55), chargeBy(charge(20), 55), chargeBy(charge(30), 40), chargeBy(charge(50), -35)], [16, 31, 42, 33]);
+    assert.equal(chargeBy(charge(100, { fixed: true }), -35), 100);
+    const quick = { traits: [{ name: '充能', mods: { chargeGain: 40 } }] };
+    assert.equal(solo(skill(status('sureTa')), quick, { boss: STILL }).skill(0).attack().state.units[0].charge, 52);
+  });
+
+  it('挨打涨奥义槽：每少掉最大 HP 的 2% 涨 1，躲开和挡下的不涨', () => {
+    /** 普攻涨的之外，挨这一下涨了多少。 */
+    const gainFrom = (amount, chargeGain = 0, used = []) => {
+      const hitting = omen('重击', { type: 'turn', turn: 1 }, { cancel: [{ kind: 'hits', need: 99 }], hurt: [{ target: 'all', amount }] });
+      const rest = { traits: [{ name: '充能', mods: { chargeGain } }, { name: '沉默', flags: ['noAttackCharge'] }] };
+      return solo(skill(used), rest, { boss: { ...STILL, omens: [hitting] } }).skill(0).attack().state.units[0].charge;
+    };
+    assert.deepEqual([gainFrom(140, 50), gainFrom(370, 55), gainFrom(370, 40), gainFrom(5_180, 55), gainFrom(5_350, 40)], [2, 4, 3, 41, 38]);
+    assert.deepEqual([gainFrom(5_000, 0, status('dodge')), gainFrom(5_000, 0, status('shield', 'self', { value: 9_000 }))], [0, 0]);
   });
 });
 

@@ -39,6 +39,9 @@ function firstUnit({ skills }, hp, charge) {
     stances: skills.map(() => 0),
     statuses: [],
     guarding: false,
+    /** 这回合受过伤没有、攻击过没有。 */
+    isHurt: false,
+    hasActed: false,
     limits: {},
     dealt: {},
   };

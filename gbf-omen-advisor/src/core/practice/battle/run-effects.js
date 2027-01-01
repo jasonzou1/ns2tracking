@@ -4,7 +4,8 @@
 import { ALL, belongs } from '../effects.js';
 import { RANDOM_BAD, RANDOM_GOOD } from '../status-book.js';
 import { aimAt, hurtFoe, landSkill } from './deal.js';
-import { ally, backline, bodyOf, foe, frontline, gainChainGauge, livingFoes, pop, specOf, targetFoe } from './fight.js';
+import { ally, backline, bodyOf, foe, frontline, livingFoes, pop, specOf, targetFoe } from './fight.js';
+import { fillCharge, gainChainGauge, gainCharge } from './gauges.js';
 import { changeLevel } from './levels.js';
 import { cancelOmen, ctMaxOf } from './omens.js';
 import { attach, clear, drop, extend, lower, shorten } from './statuses.js';
@@ -151,14 +152,6 @@ export function heal(fight, who, amount) {
   pop(fight, who, { kind: 'heal', value });
 }
 
-/** 奥义槽增减。 */
-export function gainCharge(fight, unit, amount) {
-  const who = ally(unit);
-  if (amount > 0 && hasFlag(fight, who, 'noCharge')) return;
-  const body = bodyOf(fight, who);
-  body.charge = Math.min(specOf(fight, who).chargeMax, Math.max(0, body.charge + amount));
-}
-
 const RUN = {
   damage,
   status: (fight, by, effect, target) => attach(fight, target, effect, by),
@@ -170,9 +163,8 @@ const RUN = {
     const most = cap * (1 + changeOf(fight, by, 'healingCap') / 100);
     heal(fight, target, amount ?? Math.min(most, ofDealt === undefined ? (hpMaxOf(fight, target) * percent) / 100 : (dealt * ofDealt) / 100));
   },
-  charge(fight, by, { amount }, { index }) {
-    gainCharge(fight, index, amount);
-    pop(fight, ally(index), { kind: 'charge', value: amount });
+  charge(fight, by, { amount, fixed }, { index }) {
+    pop(fight, ally(index), { kind: 'charge', value: (fixed ? fillCharge : gainCharge)(fight, index, amount) });
   },
   /** skill 是只管第几个技能，kind 是只管哪一类。 */
   recast(fight, by, { amount, skill, kind }, target) {

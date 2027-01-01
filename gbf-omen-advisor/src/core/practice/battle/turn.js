@@ -6,8 +6,9 @@ import { drainFoe } from './deal.js';
 import { notify, notifyFoe, resetTurnLimits } from './events.js';
 import { actFoe } from './foe-turn.js';
 import { ally, backline, bodyOf, foe, frontline, livingFoes, openFrame, pop, specOf } from './fight.js';
+import { gainCharge } from './gauges.js';
 import { chooseOmens, isHolding, raiseCt } from './omens.js';
-import { gainCharge, heal, runEffects } from './run-effects.js';
+import { heal, runEffects } from './run-effects.js';
 import { settle } from './settle.js';
 import { tick } from './statuses.js';
 import { knockDown, loseHp } from './suffer.js';
@@ -126,7 +127,10 @@ function endTurn(fight) {
 
   state.turn += 1;
   chooseOmens(fight);
-  state.units.forEach((_, index) => resetTurnLimits(fight, ally(index)));
+  state.units.forEach((body, index) => {
+    resetTurnLimits(fight, ally(index));
+    Object.assign(body, { isHurt: false, hasActed: false });
+  });
   state.foes.forEach((body, index) => {
     resetTurnLimits(fight, foe(index));
     Object.assign(body, { last: null, hurt: 0, wasEarly: false });

@@ -2,7 +2,7 @@
  * 活动：每种活动的任务做到哪了、战货够抽几箱。
  * 打开活动首页时读一次，之后每打完一场，结算页会带上变了的任务。
  */
-import { find, findAll, hasClass, parseTemplate, textOf } from './html.js';
+import { find, findAll, parseTemplate, textOf } from './html.js';
 import { dig, isOn, listOf, nameOf, pageOf, quotaIn, toNumber } from './read.js';
 
 /**

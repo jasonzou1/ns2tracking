@@ -9,17 +9,22 @@ import { chargeStrike } from '../../damage/strikes.js';
 import { SKILL_TYPES } from '../pack.js';
 import { aimAt, hurtFoe, land, landNormal } from './deal.js';
 import { notify, notifyFoe } from './events.js';
-import { ally, bodyOf, foe, frontline, FULL_GAUGE, gainChainGauge, isLucky, livingFoes, openFrame, pop, specOf, targetFoe } from './fight.js';
-import { gainCharge, heal, poweredUp, runEffects } from './run-effects.js';
+import { ally, bodyOf, foe, frontline, FULL_GAUGE, isLucky, livingFoes, openFrame, pop, specOf, targetFoe } from './fight.js';
+import { gainChainGauge, gainCharge } from './gauges.js';
+import { heal, poweredUp, runEffects } from './run-effects.js';
 import { attach, useUp } from './statuses.js';
 import { whiffs } from './suffer.js';
-import { changeOf, findFlag, hasFlag, holds, hpMaxOf, strengthOf } from './values.js';
+import { findFlag, hasFlag, holds, hpMaxOf, strengthOf, teamChange } from './values.js';
 
 const CA_COST = 100;
 /** 一回合里放了几次奥义，FC 槽涨多少：每次 +10，连锁另外再加一些。再多的每次 +10。 */
 const GAUGE_BY_CAS = [0, 10, 23, 36, 50];
-/** FC 的固定伤害。 */
-const FATAL_DAMAGE = 4_500_000;
+/**
+ * FC 的固定伤害。实战里量到 450 万，那一队有「FC 性能 +100%」的队员，所以平常按一半算。
+ */
+const FATAL_DAMAGE = 2_250_000;
+/** FC 之后敌人多受伤害，挨了这么多下就结束。 */
+const FATAL_HITS = 30;
 /** 回复最大 HP 的百分之几：绿药水给一个人，蓝药水给全队。 */
 const POTIONS = { green: 50, blue: 35 };
 
@@ -111,9 +116,6 @@ export function drinkPotion(fight, kind, to) {
 
 /* ---------- 奥义和普攻 ---------- */
 
-/** 平常涨这么多奥义槽时，这个人实际涨多少。 */
-const chargeRate = (fight, unit, usual) => Math.round(usual * Math.max(0, 1 + changeOf(fight, ally(unit), 'chargeGain') / 100));
-
 /** 放一次奥义。「再发动」的那一次不消耗奥义槽，也算进连锁。 */
 function chargeAttack(fight, unit, { isRepeat = false } = {}) {
   const who = ally(unit);
@@ -133,7 +135,7 @@ function chargeAttack(fight, unit, { isRepeat = false } = {}) {
   // 这回合自己也放过的不涨。
   fight.charges.push({ unit, damage: dealt });
   const waiting = frontline(fight).filter((other) => !fight.charges.some((charge) => charge.unit === other));
-  for (const other of waiting) gainCharge(fight, other, chargeRate(fight, other, CHAIN_CHARGE));
+  for (const other of waiting) gainCharge(fight, other, CHAIN_CHARGE);
   runEffects(fight, who, ca.effects, { ...moment, dealt });
   spendBoosts(fight, who);
   drainHp(fight, who);
@@ -164,17 +166,18 @@ export function attackRound(fight, unit) {
   spendBoosts(fight, who);
   drainHp(fight, who);
   addContribution(fight.books[index], createContribution({ attackAction: 1, ta: swings === 3 ? 1 : 0 }));
-  if (!hasFlag(fight, who, 'noAttackCharge')) gainCharge(fight, unit, chargeRate(fight, unit, chargeFrom(swings)));
+  if (!hasFlag(fight, who, 'noAttackCharge')) gainCharge(fight, unit, chargeFrom(swings));
   notify(fight, 'attack', [unit]);
   if (swings === 3) notify(fight, 'ta', [unit]);
 }
 
 /** 为什么这回合动不了；能动就是 null。 */
 function idleReason(fight, who) {
+  const labelOf = ({ id }) => fight.setup.statuses[id]?.label ?? '被动技能';
   const stun = findFlag(fight, who, 'stunned') ?? findFlag(fight, who, 'noAttack');
-  if (stun) return fight.setup.statuses[stun.id].label;
+  if (stun) return labelOf(stun);
   const doubt = findFlag(fight, who, 'hesitates');
-  return doubt && isLucky(fight, strengthOf(doubt)) ? fight.setup.statuses[doubt.id].label : null;
+  return doubt && isLucky(fight, strengthOf(doubt)) ? labelOf(doubt) : null;
 }
 
 export const canCharge = (fight, unit) => bodyOf(fight, ally(unit)).charge >= CA_COST || hasFlag(fight, ally(unit), 'caReady');
@@ -182,6 +185,7 @@ export const canCharge = (fight, unit) => bodyOf(fight, ally(unit)).charge >= CA
 /** 出手一次：奥义槽够就放奥义，不够就普攻。 */
 export function act(fight, unit) {
   const who = ally(unit);
+  bodyOf(fight, who).hasActed = true;
   if (!fight.state.caOn || !canCharge(fight, unit) || hasFlag(fight, who, 'noCa')) {
     attackRound(fight, unit);
     return;
@@ -222,15 +226,20 @@ export function chainBurst(fight) {
   notify(fight, 'chain');
 }
 
-/** FC：固定伤害，这回合敌人受到的伤害增加。 */
+/** FC：打敌方全体，伤害是固定的；之后敌人受到的伤害增加。 */
 export function fatalChain(fight) {
-  const index = targetFoe(fight);
-  const [lead] = frontline(fight);
+  const lead = ally(frontline(fight)[0]);
+  const { element } = specOf(fight, lead);
+  const damage = FATAL_DAMAGE * (1 + teamChange(fight, 'fatalDamage') / 100);
+  const weakness = { status: 'fatal', fixed: true, turns: 1 + teamChange(fight, 'fatalTurns'), ...(!hasFlag(fight, lead, 'fatalEndless') && { uses: FATAL_HITS }) };
   gainChainGauge(fight, -FULL_GAUGE);
   openFrame(fight, 'fatalChain', 'FC');
-  hurtFoe(fight, index, FATAL_DAMAGE, { source: 'chain', element: specOf(fight, ally(lead)).element, by: null });
-  addContribution(fight.books[index], createContribution({ fatalChain: 1 }));
-  // 不是弱体，不看命中，也不算进「附加弱体」。
-  attach(fight, foe(index), { status: 'fatal', fixed: true }, foe(index));
-  notifyFoe(fight, index, 'fatalChain');
+  for (const index of livingFoes(fight)) {
+    hurtFoe(fight, index, damage, { source: 'chain', element, by: null, isFixed: true });
+    addContribution(fight.books[index], createContribution({ fatalChain: 1 }));
+    // 不是弱体，不看命中，也不算进「附加弱体」。
+    attach(fight, foe(index), weakness, foe(index));
+    notifyFoe(fight, index, 'fatalChain');
+  }
+  notify(fight, 'fatalChain');
 }

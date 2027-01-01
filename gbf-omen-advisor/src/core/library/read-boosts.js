@@ -79,7 +79,9 @@ export function readBoosts(sentence, groups) {
       whom ??= { target: 'self' };
       continue;
     }
-    const [, value, verb, rest] = /^\+?(\d+(?:\.\d+)?)%? (boost|hit|cut) to (.+)$/i.exec(item) ?? [];
+    // 「+3% boost … (Max: 30% at 10 turns)」会越来越多，不是固定的加成。
+    if (groupsIn(item, groups).some((note) => /\bmax\b|\bper\b/i.test(note))) return null;
+    const [, value, verb, rest] = /^[+~]?(\d+(?:\.\d+)?)%? (boost|hit|cut) to (.+)$/i.exec(item) ?? [];
     if (rest) [percent, sign] = [Number(value), /^boost/i.test(verb) ? 1 : -1];
     else if (percent === null) return null;
     const { who, stat } = readOwner(withoutGroups(rest ?? item));

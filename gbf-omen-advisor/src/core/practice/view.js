@@ -12,7 +12,7 @@ import { ally, foe, openFight } from './battle/fight.js';
 import { refusal } from './battle/index.js';
 import { levelText } from './battle/levels.js';
 import { amountOf, conditionsOf, ctMaxOf } from './battle/omens.js';
-import { hpMaxOf, hpPercentOf, strengthOf } from './battle/values.js';
+import { chainGaugeMax, hpMaxOf, hpPercentOf, strengthOf } from './battle/values.js';
 
 /** 只查数值，不推进战斗。 */
 const lookAt = (setup, state) => openFight(setup, state, { record: false, stage: 'command' });
@@ -225,6 +225,7 @@ export function viewBattle(setup, state) {
     back: units.filter(({ isFront }) => !isFront),
     summons: setup.summons.map((_, index) => viewSummon(fight, index)),
     chainGauge: state.chainGauge,
+    chainGaugeMax: chainGaugeMax(fight),
     fatalChainReason: refusal(setup, state, { type: 'fatalChain' }),
     attackReason: refusal(setup, state, { type: 'attack' }),
     caOn: state.caOn,

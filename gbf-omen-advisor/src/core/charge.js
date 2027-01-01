@@ -19,6 +19,15 @@ export function chargeFrom(swings) {
 }
 
 /**
+ * 被敌人打中一下平常涨多少：每少掉最大 HP 的 2% 涨 1，零头也算 1；躲开、挡下的不涨。
+ * 实战记录里 1.4%～3.9% 的普攻和 52%～54% 的大招都对得上。
+ */
+export const chargeFromHurt = (damage, hpMax) => Math.ceil((damage / hpMax) * 50);
+
+/** 平常涨 usual 的，涨得快或慢 rate 倍时实际涨多少，小数进位。技能给的奥义槽也一样。 */
+export const scaleCharge = (usual, rate) => Math.ceil(Number((usual * rate).toFixed(6)));
+
+/**
  * 一次行动里，各人的奥义槽涨的是平常的几倍。涨满了的看不出来，不算。
  * @param {object[]} scenario
  * @param {({charge: number, chargeMax: number}|undefined)[]} front 行动之前，以前排位置为下标

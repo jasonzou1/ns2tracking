@@ -7,7 +7,7 @@ import { readPack } from '../src/core/practice/pack.js';
 import { createSetup } from '../src/core/practice/setup.js';
 import { LIBRARY } from '../src/data/library.js';
 import { SAMPLE_PACK, sampleTeam } from '../src/data/practice-samples.js';
-import { Arena, arena, byId, omen, plainUnit } from './practice-arena.js';
+import { Arena, arena, byId, omen, plainBoss, plainUnit, STILL } from './practice-arena.js';
 
 const status = (id, target, rest) => ({ type: 'status', status: id, target, ...rest });
 const skill = (effects, rest) => ({ name: '技能', recast: 5, effects: [effects].flat(), ...rest });
@@ -28,7 +28,7 @@ describe('练习场：我方的行动', () => {
   });
 
   it('普攻一下奥义槽 +10，满 100 放奥义，后面的人各 +10', () => {
-    const battle = arena({ options: { startCharge: 90 } });
+    const battle = arena({ boss: STILL, options: { startCharge: 90 } });
     battle.attack();
     assert.deepEqual(battle.kinds().filter((kind) => kind === 'ca'), []);
     battle.attack();
@@ -45,7 +45,7 @@ describe('练习场：我方的行动', () => {
   });
 
   it('有人放奥义，这回合还没放过的人都 +10，已经普攻过的也涨', () => {
-    assert.deepEqual(arena({ units: startingAt(0, 0, 100, 0) }).attack().state.units.map(({ charge }) => charge), [20, 20, 0, 20]);
+    assert.deepEqual(arena({ units: startingAt(0, 0, 100, 0), boss: STILL }).attack().state.units.map(({ charge }) => charge), [20, 20, 0, 20]);
   });
 
   it('关掉奥义就只普攻', () => {
@@ -90,7 +90,7 @@ describe('练习场：我方的行动', () => {
   });
 
   it('必定三连、追击、再行动', () => {
-    const battle = arena({ units: [withSkill([status('sureTa', 'self'), status('echo', 'self', { value: 50 }), status('again', 'self')])] }).skill(0).attack();
+    const battle = arena({ units: [withSkill([status('sureTa', 'self'), status('echo', 'self', { value: 50 }), status('again', 'self')])], boss: STILL }).skill(0).attack();
     const hits = values(battle.pops('foe'));
     assert.equal(hits.length, 12);
     isAbout(hits[1], 750);
@@ -117,21 +117,94 @@ describe('练习场：我方的行动', () => {
     assert.equal(battle.why({ type: 'summon', index: 0 }), null);
   });
 
-  it('FC：满 100 才能用，固定 450 万，这回合敌人多受 20%', () => {
-    const battle = arena();
+  it('FC：满 100 才能用，固定 225 万，打敌方全体，这回合敌人多受 20%', () => {
+    const battle = arena({ bosses: [plainBoss(), plainBoss({ id: 'other' })] });
     assert.equal(battle.why({ type: 'fatalChain' }), 'FC 槽还没满');
-    battle.state.chainGauge = 100;
-    assert.deepEqual(values(battle.do({ type: 'fatalChain' }).pops('foe')), [4_500_000]);
+    const fire = () => {
+      battle.state.chainGauge = 100;
+      battle.do({ type: 'fatalChain' });
+      return [0, 1].flatMap((index) => values(battle.pops('foe', index)));
+    };
+    assert.deepEqual(fire(), [2_250_000, 2_250_000]);
+    // 固定的伤害不吃上一次 FC 留下的「受到的伤害增加」。
+    assert.deepEqual(fire(), [2_250_000, 2_250_000]);
     isAbout(values(battle.attack().pops('foe'))[0], 1_800);
     isAbout(values(battle.attack().pops('foe'))[0], 1_500);
   });
 
-  it('FC 槽攒到 100 为止，有的敌人能攒到 200，用一次去掉 100', () => {
-    const gaugeWith = (boss) => arena({ units: [withSkill({ type: 'gauge', amount: 150 }), ...others], boss }).skill(0);
-    assert.equal(gaugeWith({}).state.chainGauge, 100);
-    const battle = gaugeWith({ chainGaugeMax: 200 });
-    assert.equal(battle.state.chainGauge, 150);
-    assert.equal(battle.do({ type: 'fatalChain' }).state.chainGauge, 50);
+  it('FC 让敌人多受的伤害，打满 30 下就结束', () => {
+    const battle = arena({ units: [withSkill({ type: 'damage', target: 'foe', multiplier: 100, cap: 1_000_000, hits: 29 }, { recast: 1 }), ...others] });
+    battle.state.chainGauge = 100;
+    battle.do({ type: 'fatalChain' }).skill(0);
+    assert.equal(battle.foe.statuses[0].uses, 1);
+    const [first, second] = values(battle.attack().pops('foe'));
+    isAbout(first, 1_800);
+    isAbout(second, 1_500);
+  });
+
+  it('FC 槽攒到 100 为止；有的队员站在前排时能攒到 200，还让 FC 更强', () => {
+    const traits = [
+      { target: 'party', mods: { gaugeMax: 100 } },
+      { target: 'party', where: 'both', mods: { fatalDamage: 100, fatalTurns: 1 } },
+      { target: 'party', where: 'both', flags: ['fatalEndless'] },
+    ];
+    const helper = (rest) => plainUnit('帮手', { traits, ...rest });
+    const filler = withSkill({ type: 'gauge', amount: 250 });
+    assert.equal(arena({ units: [filler, ...others] }).skill(0).state.chainGauge, 100);
+    // 在后备时，上限不变，其余的仍然有效。
+    const benched = arena({ units: [filler, ...others, helper()] }).skill(0);
+    assert.equal(benched.state.chainGauge, 100);
+    assert.deepEqual(values(benched.do({ type: 'fatalChain' }).pops('foe')), [4_500_000]);
+
+    const battle = arena({ units: [filler, helper(), ...others.slice(1)] }).skill(0);
+    assert.equal(battle.state.chainGauge, 200);
+    battle.do({ type: 'fatalChain' });
+    assert.equal(battle.state.chainGauge, 100);
+    const [fatal] = battle.foe.statuses;
+    assert.deepEqual([fatal.turns, fatal.uses], [2, null]);
+    isAbout(values(battle.attack().pops('foe'))[0], 1_800);
+    isAbout(values(battle.attack().pops('foe'))[0], 1_800);
+    isAbout(values(battle.attack().pops('foe'))[0], 1_500);
+  });
+
+  it('被动：用 FC 之后、连放几次奥义之后、这回合没受伤或没攻击时', () => {
+    const gain = (on, rest) => ({ on, limit: {}, effects: [{ type: 'charge', target: 'self', amount: 1 }], ...rest });
+    const chargeWith = (passives, play, rest = {}) => play(arena({ units: [plainUnit('甲', { passives }), ...others], ...rest })).state.units[0].charge;
+    const fatal = (battle) => {
+      battle.state.chainGauge = 100;
+      return battle.do({ type: 'fatalChain' });
+    };
+    assert.equal(chargeWith([gain('fatalChain')], fatal), 1);
+
+    const burst = (count) => (battle) => {
+      for (const unit of battle.state.units.slice(0, count)) unit.charge = 100;
+      return battle.attack();
+    };
+    // 自己也放了奥义：只剩被动加的，和挨打涨的。
+    const after = (count, when) => chargeWith([gain('chain', when && { when })], burst(count), { boss: STILL });
+    assert.deepEqual([after(2), after(2, { chains: 3 }), after(3, { chains: 3 })], [1, 0, 1]);
+
+    const guard = (battle) => battle.do({ type: 'guard', unit: null, on: true }).attack();
+    const attack = (battle) => battle.attack();
+    const all = { boss: { normal: { target: 'all' }, attack: 200 } };
+    const none = { boss: STILL };
+    // 普攻一下 +10；挨一下少掉 2% 的 HP，+1 到 +2。
+    assert.equal(chargeWith([gain('turnEnd', { when: { unhurt: true } })], attack, none), 11);
+    assert.ok(chargeWith([gain('turnEnd', { when: { unhurt: true } })], attack, all) >= 11);
+    assert.equal(chargeWith([gain('turnEnd', { when: { unhurt: true }, effects: [{ type: 'charge', target: 'self', amount: 50 }] })], attack, all) < 50, true);
+    assert.deepEqual([chargeWith([gain('turnEnd', { when: { idle: true } })], attack, none), chargeWith([gain('turnEnd', { when: { idle: true } })], guard, none)], [10, 1]);
+  });
+
+  it('被动写明在后备时有用的，换到前排就没用了', () => {
+    const passives = [{ on: 'turnEnd', where: 'back', limit: {}, effects: [{ type: 'charge', target: 'self', amount: 7 }] }];
+    const traits = [{ where: 'back', target: 'party', mods: { attack: 100 } }];
+    const helper = plainUnit('后备', { passives, traits });
+    const battle = arena({ units: [plainUnit('甲'), ...others, helper], boss: STILL });
+    isAbout(values(battle.attack().pops('foe'))[0], 3_000);
+    assert.equal(battle.state.units[4].charge, 7);
+    const front = arena({ units: [helper, ...others], boss: STILL });
+    isAbout(values(front.attack().pops('foe'))[0], 1_500);
+    assert.equal(front.state.units[0].charge, 10);
   });
 
   it('被动：三连击之后发动，每回合最多一次', () => {

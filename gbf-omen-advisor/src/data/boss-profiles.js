@@ -132,7 +132,6 @@ export const BOSS_PROFILES = {
   'dark-rapture-zero': {
     element: 'none',
     ct: 2,
-    chainGaugeMax: 200,
     normal: { ...spread(4), ta: 100 },
     omens: {
       失乐园: { when: [{ type: 'opening' }] },

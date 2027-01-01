@@ -188,6 +188,30 @@ describe('练习场：资料库的队伍打一场', () => {
     }
   });
 
+  it('桑琪拉在前排：FC 槽能攒到 200，FC 两倍伤害；在后备时只有上限不算', () => {
+    const [sandira, ...others] = ['Sandira', 'Percival', 'Shiva', 'Michael'].map((name) => idOf('characters', name));
+    const { pack } = readPack(packOf({ bosses: [plainBoss({ element: 'wind', hp: 1e10, normal: null })] }));
+    const fight = (members) => {
+      const party = { members, weapons: [], summons: [], grid: 'totals', totals: { element: 'fire', attack: 30_000, hp: 30_000, bonuses: {} }, typed: {} };
+      const { statuses, ...items } = catalog.forTeam(party);
+      const setup = createSetup({ team: party, catalog: items, foes: pack.bosses.map(packFoe), statuses });
+      const { state } = startBattle(setup, 1);
+      const most = viewBattle(setup, state).chainGaugeMax;
+      state.chainGauge = 100;
+      const after = act(setup, state, { type: 'fatalChain' });
+      const [dealt] = after.frames.flatMap(({ pops }) => pops).filter(({ kind, on }) => kind === 'damage' && on.side === 'foe');
+      return { most, dealt: dealt.value, fatal: after.state.foes[0].statuses.find(({ id }) => id === 'fatal'), lead: after.state.units[members.indexOf(sandira)] };
+    };
+    const front = fight(['sample-leader', sandira, ...others]);
+    assert.deepEqual([front.most, front.dealt, front.fatal.turns, front.fatal.uses], [200, 4_500_000, 2, null]);
+    // 实战记录里量到的就是 450 万；用完之后她自己的奥义槽充满。
+    assert.equal(front.lead.charge, 100);
+    const back = fight(['sample-leader', ...others, sandira]);
+    assert.deepEqual([back.most, back.dealt, back.fatal.turns], [100, 4_500_000, 2]);
+    const without = fight(['sample-leader', ...others]);
+    assert.deepEqual([without.most, without.dealt, without.fatal.turns, without.fatal.uses], [100, 2_250_000, 1, 30]);
+  });
+
   it('像样的武器盘，普攻一下几十万', () => {
     const { pack } = readPack(packOf({ bosses: [plainBoss({ element: 'wind', hp: 1e10 })] }));
     const party = {

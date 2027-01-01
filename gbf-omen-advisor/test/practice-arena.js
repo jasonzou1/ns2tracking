@@ -21,6 +21,8 @@ export const byId = (items) => Object.fromEntries(items.map((item) => [item.id, 
 export const plainUnit = (id, rest) => ({ id, name: id, element: 'water', attack: 10_000, hp: 10_000, da: 0, ta: 0, ...rest });
 /** 每回合只会轻轻打一下的 Boss，没有预兆。 */
 export const plainBoss = (rest) => ({ id: 'boss', name: '木桩', element: 'fire', hp: 100_000_000, attack: 1_000, defense: 10, resist: 0, ct: null, ...rest });
+/** 只站着不动的 Boss：挨打会涨奥义槽，核对奥义槽时用它。 */
+export const STILL = { normal: null };
 /** @param {object} rest cancel、hurt 等，见 pack.js */
 export const omen = (name, when, rest) => ({ name, when, cancel: null, ...rest });
 

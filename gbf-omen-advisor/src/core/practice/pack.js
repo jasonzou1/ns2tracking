@@ -78,11 +78,14 @@ const skill = object({
 });
 
 const limit = optional(object({ perTurn: optional(number({ min: 1, integer: true })), total: optional(number({ min: 1, integer: true })) }), {});
+/** 站在哪里才有用：前排、后备，或者都行。 */
+const where = optional(oneOf(['front', 'back', 'both']));
 
 const passive = object({
   name: optional(text, '被动'),
   text: optional(text),
   on: oneOf(Object.keys(UNIT_EVENTS)),
+  where,
   when: optional(whenRule),
   limit,
   effects,
@@ -91,12 +94,19 @@ const passive = object({
 /** 常驻的被动：自己或者全队的数值变化、固定的作用。 */
 const trait = object({
   name: optional(text),
+  where,
   when: optional(whenRule),
   target: optional(oneOf(['self', 'others', 'party']), 'self'),
   /** 只对这种属性、擅长这种武器、这个种族的队员有效。 */
   among: optional(text),
   mods: optional(changes),
   flags: optional(flags),
+  /** flags 的强度：乱击几段、单次伤害最多多少、反击百分之几。 */
+  value: optional(number({ min: 0 })),
+  /** 反击几下。 */
+  hits: optional(whole),
+  /** 单次伤害的上限只管这种属性。 */
+  element: optional(oneOf(REAL_ELEMENTS)),
 });
 
 const character = object({
@@ -365,8 +375,6 @@ const bossFields = {
   ct: optional(orNull(number({ min: 1, integer: true }))),
   /** 放了 HP 预兆之后 CT 不清零。 */
   keepsCt: optional(flag),
-  /** FC 槽最多攒到多少，平常是 100。 */
-  chainGaugeMax: optional(number({ min: 100 })),
   /** null 是没有普攻。 */
   normal: optional(orNull(normalAttack)),
   /** HP 降到 below 以下之后改成什么样。 */

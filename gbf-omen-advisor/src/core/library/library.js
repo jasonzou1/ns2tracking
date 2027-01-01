@@ -48,13 +48,13 @@ export function splitStates({ name, text }) {
  * @typedef {ReturnType<typeof readCharacter>} CharacterReading
  */
 
-/** 技能名里的逗号、感叹号会被当成句子断开，换成看起来一样的字。 */
-const SOFT = { ',': '‚', '!': '！', '?': '？', ';': '；' };
-const soften = (name) => name.replace(/[,!?;]/g, (mark) => SOFT[mark]);
+/** 技能名里的逗号、感叹号、冒号会被当成句子断开，换成看起来一样的字。 */
+const SOFT = { ',': '‚', '!': '！', '?': '？', ';': '；', ':': '：' };
+const soften = (name) => name.replace(/[,!?;:]/g, (mark) => SOFT[mark]);
 
 /** @param {string[]} names 这个角色的技能名 @returns {(text: string) => string} */
 function softener(names) {
-  const marked = names.flatMap((name) => name.split(/\s+\/\s+/)).filter((name) => /[,!?;]/.test(name)).sort((a, b) => b.length - a.length);
+  const marked = names.flatMap((name) => name.split(/\s+\/\s+/)).filter((name) => /[,!?;:]/.test(name)).sort((a, b) => b.length - a.length);
   // 名字后面接着新的一句时，要补上句号。
   return (text) => marked.reduce((result, name) => result.replaceAll(name, soften(name)), text).replace(/([！？]) (?=[A-Z][a-z]+ )/g, '$1. ');
 }

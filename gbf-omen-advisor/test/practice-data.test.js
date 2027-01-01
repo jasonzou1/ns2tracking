@@ -42,8 +42,8 @@ describe('状态表', () => {
 
   it('每种特殊作用都有状态会带来', () => {
     const used = new Set(Object.values(STATUS_BOOK).flatMap(({ flags = [] }) => flags));
-    // 「普攻不涨奥义槽」只有常驻的被动会带来。
-    assert.deepEqual(Object.keys(FLAGS).filter((flag) => !used.has(flag)), ['noAttackCharge']);
+    // 这两个只有常驻的被动会带来。
+    assert.deepEqual(Object.keys(FLAGS).filter((flag) => !used.has(flag)), ['noAttackCharge', 'fatalEndless']);
   });
 
   it('随机状态都是对应的那一类', () => {

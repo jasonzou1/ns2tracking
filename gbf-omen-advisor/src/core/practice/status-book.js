@@ -26,7 +26,12 @@ export const EXTRA_MODS = {
   attackCut: '普攻减伤',
   skillCut: '技能减伤',
   caCut: '奥义减伤',
+  gaugeMax: 'FC 槽上限',
+  fatalDamage: 'FC 伤害',
+  fatalTurns: 'FC 让敌人多受伤害',
 };
+/** 不是百分比的，后面写什么。 */
+export const MOD_UNITS = { critSupplement: '', fatalTurns: ' 回合' };
 
 /** 特殊的作用，引擎在对应的时刻检查。 */
 export const FLAGS = {
@@ -86,6 +91,7 @@ export const FLAGS = {
   converts: '受到的伤害变成指定的属性',
   strips: '普攻会消除强化',
   noSpecial: '不能放特殊技',
+  fatalEndless: 'FC 让敌人多受伤害，不限次数',
 };
 
 /**

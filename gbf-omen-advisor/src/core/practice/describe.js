@@ -6,7 +6,7 @@ import { describeHurt, describeNeed, describeRange, describeTrigger, formatCount
 import { describeLevel, describeWhen } from './conditions.js';
 import { ALL, describeEffects } from './effects.js';
 import { FOE_EVENTS } from './pack.js';
-import { EXTRA_MODS, STATUS_BOOK } from './status-book.js';
+import { EXTRA_MODS, MOD_UNITS, STATUS_BOOK } from './status-book.js';
 
 const labelOf = (statuses, id) => statuses[id]?.label ?? id;
 const amountText = (value) => Math.abs(value).toLocaleString('en-US', { maximumFractionDigits: 1 });
@@ -15,8 +15,8 @@ const amountText = (value) => Math.abs(value).toLocaleString('en-US', { maximumF
 export function describeMods(mods) {
   return Object.entries(mods).flatMap(([key, value]) => {
     if (value === 0) return [];
-    const { label, isFlat = false } = EXTRA_MODS[key] ? { label: EXTRA_MODS[key] } : BONUSES[key];
-    return `${label} ${value < 0 ? '-' : '+'}${amountText(value)}${isFlat ? '' : '%'}`;
+    const { label, unit } = EXTRA_MODS[key] ? { label: EXTRA_MODS[key], unit: MOD_UNITS[key] } : { label: BONUSES[key].label, unit: BONUSES[key].isFlat ? '' : undefined };
+    return `${label} ${value < 0 ? '-' : '+'}${amountText(value)}${unit ?? '%'}`;
   });
 }
 

@@ -152,6 +152,72 @@ describe('被动', () => {
     ]);
     assert.deepEqual(unread, ['Whistles a tune']);
   });
+
+  const passive = (text) => {
+    const { traits, unread } = readPassive({ text }, RIN);
+    return { traits, unread };
+  };
+  const traitsOf = (text) => passive(text).traits;
+
+  it('句首的时刻一直管到下一个开头', () => {
+    assert.deepEqual(traitsOf('When a foe uses a special attack: Gain Charge Bar +10%. Restore all allies\' HP (Healing cap: 500). Upon dodging: Gain Charge Bar +20%.'), [
+      {
+        on: 'foeSpecial',
+        effects: [
+          { type: 'charge', target: 'self', amount: 10 },
+          { type: 'heal', target: 'party', amount: 500 },
+        ],
+      },
+      { on: 'dodged', effects: [{ type: 'charge', target: 'self', amount: 20 }] },
+    ]);
+  });
+
+  it('后面的句子可以改前面的数值', () => {
+    const [{ on, when, effects }] = traitsOf('Every 3 turns: 200% Fire damage to a foe (Damage cap: 400,000). At level 95: Damage increased to 300%. Damage cap increased to 500,000.');
+    assert.deepEqual([on, when, effects], ['turnEnd', { every: 3 }, [{ type: 'damage', target: 'foe', element: 'fire', multiplier: 300, cap: 500_000 }]]);
+  });
+
+  it('条件也一直管到下一个开头；没读懂的开头，后面的都不算', () => {
+    assert.deepEqual(traitsOf('When HP is 50% or below: 20% boost to DEF. Guaranteed double attacks.'), [
+      { when: { hpBelow: 50 }, target: 'self', mods: { defense: 20 } },
+      { when: { hpBelow: 50 }, target: 'self', flags: ['sureDa'] },
+    ]);
+    const unclear = passive('When the moon is full: 20% boost to DEF. 30% boost to ATK. Upon dodging: Gain Charge Bar +20%.');
+    assert.deepEqual(unclear.traits.map(({ on }) => on), ['dodged']);
+    assert.equal(unclear.unread.length, 2);
+  });
+
+  it('一句里的几项分开读；句尾的条件、对象管的是整句', () => {
+    const { traits, unread } = passive('30% boost to DEF, guaranteed triple attacks, and a strange glow.');
+    assert.deepEqual(traits, [{ target: 'self', mods: { defense: 30 } }]);
+    assert.equal(unread.length, 1);
+    assert.deepEqual(traitsOf('Guaranteed double attacks and 30% boost to DEF when HP is 50% or below.'), [
+      { when: { hpBelow: 50 }, target: 'self', flags: ['sureDa'] },
+      { when: { hpBelow: 50 }, target: 'self', mods: { defense: 30 } },
+    ]);
+    assert.deepEqual(traitsOf('Guaranteed double attacks and 30% boost to DEF while the moon is full.'), []);
+    // 会越来越多的不是固定的加成。
+    assert.deepEqual(traitsOf("+3% boost to Fire allies' ATK (Max: 30% at 10 turns)."), []);
+  });
+
+  it('带数值的常驻作用：乱击几段、单次伤害的上限', () => {
+    assert.deepEqual(traitsOf('Normal attacks deal 3-hit damage to random foes. Cap Water damage taken at 5,000 per hit. Amplify C.A. damage by 20% (Multiplier: Damage Amplification).'), [
+      { target: 'self', flags: ['flurry'], value: 3 },
+      { target: 'self', flags: ['takenCap'], value: 5_000, element: 'water' },
+      { target: 'self', mods: { caAmplify: 20 } },
+    ]);
+  });
+
+  it('奥义连锁和 FC：有名字的连锁是 4 次以上的；FC 的性能给全队', () => {
+    assert.deepEqual(traitsOf('Upon the chain burst Prominence Flare (Fire-elemental chain burst of 4 or more chains) or activating a Fated Chain: Gain Charge Bar +10%.').map(({ on, when }) => [on, when]), [
+      ['chain', { chains: 4 }],
+      ['fatalChain', undefined],
+    ]);
+    assert.deepEqual(traitsOf('Party has a maximum Fated Chain bar limit of 200%. 100% boost to Fated Chain specs.'), [
+      { target: 'party', mods: { gaugeMax: 100 } },
+      { target: 'party', mods: { fatalDamage: 100, fatalTurns: 1 } },
+    ]);
+  });
 });
 
 describe('武器技能', () => {
