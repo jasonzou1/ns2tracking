@@ -54,7 +54,9 @@ const TABS = [
 ];
 
 const buttons = TABS.map((tab) => h('button', { type: 'button', title: tab.title, onclick: () => open(tab) }, tab.label));
-document.querySelector('nav').append(...buttons);
+/** 练习场要宽一点的地方，开在新的标签页里。 */
+const practice = h('a', { className: 'button', href: '../practice/index.html', target: '_blank', title: '练习场：不连游戏，用任何角色、武器盘、召唤石和 Boss 打一场（开在新标签页）' }, '练习');
+document.querySelector('nav').append(...buttons, practice);
 
 function open(tab) {
   buttons.forEach((button, i) => (button.ariaCurrent = String(TABS[i] === tab)));

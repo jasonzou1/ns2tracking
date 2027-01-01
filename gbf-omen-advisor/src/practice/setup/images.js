@@ -7,6 +7,16 @@ import { button, controls, detail, pager } from '../../panel/pages/parts.js';
 
 const PER_PAGE = 48;
 
+/** 打不开的文件存进去只会显示成一个破图标，先试一下。 @param {Blob} file */
+const isPicture = async (file) => {
+  try {
+    (await createImageBitmap(file)).close();
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 /** @param {keyof typeof IMAGE_KINDS} kind @param {string} id */
 export function imagePicker(app, ui, kind, id) {
   const key = faceKey(kind, id);
@@ -33,9 +43,9 @@ export function imagePicker(app, ui, kind, id) {
     accept: 'image/*',
     onchange: async () => {
       const [file] = input.files;
-      const picture = file && (await app.pictures.addOwn(file));
-      if (picture) set(picture);
-      else problem.textContent = '这个文件不是图片。';
+      if (!file) return;
+      if (await isPicture(file)) set(await app.pictures.addOwn(file));
+      else problem.textContent = '这个文件打不开，不是图片。';
     },
   });
   return h('div', {}, controls(h('label', { className: 'button file' }, '用自己的图片文件', input), faces[key] && button('恢复自动', 'image-auto', () => set(null))), problem, holder);

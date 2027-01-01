@@ -18,6 +18,8 @@ npm test
 
 `src/core/` 里全是普通的函数，不碰浏览器，所以能直接在 Node 里测试。
 
+练习场不走这条路：它只从 `chrome.storage` 里读后台存好的角色和编队，自己的编队存在 `practice` 里，图片和资料包存在 IndexedDB 里。规则和假设见[练习场是怎么算的](practice.md)，还没做完的见 [todo.md](todo.md)。
+
 ## 更新资料
 
 | 想改什么 | 改哪里 |
@@ -27,6 +29,8 @@ npm test
 | 角色、武器、召唤石、武器技能的数值 | 不要手改 `src/data/wiki/` 里的文件，重新生成，见下面 |
 | 武器技能各档叫什么、怎么叠加 | `src/core/damage/skill-kinds.js` |
 | 角色的日文名 | `src/data/japanese-names.js` |
+| 练习场里 Boss 的属性、CT、普攻、特殊机制 | `src/data/boss-profiles.js`，写法和[资料包](practice-pack.md)一样。数值是假设的要写进 `notes` |
+| 练习场里有哪些状态、各有什么用 | `src/core/practice/status-book.js` |
 
 这些资料由四份表格生成，栏位和 gbf.wiki 页面上的一样，只更新其中几份也可以：
 
@@ -66,13 +70,15 @@ src/core/damage/           伤害计算：公式、上限、多回合模拟、�
 src/core/library/          资料库：读懂英文说明、和游戏里的角色对上号
 src/core/pages/            战斗以外的页面，每种资料一个文件，index.js 是总表
 src/core/record/           战斗记录：每回合做了什么、每个人打了多少
-src/core/practice/         练习场的战斗引擎（还没有界面）
-src/core/cache/            从浏览器的缓存文件里找游戏图片（给练习场用，还没有界面）
+src/core/practice/         练习场：资料格式、编队、提示、文字说明
+src/core/practice/battle/  练习场的战斗引擎：给它编队和种子，一条指令得出下一个战况
+src/core/cache/            从浏览器的缓存文件里找游戏图片
 src/data/bosses/           各 Boss 的攻略
 src/data/wiki/             角色、武器、召唤石的资料，整理自 gbf.wiki
 src/data/                  防御值、武器技能、神器技能、日文名等
 src/panel/                 侧边栏：panel.js 是入口，render*.js 是战斗页
 src/panel/calculator/      计算页
 src/panel/pages/           其余各页
+src/practice/              练习场的页面：setup/ 是编队，battle/ 是战斗，materials.js 导入图片和资料包
 tools/build-library.mjs    由表格生成 src/data/wiki/
 ```

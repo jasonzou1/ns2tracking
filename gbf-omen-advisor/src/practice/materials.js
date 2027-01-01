@@ -1,11 +1,13 @@
 /**
  * 素材和资料：导入游戏的图片、导入和导出资料包，看看资料库里有多少东西。
  */
+import { IMAGE_LABELS } from '../core/cache/image-key.js';
+import { CUSTOM } from '../core/practice/faces.js';
 import { SAMPLE_PACK } from '../data/practice-samples.js';
 import { card, h, replaceContent } from '../panel/dom.js';
 import { button, controls, detail, downloadLink, facts, filePicker, note, riskyButton } from '../panel/pages/parts.js';
 
-const IMAGE_LABELS = { npc: '角色', leader: '主角', weapon: '武器', summon: '召唤石', enemy: '敌人', ability: '技能图标', status: '状态图标', skill: '武器技能图标', background: '战斗背景', custom: '自己的图片' };
+const LABELS = { ...IMAGE_LABELS, [CUSTOM]: '自己的图片' };
 
 /* ---------- 选中的文件 ---------- */
 
@@ -49,11 +51,13 @@ export function openMaterials(app) {
     render();
     try {
       const files = await read();
+      let isEmpty = true;
       await app.pictures.importFrom(files, ({ seen, found, saved, broken }) => {
+        isEmpty = found === 0;
         status = `看过 ${seen} 项，找到 ${found} 张用得到的图，新存了 ${saved} 张${broken > 0 ? `，${broken} 处读不出来` : ''}。`;
         line.textContent = status;
       });
-      if (app.pictures.index && status.startsWith('看过 0')) status = '这里面没有认得的缓存文件或者图片。看看是不是选错了文件夹。';
+      if (isEmpty) status += '看看是不是选错了文件夹，或者还没在游戏里看过这些图。';
     } catch (error) {
       status = `没能读完：${error?.message ?? error}`;
     }
@@ -96,7 +100,7 @@ export function openMaterials(app) {
       ),
       zone,
       line,
-      Object.keys(counts).length > 0 && [facts(Object.entries(IMAGE_LABELS).flatMap(([kind, label]) => (counts[kind] ? [[label, counts[kind]]] : []))), controls(riskyButton('清空图片', 'images-clear', async () => (await app.pictures.clear(), (status = ''), render())))],
+      Object.keys(counts).length > 0 && [facts(Object.entries(LABELS).flatMap(([kind, label]) => (counts[kind] ? [[label, counts[kind]]] : []))), controls(riskyButton('清空图片', 'images-clear', async () => (await app.pictures.clear(), (status = ''), render())))],
       detail('普通的图片文件夹也可以，只要文件名是游戏的编号，例如 3040036000_01.jpg。图片的版权属于游戏公司，只存在这台电脑上，请不要传给别人。'),
     );
   }

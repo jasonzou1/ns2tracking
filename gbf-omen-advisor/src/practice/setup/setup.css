@@ -181,7 +181,8 @@
 
 .bench .slot {
   display: grid;
-  grid-template-columns: 54px 1fr;
+  grid-template-columns: 54px minmax(0, 1fr);
+  gap: 0 8px;
   text-align: left;
 }
 
