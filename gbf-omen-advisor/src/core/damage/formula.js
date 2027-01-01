@@ -13,6 +13,9 @@ const MULTIPLIED = [
   'magna',
   'magnaStamina',
   'magnaEnmity',
+  'odious',
+  'odiousStamina',
+  'odiousEnmity',
   'ex',
   'exStamina',
   'exEnmity',
@@ -42,7 +45,7 @@ const factor = (percent) => 1 + percent / 100;
 export function hitBeforeCap({ attack, bonuses, matchup, defense, defenseDown = 0 }) {
   const multiplier = MULTIPLIED.reduce((product, key) => product * factor(bonuses[key] ?? 0), 1);
   const element = factor((bonuses.element ?? 0) + MATCHUPS[matchup]);
-  const actualDefense = defense * factor(-Math.min(defenseDown, MAX_DEFENSE_DOWN));
+  const actualDefense = defense * factor(-Math.min(defenseDown, MAX_DEFENSE_DOWN)) * factor(-(bonuses.ignoreDefense ?? 0));
   return (Math.ceil(attack / 10) * 10 * multiplier * element) / actualDefense;
 }
 
@@ -66,9 +69,9 @@ export function hitBeforeCap({ attack, bonuses, matchup, defense, defenseDown = 
  */
 export function strikeDamage({ raw, curve, capUp = 0, amplify = 0, supplement = 0, supplementFirst = false, echo = 0 }, roll = 1) {
   const dealt = attenuate(raw * roll, curve, capUp / 100);
-  if (supplementFirst) return Math.ceil((dealt + supplement) * factor(amplify));
   const boosted = dealt * factor(amplify);
-  return Math.ceil(boosted + supplement) + (echo > 0 ? Math.ceil((boosted * echo) / 100) : 0);
+  const total = supplementFirst ? (dealt + supplement) * factor(amplify) : boosted + supplement;
+  return Math.ceil(total) + (echo > 0 ? Math.ceil((boosted * echo) / 100) : 0);
 }
 
 /** `strikeDamage` 的反函数：打出这么多伤害，衰减之前是多少。不含追击和随机浮动。 */
@@ -100,9 +103,9 @@ export const chainCap = (count) => softCap(CHAINS[Math.min(count, MAX_CHAIN)].cu
  * 连锁没有随机浮动，属性只看有利不利，普通的上限提升对它也不起作用。
  * @param {number[]} chargeAttacks 这回合按顺序打出的奥义伤害
  */
-export function chainDamage(chargeAttacks, matchup, { capUp = 0, damageUp = 0 } = {}) {
+export function chainDamage(chargeAttacks, matchup, { capUp = 0, damageUp = 0, amplify = 0 } = {}) {
   const chain = CHAINS[Math.min(chargeAttacks.length, MAX_CHAIN)];
   if (!chain) return 0;
   const total = chargeAttacks.slice(0, MAX_CHAIN).reduce((sum, value) => sum + value, 0);
-  return Math.ceil(attenuate(total * chain.share * factor(MATCHUPS[matchup]) * factor(damageUp), chain.curve, capUp / 100));
+  return Math.ceil(attenuate(total * chain.share * factor(MATCHUPS[matchup]) * factor(damageUp), chain.curve, capUp / 100) * factor(amplify));
 }

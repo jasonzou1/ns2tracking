@@ -2,9 +2,10 @@
  * 编队左边下半部分：合计、开局设定、存下来的编队，以及不排武器时直接填的合计。
  */
 import { BONUSES, GROUPS } from '../../core/damage/bonuses.js';
+import { SKILL_LEVELS } from '../../core/damage/weapon-skills.js';
 import { ELEMENTS, REAL_ELEMENTS } from '../../core/elements.js';
+import { AUTO_LEVEL } from '../../core/practice/grid.js';
 import { viewTeam } from '../../core/practice/preview.js';
-import { SKILL_LEVELS } from '../../data/weapon-skills.js';
 import { card, foldable, h } from '../../panel/dom.js';
 import { button, choose, controls, detail, field, riskyButton } from '../../panel/pages/parts.js';
 import { elementBadge, numberField, row } from '../parts.js';
@@ -62,12 +63,14 @@ export function sumCard(app, ui, team) {
     members.length > 0 && detail('灰色的是算出来的，和游戏里显示的不一样时，直接填上游戏里的数。'),
     bonuses.length > 0 && [
       h('h3', {}, '主角吃到的加成'),
-      h('dl', { className: 'bonuses' }, bonuses.map(({ label, text, half, isMax }) => h('div', {}, h('dt', {}, label), h('dd', {}, text, isMax && h('small', { title: '已经到上限' }, '满'), half && h('small', {}, `半血 ${half}`))))),
+      h('dl', { className: 'bonuses' }, bonuses.map(({ label, text, half, late, isMax }) => h('div', {}, h('dt', {}, label), h('dd', {}, text, isMax && h('small', { title: '已经到上限' }, '满'), half && h('small', {}, `半血 ${half}`), late && h('small', { title: '打了很多回合之后' }, `后期 ${late}`))))),
     ],
   );
 }
 
 /* ---------- 开局设定 ---------- */
+
+const LEVELS = [[AUTO_LEVEL, '练满时的'], ...SKILL_LEVELS.map((level) => [String(level), String(level)])];
 
 const PERCENTS = [
   ['foeHpPercent', '敌人从多少 HP 开始', { min: 1, max: 100 }],
@@ -87,7 +90,7 @@ export function optionsCard(app, ui, team) {
       PERCENTS.map(([key, label, range, hint]) => row(`${label}（%）`, numberField(label, `option:${key}`, { value: options[key], ...range }, set((value) => (options[key] = value))), hint)),
       [['green', '绿药水'], ['blue', '蓝药水']].map(([kind, label]) => row(label, numberField(label, `potion:${kind}`, { value: options.potions[kind], max: 99, step: 1 }, set((value) => (options.potions[kind] = value))))),
       row('一回合当作几秒', numberField('一回合当作几秒', 'option:turnSeconds', { value: options.turnSeconds, min: 1, max: 180 }, set((value) => (options.turnSeconds = value))), '弱体按秒写的，换成回合用'),
-      team.grid === 'weapons' && row('武器技能等级', choose('武器技能等级', 'skillLevel', SKILL_LEVELS.map((level) => [String(level), String(level)]), String(team.skillLevel), (level) => ui.edit((next) => (next.skillLevel = Number(level)))), '只影响资料库里的武器'),
+      team.grid === 'weapons' && row('武器技能等级', choose('武器技能等级', 'skillLevel', LEVELS, String(team.skillLevel), (level) => ui.edit((next) => (next.skillLevel = level === AUTO_LEVEL ? level : Number(level)))), '只影响资料库里的武器'),
     ),
   );
 }

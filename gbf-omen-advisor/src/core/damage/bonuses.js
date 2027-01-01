@@ -26,14 +26,18 @@ export const GROUPS = {
 export const BONUSES = {
   normal: { group: 'power', label: '通常攻刃', original: '攻刃', hint: '战斗里普通的「攻击 UP」也加在这一项' },
   magna: { group: 'power', label: '方阵攻刃', original: '方陣攻刃' },
+  odious: { group: 'power', label: '禁祸攻刃', original: '禁禍武器の攻刃', hint: '禁祸武器（Taboo）的攻刃，当作单独的乘区' },
   ex: { group: 'power', label: 'EX 攻刃', original: 'EX攻刃' },
   element: { group: 'power', label: '属性攻击', original: '属性攻撃力', hint: '召唤石的属性攻击加护、进境、属性攻击 UP' },
   others: { group: 'power', label: '其他独立乘区', original: '別枠', hint: '写明「别枠乘算」的攻击加成' },
+  ignoreDefense: { group: 'power', label: '无视防御', original: '防御無視', limit: 30, hint: '和敌人身上的防御 DOWN 分开算，不占 50% 的上限' },
 
   normalStamina: { group: 'hp', label: '通常浑身', original: '渾身' },
   normalEnmity: { group: 'hp', label: '通常背水', original: '背水', limit: 800 },
   magnaStamina: { group: 'hp', label: '方阵浑身', original: '方陣渾身' },
   magnaEnmity: { group: 'hp', label: '方阵背水', original: '方陣背水', limit: 800 },
+  odiousStamina: { group: 'hp', label: '禁祸浑身', original: '禁禍武器の渾身' },
+  odiousEnmity: { group: 'hp', label: '禁祸背水', original: '禁禍武器の背水', limit: 800 },
   exStamina: { group: 'hp', label: 'EX 浑身', original: 'EX渾身' },
   exEnmity: { group: 'hp', label: 'EX 背水', original: 'EX背水' },
 
@@ -43,6 +47,7 @@ export const BONUSES = {
   echo: { group: 'multi', label: '追击', original: '追撃', limit: 50 },
 
   cap: { group: 'cap', label: '伤害上限', original: 'ダメージ上限', limit: 20 },
+  specialCap: { group: 'cap', label: '特殊伤害上限', original: '特殊ダメージ上限', limit: 20, hint: '和上面的伤害上限分开叠' },
   attackCap: { group: 'cap', label: '普攻上限', original: '通常攻撃ダメージ上限', limit: 20 },
   amplify: { group: 'cap', label: '与伤提升', original: '与ダメージUP', hint: '在上限之后再乘，例如天司武器' },
   attackAmplify: { group: 'cap', label: '普攻与伤提升', original: '通常攻撃与ダメージ上昇', limit: 30 },
@@ -51,8 +56,10 @@ export const BONUSES = {
 
   caDamage: { group: 'charge', label: '奥义伤害', original: '奥義ダメージ', limit: 120 },
   caCap: { group: 'charge', label: '奥义上限', original: '奥義ダメージ上限', limit: 100 },
+  specialCaCap: { group: 'charge', label: '特殊奥义上限', original: '奥義特殊ダメージ上限', limit: 30, hint: '和上面的奥义上限分开叠' },
   caAmplify: { group: 'charge', label: '奥义与伤提升', original: '奥義与ダメージUP' },
   caSupplement: { group: 'charge', label: '奥义与伤加算', original: '奥義与ダメージ上昇', limit: 1_000_000, isFlat: true },
+  chainAmplify: { group: 'charge', label: '奥义连锁的与伤', original: '奥義連鎖の与ダメージ' },
   chainDamage: { group: 'charge', label: '连锁伤害', original: 'チェインバーストダメージ', limit: 120 },
   chainCap: { group: 'charge', label: '连锁上限', original: 'チェインバーストダメージ上限', limit: 100 },
 

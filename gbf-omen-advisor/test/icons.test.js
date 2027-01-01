@@ -8,7 +8,7 @@ describe('按文件名认武器技能的图标', () => {
     const seen = {
       '01_icon_might_01.png': 'normal',
       '01_icon_might_03.png': 'ex',
-      '01_icon_might_04.png': 'others',
+      '01_icon_might_04.png': 'odious',
       '01_icon_stamina_01.png': 'normalStamina',
       '01_icon_e_atk_02.png': 'element',
       '01_icon_da_rate.png': 'da',
@@ -24,6 +24,7 @@ describe('按文件名认武器技能的图标', () => {
     const similar = {
       'enmity_02': 'magnaEnmity',
       'stamina_03': 'exStamina',
+      'enmity_04': 'odiousEnmity',
       'normal_dmg_cap': 'attackCap',
       'dmg_cap': 'cap',
       'ca_dmg_cap': 'caCap',
@@ -51,8 +52,8 @@ describe('按文件名认武器技能的图标', () => {
   });
 
   it('同一项的几个数值相加，独立乘区相乘', () => {
-    const pair = (name, a, b) => readEffects([{ icon: `01_icon_${name}.png`, value: a }, { icon: `02_icon_${name}.png`, value: b }], {}).weapons;
+    const pair = (name, a, b, icons = {}) => readEffects([{ icon: `01_icon_${name}.png`, value: a }, { icon: `02_icon_${name}.png`, value: b }], icons).weapons;
     assert.deepEqual(pair('da_rate', 18, 7), { da: 25 });
-    assert.equal(Math.round(pair('might_04', 50, 20).others), 80);
+    assert.equal(Math.round(pair('x', 50, 20, { '01_icon_x.png': 'others', '02_icon_x.png': 'others' }).others), 80);
   });
 });

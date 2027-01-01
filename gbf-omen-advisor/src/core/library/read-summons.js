@@ -7,16 +7,16 @@ import { REAL_ELEMENTS } from '../elements.js';
 import { readBoosts } from './read-boosts.js';
 import { readEffects } from './read-effects.js';
 import { compact } from './read-status.js';
-import { fold, sentences, tidy, unfold } from './tokens.js';
+import { fold, groupsIn, sentences, tidy, unfold } from './tokens.js';
 
-/** 受神石、方阵加护增强的武器技能，按开头的词认属性。 */
+/** 受神石、方阵、禁祸加护增强的武器技能，按开头的词认属性。 */
 const SERIES = {
-  fire: { normal: 'Inferno', magna: 'Ironflame' },
-  water: { normal: 'Hoarfrost', magna: 'Oceansoul' },
-  earth: { normal: 'Terra', magna: 'Lifetree' },
-  wind: { normal: 'Ventosus', magna: 'Stormwyrm' },
-  light: { normal: 'Zion', magna: 'Knightcode' },
-  dark: { normal: 'Oblivion', magna: 'Mistfall' },
+  fire: { normal: 'Inferno', magna: 'Ironflame', odious: 'Taboo Doomfire' },
+  water: { normal: 'Hoarfrost', magna: 'Oceansoul', odious: 'Taboo Allowater' },
+  earth: { normal: 'Terra', magna: 'Lifetree', odious: 'Taboo Famishgold' },
+  wind: { normal: 'Ventosus', magna: 'Stormwyrm', odious: 'Taboo Dreadwind' },
+  light: { normal: 'Zion', magna: 'Knightcode', odious: 'Taboo Banelight' },
+  dark: { normal: 'Oblivion', magna: 'Mistfall', odious: 'Taboo Netherfell' },
 };
 
 const EL = REAL_ELEMENTS.join('|');
@@ -50,12 +50,12 @@ function topOf(stages, part) {
   return more ? `${base} ${/^\d/.test(more) ? 'All allies gain ' : ''}${more}` : base;
 }
 
-/** 加护的一句。 */
+/** 加护的一句。 @returns {import('../practice/grid.js').AuraLine[]|null} */
 function readAuraLine(sentence, groups) {
   const [, percent, series] = /^(\d+(?:\.\d+)?)% boost to (.+?) weapon skills$/i.exec(sentence) ?? [];
   if (series) {
     return REAL_ELEMENTS.flatMap((element) =>
-      ['normal', 'magna'].filter((kind) => new RegExp(`\\b${SERIES[element][kind]}'s?`).test(series)).map((kind) => ({ element, normal: 0, magna: 0, mods: {}, [kind]: Number(percent) })),
+      Object.entries(SERIES[element]).flatMap(([kind, head]) => (new RegExp(`\\b${head}'s?`).test(series) ? { element, [kind]: Number(percent) } : [])),
     );
   }
   const several = new RegExp(`^(.+? boost to )(?:(all)|(${EL})(?:,? (?:and )?(${EL}))+) (?:Elemental )?(ATK|HP)$`, 'i').exec(sentence);
@@ -63,10 +63,10 @@ function readAuraLine(sentence, groups) {
     const [, , all, , , stat] = several;
     const key = /hp/i.test(stat) ? 'hp' : 'element';
     const elements = all ? ['any'] : REAL_ELEMENTS.filter((element) => new RegExp(`\\b${element}\\b`, 'i').test(sentence));
-    return elements.map((element) => ({ element, normal: 0, magna: 0, mods: { [key]: Number.parseFloat(sentence) } }));
+    return elements.map((element) => ({ element, mods: { [key]: Number.parseFloat(sentence) } }));
   }
   const chain = new RegExp(`^(\\d+)% boost to (${EL}) chain burst DMG$`, 'i').exec(sentence);
-  if (chain) return [{ element: chain[2].toLowerCase(), normal: 0, magna: 0, mods: { chainDamage: Number(chain[1]) } }];
+  if (chain) return [{ element: chain[2].toLowerCase(), mods: { chainDamage: Number(chain[1]) } }];
   // 「25%/60% boost to Wind Normal ATK」：满 HP 时的数值写在后面。
   const plain = sentence.replace(/^(\d+)%\/(\d+)% /, (_, low, high) => `${Math.max(low, high)}% `).replace(/\bNormal ATK\b/g, 'ATK').replace(/\bElemental ATK\b/g, 'ATK');
   const isNormal = /\bNormal ATK\b/.test(sentence);
@@ -75,15 +75,19 @@ function readAuraLine(sentence, groups) {
   const { attack, element: share, ...mods } = read.mods;
   const strength = (attack ?? 0) + (share ?? 0);
   const element = REAL_ELEMENTS.includes(read.among) ? read.among : 'any';
-  return [{ element, normal: 0, magna: 0, mods: { ...mods, ...(strength && { [isNormal || (attack && !share) ? 'normal' : 'element']: strength }) } }];
+  return [{ element, mods: { ...mods, ...(strength && { [isNormal || (attack && !share) ? 'normal' : 'element']: strength }) } }];
 }
 
-/** @returns {{lines: object[], text: string, unread: string[]}} lines 的格式见 ../practice/pack.js 的 aura */
+/** 括号里写着还会变强的，例如禁祸石按祓除等级提升。用的是写在外面的、一定会有的数值。 */
+const GROWS = /^Boost to specs based on/i;
+
+/** @returns {{lines: import('../practice/grid.js').AuraLine[], text: string, unread: string[]}} */
 function readAura(text) {
   const { line, groups } = fold(tidy(text));
   const lines = [];
   const unread = [];
   for (const sentence of sentences(line)) {
+    unread.push(...groupsIn(sentence, groups).filter((group) => GROWS.test(group)));
     if (/^(?:⟦\d+⟧\s*)+$/.test(sentence)) continue;
     const read = readAuraLine(sentence, groups);
     if (read?.length > 0) lines.push(...read);

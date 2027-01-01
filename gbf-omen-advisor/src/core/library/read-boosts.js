@@ -18,6 +18,7 @@ const STATS = {
   'normal attack dmg cap': ['attackCap'],
   'ca dmg': ['caDamage'],
   'ca dmg cap': ['caCap'],
+  'special ca dmg cap': ['specialCaCap'],
   'skill dmg': ['skillDamage'],
   'skill dmg cap': ['skillCap'],
   'chain burst dmg': ['chainDamage'],

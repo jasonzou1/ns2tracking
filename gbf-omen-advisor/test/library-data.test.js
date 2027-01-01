@@ -64,7 +64,7 @@ describe('整理成条目', () => {
     const weapon = readRows([{ ...base, kind: 'Fist', details_json: JSON.stringify({ charge_attack: { name: 'Hit', effect: 'Massive Dark damage to a foe.' }, skills: [{ name: "Hatred's Might", effect: 'Big boost to dark allies\' ATK' }] }) }]);
     assert.equal(weapon.kind, 'weapons');
     assert.deepEqual(weapon.entries[0], {
-      id: 'Example', name: '示例', element: 'dark', hp: 1, attack: 2, kind: 'melee',
+      id: 'Example', name: '示例', element: 'dark', hp: 1, attack: 2, kind: 'melee', skillLevel: 10,
       ca: { name: 'Hit', text: 'Massive Dark damage to a foe.' }, skills: [{ name: "Hatred's Might", text: "Big boost to dark allies' ATK" }],
     });
     const summon = readRows([{ ...base, aura_text: '0★: 40% boost', call_text: 'Dark damage', details_json: '{}' }]);

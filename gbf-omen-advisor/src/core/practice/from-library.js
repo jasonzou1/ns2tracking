@@ -11,7 +11,7 @@ import { isSure, middle, usualPotency } from '../library/potencies.js';
 import { versionLabel } from '../library/source.js';
 import { slotsOf } from '../library/weapon-slots.js';
 import { ALL } from './effects.js';
-import { completeCa, completeCharacter, completeSummon } from './pack.js';
+import { completeCa, completeCharacter, completePassive, completeSummon } from './pack.js';
 import { STATUS_BOOK } from './status-book.js';
 
 /* ---------- 效果 ---------- */
@@ -120,15 +120,15 @@ export function optionsFrom({ forms, ca }, { form, version }) {
 /** 一定会有的那几组拆开，方便找出奥义本身的伤害。 */
 const open = (effects) => effects.flatMap((effect) => (effect.type === 'group' && isSure(effect, 'cas') ? open(effect.effects) : effect));
 
-/** 奥义本身是威力最大的那一下，其余的伤害算追加。 */
-function toCa({ name }, version, element) {
+/** 奥义本身是威力最大的那一下，其余的伤害算追加。 @param {object[]} [added] 武器技能另外加在奥义后面的效果 */
+function toCa({ name }, version, element, added = []) {
   if (!version) return undefined;
   const effects = open(version.effects);
   const strengthOf = (effect) => (isHit(effect) && !isFixed(effect) ? toDamage(effect, 'cas').multiplier : -1);
   const strengths = effects.map(strengthOf);
   const main = effects[strengths.indexOf(Math.max(0, ...strengths))];
   const { type: _, target: __, when, ...power } = main ? toDamage(main, 'cas', element) : { multiplier: 0, cap: typicalPotency('cas').cap };
-  return completeCa({ name: version.title ?? name, ...power, text: version.text, effects: toEffects(effects.filter((effect) => effect !== main), 'skills', element) });
+  return completeCa({ name: version.title ?? name, ...power, text: version.text, effects: toEffects([...effects.filter((effect) => effect !== main), ...added], 'skills', element) });
 }
 
 /* ---------- 技能和被动 ---------- */
@@ -218,12 +218,24 @@ export function characterFrom(entry, reading, id, [form = 0, version = 0] = []) 
 
 /* ---------- 武器 ---------- */
 
+/** 有的技能要数同系列的武器有几把：Militis 系列看名字，Epic 系列看技能。 */
+const seriesOf = ({ id }, skills) => [id.endsWith('_Militis') && 'militis', skills.some(({ parts }) => parts.some(({ type }) => type === 'Grand Epic')) && 'epic'].filter(Boolean);
+
+/** 技能里像角色的被动那样发动的部分，换成引擎认得的写法。 */
+function toGridSkill({ held, ca: _, ...skill }) {
+  if (!held) return skill;
+  const { events, traits } = splitPassives([{ name: skill.name, traits: held.traits, unread: [] }]);
+  return { ...skill, held: { passives: events.map(completePassive), traits, isMainOnly: held.isMainOnly } };
+}
+
 /** @param {number[]} options 每格技能选的是第几种 */
 export function weaponFrom(entry, reading, id, options = []) {
-  const skills = slotsOf(reading.skills).map((slot, i) => slot[options[i]] ?? slot[0]);
+  const chosen = slotsOf(reading.skills).map((slot, i) => slot[options[i]] ?? slot[0]);
+  const skills = chosen.map(toGridSkill);
   const version = reading.ca?.best;
-  const ca = version && toCa(reading.ca, version, entry.element);
-  return {
+  const bonuses = chosen.flatMap(({ ca: bonus }) => bonus ?? []);
+  const ca = version && toCa(reading.ca, version, entry.element, bonuses.flatMap(({ effects }) => effects));
+  return compact({
     id,
     name: entry.name,
     entry: entry.id,
@@ -231,9 +243,12 @@ export function weaponFrom(entry, reading, id, options = []) {
     kind: entry.kind,
     attack: entry.attack,
     hp: entry.hp,
+    skillLevel: entry.skillLevel,
+    series: seriesOf(entry, chosen),
     skills,
-    ...(ca && { ca, statuses: ownStatuses([version.own], ca) }),
-  };
+    ca,
+    statuses: ownStatuses([version?.own ?? {}, ...bonuses.map(({ own }) => own)], [ca, skills.map(({ held }) => held)]),
+  });
 }
 
 /* ---------- 召唤石 ---------- */
@@ -279,7 +294,7 @@ export function itemFrom(kind, library, entryId, id, options) {
 export function optionsOf(kind, library, entryId, [form = 0] = []) {
   const reading = library.read(kind, entryId);
   if (!reading || kind === 'summons') return [];
-  if (kind === 'weapons') return slotsOf(reading.skills).map((slot, i) => ({ label: `技能 ${i + 1}`, choices: slot.map(({ name }) => name.replace(/ \(alternate.*\)$/i, '')) }));
+  if (kind === 'weapons') return slotsOf(reading.skills).map((slot, i) => ({ label: `技能 ${i + 1}`, choices: slot.map(({ name, isGate }) => (isGate ? '还没选钥匙' : name.replace(/ \(alternate.*\)$/i, ''))) }));
   const { forms, ca } = reading;
   return [
     { label: '形态', choices: forms.map(({ label }) => label) },

@@ -3,6 +3,7 @@
  *
  * 资料是 gbf.wiki 上的表格，由玩家自己导出，见 ../../data/wiki/LICENSE.md。
  */
+import { createSpreader } from './alternates.js';
 import { arrangeSkills } from './arrange.js';
 import { readCooldown } from './cooldowns.js';
 import { baseName, matchCharacter, nameScore } from './match.js';
@@ -94,9 +95,9 @@ function readCharacter({ name, ca, skills, passives }) {
   };
 }
 
-const readWeapon = ({ name, ca, skills }) => {
+const readWeapon = ({ name, element, ca, skills }) => {
   const versions = ca ? readCa(ca.text, { name }) : [];
-  return { ca: ca && { name: ca.name, versions, best: versions.length > 0 ? bestVersion(versions) : null }, skills: skills.map(readWeaponSkill) };
+  return { ca: ca && { name: ca.name, versions, best: versions.length > 0 ? bestVersion(versions) : null }, skills: skills.map((skill) => compact({ ...readWeaponSkill(skill, element), isAlternate: skill.isAlternate })) };
 };
 
 /** 按擅长的武器起作用、和属性无关的武器，六种属性的技能是一样的，但资料里往往只有一页写全了。 */
@@ -142,8 +143,9 @@ export function createLibrary(data) {
   };
   const index = (kind) => new Map(data[kind].map((entry) => [entry.id, entry]));
   const books = { characters: index('characters'), weapons: index('weapons'), summons: index('summons') };
-  const complete = completer(data.weapons);
-  const readers = { characters: readCharacter, weapons: (weapon) => readWeapon(complete(weapon)), summons: (summon) => readSummon(summon, { name: summon.name }) };
+  const spread = createSpreader(data.weapons);
+  const complete = completer(data.weapons.map(spread));
+  const readers = { characters: readCharacter, weapons: (weapon) => readWeapon(complete(spread(weapon))), summons: (summon) => readSummon(summon, { name: summon.name }) };
 
   /** 找一件东西，没有是 null。 @param {'characters'|'weapons'|'summons'} kind */
   const find = (kind, id) => books[kind].get(id) ?? null;

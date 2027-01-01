@@ -4,8 +4,9 @@
  */
 import { BONUSES } from '../damage/bonuses.js';
 import { typicalPotency } from '../damage/infer.js';
+import { labelOf, skillList } from '../damage/skill-kinds.js';
+import { SKILL_LEVELS } from '../damage/weapon-skills.js';
 import { toGuideBoss } from '../../data/library.js';
-import { SKILL_LEVELS, WEAPON_SKILLS } from '../../data/weapon-skills.js';
 import { conditionRule, foeWhenRule, levelRule, whenRule } from './conditions.js';
 import { effectRule, POWER_FIELDS, UNIT_EVENTS } from './effects.js';
 import { REAL_ELEMENTS } from '../elements.js';
@@ -25,13 +26,7 @@ const percent = number({ min: 0, max: 100 });
 const effects = optional(list(effectRule), []);
 /** 图片：缓存图片的键（`npc/m/3040036000_01`），省略时按编号自动找。 */
 const image = optional(text);
-/** 哪些项目加多少，键是 bonuses.js 的加成，或者 hp。 */
-const mods = record((value, at, report) => {
-  const key = /「([^」]+)」$/.exec(at)?.[1];
-  if (key !== 'hp' && !BONUSES[key]) report(at, `没有这种加成，可以用：hp、${Object.keys(BONUSES).join('、')}`);
-  return number()(value, at, report);
-});
-/** 状态和被动改变哪些数值，键是 EXTRA_MODS 或者 bonuses.js 的加成。 */
+/** 改变哪些数值，键是 EXTRA_MODS 或者 bonuses.js 的加成。 */
 const changes = record((value, at, report) => {
   const key = /「([^」]+)」$/.exec(at)?.[1];
   if (!EXTRA_MODS[key] && !BONUSES[key]) report(at, `没有这个项目，可以用：${[...Object.keys(EXTRA_MODS), ...Object.keys(BONUSES)].join('、')}`);
@@ -133,14 +128,25 @@ const character = object({
 
 /* ---------- 武器和召唤石 ---------- */
 
+/** 现成的武器技能，编号有两百多个，写错时只列出名字相近的。 */
+const weaponSkillId = (value, at, report) => {
+  if (skillList().has(value)) return value;
+  const words = new Set(String(value).split('-'));
+  const likeness = (id) => id.split('-').filter((word) => words.has(word)).length;
+  const near = [...skillList().keys()].filter((id) => likeness(id) > 0).sort((a, b) => likeness(b) - likeness(a));
+  report(at, `没有「${value}」这种武器技能${near.length > 0 ? `，相近的有：${near.slice(0, 8).join('、')}` : ''}`);
+  return value;
+};
+
 /** 用现成的武器技能（use），或者自己写加多少（mods）。 */
 const weaponSkill = object({
   name: optional(text),
-  use: optional(oneOf(WEAPON_SKILLS.map(({ id }) => id))),
+  text: optional(text),
+  use: optional(weaponSkillId),
   level: optional(oneOf(SKILL_LEVELS), 15),
-  /** 受哪种加护增强：神石（normal）或方阵（magna）。 */
-  aura: optional(oneOf(['normal', 'magna'])),
-  mods: optional(mods),
+  /** 自己写的加成受哪种加护增强：神石（normal）、方阵（magna）或禁祸（odious）。 */
+  aura: optional(oneOf(['normal', 'magna', 'odious'])),
+  mods: optional(changes),
 });
 
 const weapon = object({
@@ -149,6 +155,8 @@ const weapon = object({
   element: oneOf(REAL_ELEMENTS),
   /** 哪一种武器，写法见 effects.js 的 AMONG。拿在主手时，主角就当作擅长它。 */
   kind: optional(text),
+  /** 属于哪个系列，有的武器技能要数同系列的有几把。 */
+  series: optional(list(oneOf(['militis', 'epic']))),
   attack: optional(positive, 2_500),
   hp: optional(positive, 200),
   skills: optional(list(weaponSkill), []),
@@ -157,12 +165,13 @@ const weapon = object({
   image,
 });
 
-/** 加护：normal、magna 是增强武器技能多少，mods 是直接加多少。 */
+/** 加护：normal、magna、odious 是增强那一系的武器技能多少，mods 是直接加多少。 */
 const aura = object({
   element: optional(oneOf([...REAL_ELEMENTS, 'any']), 'any'),
-  normal: optional(positive, 0),
-  magna: optional(positive, 0),
-  mods: optional(mods, {}),
+  normal: optional(positive),
+  magna: optional(positive),
+  odious: optional(positive),
+  mods: optional(changes),
 });
 
 const summon = object({
@@ -502,15 +511,16 @@ function crossCheck(value, problems) {
 
 /* ---------- 补上没写的 ---------- */
 
-/** 没写倍率、上限的伤害，按常见的算。 */
-function fillPotency(effect) {
-  if (effect.type !== 'damage' || [effect.amount, effect.maxHp, effect.currentHp].some((value) => value !== undefined)) return effect;
-  const typical = typicalPotency('skills', effect.hits);
+/** 没写打几下的伤害打一下；没写倍率、上限的，按常见的算。 */
+function fillDamage({ hits = 1, ...rest }) {
+  const effect = { ...rest, hits };
+  if ([effect.amount, effect.maxHp, effect.currentHp].some((value) => value !== undefined)) return effect;
+  const typical = typicalPotency('skills', hits);
   return { ...effect, multiplier: effect.multiplier ?? typical.multiplier, cap: effect.cap ?? typical.cap, ...(effect.multiplier === undefined && { isGuess: true }) };
 }
 
 /** 一组效果里的也要补。 */
-const fill = (effect) => (effect.effects ? { ...effect, effects: effect.effects.map(fill) } : fillPotency(effect));
+const fill = (effect) => (effect.effects ? { ...effect, effects: effect.effects.map(fill) } : effect.type === 'damage' ? fillDamage(effect) : effect);
 
 /** 有 effects 就用，没有就按说明文字推测。 */
 const effectsOf = ({ effects: written, text: words }, iconType) => (written ?? (words ? readSkillText(words, iconType) : [])).map(fill);
@@ -530,6 +540,8 @@ export function completeCa({ name = '奥义', multiplier, cap, hits = 1, element
   return { name, ...Object.fromEntries(Object.entries(power).filter(([, value]) => value !== undefined)), effects: extra, ...(rest.text && { text: rest.text }) };
 }
 
+export const completePassive = (entry) => ({ ...entry, limit: entry.limit ?? {}, effects: entry.effects.map(fill) });
+
 export const completeCharacter = ({ ca, skills = [], passives = [], ...rest }) => ({
   da: 7,
   ta: 3,
@@ -541,8 +553,18 @@ export const completeCharacter = ({ ca, skills = [], passives = [], ...rest }) =
   ...rest,
   ca: completeCa(ca),
   skills: skills.map(completeSkill),
-  passives: passives.map((entry) => ({ ...entry, limit: entry.limit ?? {}, effects: entry.effects.map(fill) })),
+  passives: passives.map(completePassive),
 });
+
+/** 武器技能换成 grid.js 用的样子：现成的照表，自己写的是固定的数值。 */
+function completeGridSkill({ use, level, aura: kind = null, mods, name = use && labelOf(skillList().get(use)), text: words = '' }) {
+  const parts = [];
+  if (use) parts.push({ ...skillList().get(use), level });
+  if (mods) parts.push({ type: name ?? '自定义', aura: kind, gains: Object.entries(mods).map(([key, value]) => ({ key, value })), level });
+  return { name: name ?? '', text: words, parts, unread: [] };
+}
+
+export const completeWeapon = ({ ca, skills = [], ...rest }) => ({ ...rest, skills: skills.map(completeGridSkill), ...(ca && { ca: completeCa(ca) }) });
 
 export function completeSummon({ call, ...rest }) {
   const effects = call.effects ?? (call.text ? readCallText(call.text) : [{ type: 'damage', target: 'foes', hits: 1, element: rest.element }]);
@@ -563,7 +585,7 @@ export function readPack(json) {
     pack: {
       ...value,
       characters: value.characters.map(completeCharacter),
-      weapons: value.weapons.map(({ ca, ...rest }) => ({ ...rest, ...(ca && { ca: completeCa(ca) }) })),
+      weapons: value.weapons.map(completeWeapon),
       summons: value.summons.map(completeSummon),
       bosses: value.bosses.map(({ omens, name, names = [name], ...rest }) => ({
         ...rest,

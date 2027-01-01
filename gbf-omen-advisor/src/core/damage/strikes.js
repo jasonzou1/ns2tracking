@@ -7,7 +7,7 @@ import { CURVES, curveFor } from './curves.js';
 
 const factor = (percent) => 1 + percent / 100;
 /** 两个互相独立的加成合成一个百分比。 */
-const compound = (a, b) => a + b + (a * b) / 100;
+export const compound = (a, b) => a + b + (a * b) / 100;
 
 /**
  * @typedef {import('./formula.js').Strike} Strike
@@ -22,17 +22,17 @@ const compound = (a, b) => a + b + (a * b) / 100;
 
 /** 普攻一下。 @returns {Strike} */
 export function normalStrike(raw, /** @type {Totals} */ bonuses) {
-  const { cap = 0, attackCap = 0, amplify = 0, attackAmplify = 0, supplement = 0, attackSupplement = 0, echo = 0 } = bonuses;
-  return { raw, curve: CURVES.attack, capUp: cap + attackCap, amplify: compound(amplify, attackAmplify), supplement: supplement + attackSupplement, echo };
+  const { cap = 0, specialCap = 0, attackCap = 0, amplify = 0, attackAmplify = 0, supplement = 0, attackSupplement = 0, echo = 0 } = bonuses;
+  return { raw, curve: CURVES.attack, capUp: cap + specialCap + attackCap, amplify: compound(amplify, attackAmplify), supplement: supplement + attackSupplement, echo };
 }
 
 /** 奥义一次。 @returns {Strike} */
 export function chargeStrike(raw, /** @type {Potency} */ { multiplier, cap }, /** @type {Totals} */ bonuses) {
-  const { cap: capUp = 0, amplify = 0, caAmplify = 0, supplement = 0, caDamage = 0, caCap = 0, caSupplement = 0 } = bonuses;
+  const { cap: capUp = 0, specialCap = 0, amplify = 0, caAmplify = 0, supplement = 0, caDamage = 0, caCap = 0, specialCaCap = 0, caSupplement = 0 } = bonuses;
   return {
     raw: (raw * multiplier * factor(caDamage)) / 100,
     curve: curveFor('ca', cap),
-    capUp: capUp + caCap,
+    capUp: capUp + specialCap + caCap + specialCaCap,
     amplify: compound(amplify, caAmplify),
     supplement: supplement + caSupplement,
     supplementFirst: true,
@@ -41,11 +41,11 @@ export function chargeStrike(raw, /** @type {Potency} */ { multiplier, cap }, /*
 
 /** 技能一下。打好几下的技能，每一下各自衰减。 @returns {Strike} */
 export function skillStrike(raw, /** @type {Potency} */ { multiplier, cap }, /** @type {Totals} */ bonuses) {
-  const { cap: capUp = 0, amplify = 0, skillAmplify = 0, supplement = 0, skillDamage = 0, skillCap = 0, skillSupplement = 0 } = bonuses;
+  const { cap: capUp = 0, specialCap = 0, amplify = 0, skillAmplify = 0, supplement = 0, skillDamage = 0, skillCap = 0, skillSupplement = 0 } = bonuses;
   return {
     raw: (raw * multiplier * factor(skillDamage)) / 100,
     curve: curveFor('skill', cap),
-    capUp: capUp + skillCap,
+    capUp: capUp + specialCap + skillCap,
     amplify: compound(amplify, skillAmplify),
     supplement: supplement + skillSupplement,
     supplementFirst: true,

@@ -414,7 +414,7 @@ function readActivate(what, groups, reader) {
 
 /* ---------- 句子 → 效果 ---------- */
 
-const CLAUSE = / to (?=(?:gain|deal|activate|inflict|end cooldown|also gain)\b)|,? (?:and|then) (?=(?:also |immediately |instantly )*(?:removes?|gains?|inflicts?|grants?|raises?|lowers?|restores?|ends? cooldown|extends?|instantly|activates?|deals?|performs?|\d+-turn cut|consumes?|resets?)\b)|, (?=(?:removes?|gains?|inflicts?|grants?|raises?|restores?|ends? cooldown|activates?) )/i;
+const CLAUSE = /(?<=^[^:]*\bDMG to (?:a|all|random) foes?\b[^:]*) \/ (?=\D)| to (?=(?:gain|deal|activate|inflict|end cooldown|also gain)\b)|,? (?:and|then) (?=(?:also |immediately |instantly )*(?:removes?|gains?|inflicts?|grants?|raises?|lowers?|restores?|ends? cooldown|extends?|instantly|activates?|deals?|performs?|\d+-turn cut|consumes?|resets?)\b)|, (?=(?:removes?|gains?|inflicts?|grants?|raises?|restores?|ends? cooldown|activates?) )/i;
 
 /** 一句话，没有条件。 @returns {object[]} */
 function readStatement(sentence, groups, reader) {
@@ -449,6 +449,8 @@ const MARKS = [
   [/^linked skill|^shares? cooldown/i, 'linked'],
   [/^skill changes? to /i, 'switches'],
   [/^can now be recast|^can be cast again/i, 'again'],
+  // 升级之后只是换了名字，效果写在别的句子里。
+  [/^upgraded at [\w★ ]+ to:? [^%\d]+(?:; upgraded at [\w★ ]+ to:? [^%\d]+)?$/i, null],
   [/^(?:local status effect|verification needed|does(?:n't| not) consume charge bar|stackable|max: \d+|note:.*|warning|effect ends|duration: .*|can(?:'t|not) be removed)$/i, null],
 ];
 

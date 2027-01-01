@@ -24,14 +24,14 @@ npm test
 | --- | --- |
 | Boss 的预兆、应对、译名 | `src/data/bosses/`，写法见 `src/data/notation.js` 开头的说明。测试会检查每一条的格式，并确认它在对应的局面里认得出来 |
 | 敌人的防御值 | `src/data/boss-defense.js` |
-| 武器技能的数值 | `src/data/weapon-skills.js` |
-| 角色、武器、召唤石 | 不要手改 `src/data/wiki/` 里的文件，重新生成，见下面 |
+| 角色、武器、召唤石、武器技能的数值 | 不要手改 `src/data/wiki/` 里的文件，重新生成，见下面 |
+| 武器技能各档叫什么、怎么叠加 | `src/core/damage/skill-kinds.js` |
 | 角色的日文名 | `src/data/japanese-names.js` |
 
-角色、武器、召唤石由三份表格生成，栏位和 gbf.wiki 页面上的一样：
+这些资料由四份表格生成，栏位和 gbf.wiki 页面上的一样，只更新其中几份也可以：
 
 ```bash
-node tools/build-library.mjs characters.csv weapons.csv summons.csv
+node tools/build-library.mjs characters.csv weapons.csv summons.csv weapon_skill_multipliers.csv
 ```
 
 它会列出看着不对的地方（比如 HP 里混进了脚注的编号）。每个条目占一行，看改动就知道更新了什么。许可见 [`src/data/wiki/LICENSE.md`](../src/data/wiki/LICENSE.md)。

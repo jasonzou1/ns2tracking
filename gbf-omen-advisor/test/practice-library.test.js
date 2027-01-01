@@ -79,6 +79,14 @@ describe('练习场：资料库的东西都能上场', () => {
     });
   }
 
+  it('每个伤害效果都有打几下：说明里没写次数的是一下', () => {
+    const missing = Object.entries(ENTRIES).flatMap(([kind, entries]) =>
+      entries.filter(({ id }) => effectsIn(catalog.find(kind, listedId(id))).some((effects) => flat(effects).some(({ type, hits }) => type === 'damage' && !(hits >= 1)))).map(({ name }) => name),
+    );
+    assert.deepEqual(missing, []);
+    assert.deepEqual(flat(find('characters', 'Abby').skills.flatMap(({ effects }) => effects)).filter(({ type }) => type === 'damage').map(({ hits }) => hits > 0), [true]);
+  });
+
   it('奥义取威力最大的那一下，其余的留在附加效果里；没有伤害的倍率是 0', () => {
     const { ca, chargeMax } = find('characters', 'Percival');
     assert.deepEqual([ca.multiplier, ca.cap, ca.element, chargeMax], [500, 1_685_000, 'fire', 100]);
@@ -124,25 +132,27 @@ describe('练习场：用资料库的东西编队', () => {
     const at = (skillLevel) => compose(team(['sample-leader', percival, katzelia], [ixaba], [agni], { skillLevel }));
     const [leader, fire, wind] = at(15);
     assert.equal(leader.element, 'fire');
-    // Might III 21.6%，两个 170% 的加护这里只有一个。
-    assert.equal(fire.bonusesAt(100).normal, 58.32);
-    assert.equal(wind.bonusesAt(100).normal, undefined);
-    assert.ok(fire.bonusesAt(100).normalStamina > fire.bonusesAt(50).normalStamina);
-    assert.equal(at(10)[1].bonusesAt(100).normal, 48.6);
+    // Might III 在 15 级时是 22%，这里有一个 170% 的加护。
+    assert.deepEqual(fire.aura, { normal: 170, magna: 0, odious: 0 });
+    assert.equal(fire.gridAt(100).bonuses.normal, 59.4);
+    assert.equal(wind.gridAt(100).bonuses.normal, undefined);
+    assert.ok(fire.gridAt(100).bonuses.normalStamina > fire.gridAt(50).bonuses.normalStamina);
+    assert.equal(at(10)[1].gridAt(100).bonuses.normal, 45.9);
+    // 没选技能等级的，按每把武器练满时的算。
+    assert.deepEqual(at('auto')[1].gridAt(100), at(ENTRIES.weapons.find(({ id }) => id === 'Ixaba').skillLevel)[1].gridAt(100));
   });
 
   it('写明了对谁有用的武器技能：擅长的武器、主角、全队', () => {
     const [, fire, wind] = compose(team(['sample-leader', percival, katzelia], [idOf('weapons', 'Ultima Sword')], []));
-    assert.deepEqual([fire.kinds, fire.bonusesAt(100).ex, wind.bonusesAt(100).ex], [['sword'], 18, undefined]);
+    assert.deepEqual([fire.kinds, fire.gridAt(100).bonuses.ex, wind.gridAt(100).bonuses.ex], [['sword'], 25, undefined]);
     // 同一把武器的 HP 加成也只给擅长剑的。
-    assert.equal(fire.hp, Math.round((1830 + 288) * 1.18));
+    assert.equal(fire.hp, Math.round((1830 + 288) * 1.2));
     assert.equal(wind.hp, 2220 + 288);
   });
 
-  it('防御、弱体耐性这些不在伤害公式里的，变成常驻的加成', () => {
+  it('防御、弱体耐性这些不在伤害公式里的另外放着', () => {
     const [, unit] = compose(team(['sample-leader', percival], [], [null, idOf('summons', 'Colossus Omega')]));
-    assert.deepEqual(unit.traits.at(-1), { name: '武器盘和加护', target: 'self', mods: { defense: 10 } });
-    assert.equal(unit.bonusesAt(100).normal, 10);
+    assert.deepEqual(unit.gridAt(100), { bonuses: { normal: 10 }, others: { defense: 10 } });
   });
 
   it('主角的奥义跟着主手武器，主手武器还决定主角擅长什么', () => {

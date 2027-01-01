@@ -6,13 +6,14 @@ import { describeCancel, describeMark, describeMoment, describeOutcome, describe
 import { statusName } from './conditions.js';
 import { viewCa, viewEffects, viewPassives } from './contents.js';
 import { belongs } from './effects.js';
+import { changesIn, GRID_NAME } from './grid.js';
 import { inRange } from '../guide.js';
 import { contentOf } from './battle/allies.js';
 import { ally, foe, openFight } from './battle/fight.js';
 import { refusal } from './battle/index.js';
 import { levelText } from './battle/levels.js';
 import { amountOf, conditionsOf, ctMaxOf } from './battle/omens.js';
-import { chainGaugeMax, hpMaxOf, hpPercentOf, strengthOf } from './battle/values.js';
+import { chainGaugeMax, gridOn, hpMaxOf, hpPercentOf, strengthOf } from './battle/values.js';
 
 /** 只查数值，不推进战斗。 */
 const lookAt = (setup, state) => openFight(setup, state, { record: false, stage: 'command' });
@@ -162,6 +163,9 @@ function viewSkill(fight, unit, index) {
   };
 }
 
+/** 武器盘给的防御、弱体耐性这些，和被动写在一起。 */
+const withGrid = (fight, index, spec) => ({ ...spec, traits: [...spec.traits, { name: GRID_NAME, target: 'self', mods: changesIn(gridOn(fight, ally(index)).others) }] });
+
 function viewUnit(fight, index) {
   const { setup, state } = fight;
   const [spec, body] = [setup.units[index], state.units[index]];
@@ -185,7 +189,7 @@ function viewUnit(fight, index) {
     statuses: statusesOf(fight, body),
     skills: spec.skills.map((_, skill) => viewSkill(fight, index, skill)),
     ca: viewCa(spec.ca, setup.statuses),
-    passives: viewPassives(spec, setup.statuses),
+    passives: viewPassives(withGrid(fight, index, spec), setup.statuses),
   };
 }
 

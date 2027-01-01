@@ -5,7 +5,6 @@ import { bestVersion, readCa, readEffects } from '../src/core/library/read-effec
 import { readPassive } from '../src/core/library/read-passives.js';
 import { readDetails, readName } from '../src/core/library/read-status.js';
 import { readSummon, splitStages } from '../src/core/library/read-summons.js';
-import { readWeaponSkill } from '../src/core/library/read-weapons.js';
 import { fold, listItems, sentences, tidy, unfold } from '../src/core/library/tokens.js';
 
 const RIN = { name: 'Rin', skills: ['First Light', 'Second Wind', 'Third Rail'] };
@@ -27,6 +26,11 @@ describe('整理 wiki 的英文说明', () => {
     assert.equal(line, '10% ATK Down ⟦0⟧ ⟦1⟧ and Blinded');
     assert.equal(unfold(line, groups), text);
     assert.deepEqual(listItems(line), ['10% ATK Down ⟦0⟧ ⟦1⟧', 'Blinded']);
+  });
+
+  it('上限写在句子最后的，挪到它说的那一项后面', () => {
+    assert.equal(tidy('300% Fire DMG to a foe upon normal attacks (DMG cap: 290,000).'), '300% Fire DMG to a foe (DMG cap: 290000) upon normal attacks.');
+    assert.equal(tidy('Restore HP at end of turn (Healing cap: 500).'), 'Restore HP (Healing cap: 500) at end of turn.');
   });
 
   it('抄漏了右括号也读得下去', () => {
@@ -63,6 +67,19 @@ describe('技能说明', () => {
   it('弱体接在伤害后面，对象和伤害一样；写明的命中率和秒数照抄', () => {
     const [, status] = effectsOf('300% Dark damage to all foes. Inflict 25% DEF Down (Strength: 25%, Base Accuracy: 80%, Duration: 180 seconds).');
     assert.deepEqual(status, { type: 'status', status: 'defDown', target: 'foes', value: 25, rate: 80, seconds: 180 });
+  });
+
+  it('伤害后面用「 / 」隔开的是另一种效果', () => {
+    assert.deepEqual(effectsOf('300% Fire DMG to a foe / Remove 1 buff / Inflict 10% ATK Down (Duration: 3 turns).').map(({ type }) => type), ['damage', 'dispel', 'status']);
+  });
+
+  it('与伤加算只写了上限的，用上限', () => {
+    assert.deepEqual(effectsOf('All allies gain Supplemental Skill DMG (DMG cap: 30,000, Duration: 3 turns).').map(({ status, value, turns }) => [status, value, turns]), [['skillSupplement', 30_000, 3]]);
+  });
+
+  it('「until end of turn」是一回合；升级后只换了名字的不算效果', () => {
+    const effects = effectsOf('All other Dark allies gain Double Strike until end of turn. Upgraded at 5★ to Eklu Kurnugia; upgraded at Lvl 240 to Eklu Kurnugia +.');
+    assert.deepEqual(effects, [{ type: 'status', status: 'again', target: 'others', among: 'dark', turns: 1 }]);
   });
 
   it('句尾的「for 6 turns」管前面所有的状态', () => {
@@ -220,32 +237,20 @@ describe('被动', () => {
   });
 });
 
-describe('武器技能', () => {
-  it('前缀决定是通常、方阵还是 EX，大小决定数值', () => {
-    const might = (name, size) => readWeaponSkill({ name, text: `${size} boost to fire allies' ATK` });
-    const [normal, magna, ex] = [might("Hellfire's Might", 'Big'), might("Ironflame's Might", 'Medium'), might("Sun's Might", 'Big')];
-    assert.deepEqual([normal.aura, normal.effects, normal.isGuess], ['normal', [{ key: 'normal', values: { 10: 15, 15: 18, 20: 20 } }], undefined]);
-    assert.deepEqual([magna.aura, magna.effects[0].key, magna.effects[0].values[10], magna.isGuess], ['magna', 'magna', 12, true]);
-    assert.deepEqual([ex.aura, ex.effects[0].key], [null, 'ex']);
-  });
-
-  it('说明里直接写了数值的照抄', () => {
-    assert.deepEqual(readWeaponSkill({ name: 'Quiet Guard', text: "7% boost to fire allies' DMG cap" }).effects, [{ key: 'cap', values: { 10: 7, 15: 7, 20: 7 } }]);
-  });
-});
-
 describe('召唤石', () => {
   it('取练到最高时的加护，副位的分开', () => {
     const aura = 'Main Aura - 0★: 80% boost to Fire Elemental ATK. 4★: 120% boost to Fire Elemental ATK. Sub Aura - 5★: 10% boost to DMG cap.';
     assert.deepEqual(splitStages(aura).map(({ part, stage }) => [part, stage]), [['main', 0], ['main', 4], ['sub', 5]]);
     const summon = readSummon({ aura, call: '0★: Massive Fire damage to all foes. Cooldown: 9 turns.' });
-    assert.deepEqual(summon.aura.lines, [{ element: 'fire', normal: 0, magna: 0, mods: { element: 120 } }]);
+    assert.deepEqual(summon.aura.lines, [{ element: 'fire', mods: { element: 120 } }]);
     assert.deepEqual(summon.subAura.lines.map(({ mods }) => mods), [{ cap: 10 }]);
     assert.deepEqual([summon.call.recast, summon.call.effects], [9, [{ type: 'damage', target: 'foes', element: 'fire', size: 'massive' }]]);
   });
 
   it('增强武器技能的加护看系列名', () => {
-    const { aura } = readSummon({ aura: "0★: 140% boost to Hellfire's, Fire's, and Inferno's weapon skills.", call: '' });
-    assert.deepEqual(aura.lines, [{ element: 'fire', normal: 140, magna: 0, mods: {} }]);
+    const linesOf = (text) => readSummon({ aura: text, call: '' }).aura.lines;
+    assert.deepEqual(linesOf("0★: 140% boost to Hellfire's, Fire's, and Inferno's weapon skills."), [{ element: 'fire', normal: 140 }]);
+    assert.deepEqual(linesOf("0★: 120% boost to Ironflame's weapon skills."), [{ element: 'fire', magna: 120 }]);
+    assert.deepEqual(linesOf("0★: 100% boost to Taboo Allowater's weapon skills."), [{ element: 'water', odious: 100 }]);
   });
 });

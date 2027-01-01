@@ -162,8 +162,7 @@ const SPECIAL = {
   revitalize: ({ healCap, value }) => ({ value: healCap ?? value }),
   drainUp: ({ healCap }) => ({ value: healCap }),
   /** 「敌人最大 HP 的 1%，最多 75000」：Boss 的 HP 都很高，总是打满。 */
-  supplement: ({ cap, value }) => ({ value: cap ?? value }),
-  keen: ({ cap, value }) => ({ value: cap ?? value }),
+  ...Object.fromEntries(['supplement', 'attackSupplement', 'skillSupplement', 'caSupplement', 'keen'].map((status) => [status, ({ cap, value }) => ({ value: cap ?? value })])),
   counter: ({ value, hits }) => ({ value, hits }),
   flurry: ({ hits }) => ({ value: hits }),
   /** 没写数值的暗闇等等照默认。 */

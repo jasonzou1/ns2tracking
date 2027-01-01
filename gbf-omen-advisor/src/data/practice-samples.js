@@ -105,13 +105,13 @@ const weaponsOf = (element) => {
   const { label } = ELEMENTS[element];
   const make = (id, name, rest) => ({ id: `sample-${element}-${id}`, name: `示例·${label}之${name}`, element, ...rest });
   return [
-    make('sword', '圣剑（神石）', { attack: 2_800, hp: 220, skills: [{ use: 'normal-might-2' }, { use: 'normal-crit-big' }] }),
+    make('sword', '圣剑（神石）', { attack: 2_800, hp: 220, skills: [{ use: 'normal-might-big-ii' }, { use: 'normal-verity-big' }] }),
     make('lance', '战枪（神石浑身）', { attack: 2_600, hp: 240, skills: [{ use: 'normal-might-big' }, { use: 'normal-stamina-big' }] }),
     make('axe', '巨斧（方阵）', { attack: 2_700, hp: 260, skills: [{ use: 'magna-might-big' }, { name: '方阵守护', aura: 'magna', mods: { hp: 8 } }] }),
     make('spear', '长枪（方阵浑身）', { attack: 2_600, hp: 240, skills: [{ use: 'magna-might-medium' }, { use: 'magna-stamina-big' }] }),
     make('bow', '长弓（方阵三手）', { attack: 2_500, hp: 200, skills: [{ use: 'magna-might-medium' }, { use: 'magna-trium-big' }] }),
-    make('staff', '权杖（EX）', { attack: 2_900, hp: 180, skills: [{ use: 'ex-might-massive' }, { name: '属性强化', mods: { element: 20 } }] }),
-    make('blade', '邪刃（上限）', { attack: 2_700, hp: 210, skills: [{ use: 'cap' }, { use: 'supplement' }, { name: '技能与奥义上限', mods: { skillCap: 25, caCap: 25 } }] }),
+    make('staff', '权杖（EX）', { attack: 2_900, hp: 180, skills: [{ use: 'ex-might-unworldly' }, { name: '属性强化', mods: { element: 20 } }] }),
+    make('blade', '邪刃（上限）', { attack: 2_700, hp: 210, skills: [{ use: 'quintessence' }, { use: 'fixed-pact' }, { name: '技能与奥义上限', mods: { skillCap: 25, caCap: 25 } }] }),
   ];
 };
 

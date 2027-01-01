@@ -34,6 +34,10 @@ const SPELLINGS = [
   [/\bdamage\b/gi, 'DMG'],
   [/\bnormal attack DMG\b/gi, 'NA DMG'],
   [/\bspecial attack DMG\b/gi, 'SA DMG'],
+  [/ until (?:the )?end of (?:the )?turn\b/gi, ' (Duration: 1 turn)'],
+  // 上限写在句子最后的，挪到它说的那一项后面：「300% DMG to a foe upon normal attacks (DMG cap: 290000)」。
+  [/(\bDMG to (?:a|all|random) foes?)((?: (?:and|upon|when|at|if|after)\b)[^().;:/]*) (\(DMG cap: [^()]*\))/gi, '$1 $3$2'],
+  [/(\brestore HP)( [^().;:/]*) (\(Healing cap: [^()]*\))/gi, '$1 $3$2'],
 ];
 /** wiki 自己加的注解，和效果无关。 */
 const REMARKS = [

@@ -4,13 +4,13 @@
 import { critChanceOf } from '../../damage/calculator.js';
 import { combine } from '../../damage/bonuses.js';
 import { critFactor, hitBeforeCap, rollOf, strikeDamage } from '../../damage/formula.js';
-import { normalStrike, skillStrike } from '../../damage/strikes.js';
+import { compound, normalStrike, skillStrike } from '../../damage/strikes.js';
 import { ELEMENTS, matchupOf } from '../../elements.js';
 import { phaseAt } from '../foes.js';
 import { ally, bodyOf, foe, pop, specOf } from './fight.js';
 import { drop, useUp } from './statuses.js';
 import { loseHp } from './suffer.js';
-import { buffsOf, changeOf, findFlag, hpPercentOf, strengthOf } from './values.js';
+import { buffsOf, changeOf, findFlag, gridOn, hpPercentOf, strengthOf } from './values.js';
 
 /** 敌人有的减伤只对一种来源有效。 */
 const SOURCE_CUTS = { attack: 'attackCut', skill: 'skillCut', ca: 'caCut' };
@@ -25,7 +25,8 @@ const SOURCE_CUTS = { attack: 'attackCut', skill: 'skillCut', ca: 'caCut' };
  * @property {string} matchup
  * @property {number} raw 普攻一下、衰减之前的伤害
  * @property {import('../../damage/bonuses.js').Totals} bonuses 武器盘和战斗中的状态合计
- * @property {number} keen 暴击时另加的伤害
+ * @property {number} strong 打有利属性时，衰减之后再多百分之几
+ * @property {{supplement: number, amplify: number}} keen 暴击时另加的伤害，和衰减之后再多百分之几
  */
 
 /** @returns {Aim} */
@@ -33,12 +34,22 @@ export function aimAt(fight, unit, index, { element = specOf(fight, ally(unit)).
   const [who, enemy] = [ally(unit), foe(index)];
   const kind = plain ? 'none' : element;
   const spec = specOf(fight, who);
-  const bonuses = combine(spec.bonusesAt(hpPercentOf(fight, who)), buffsOf(fight, who, kind));
+  const bonuses = combine(gridOn(fight, who).bonuses, buffsOf(fight, who, kind));
   bonuses.element = (bonuses.element ?? 0) + changeOf(fight, enemy, 'elementTaken', kind);
   const matchup = matchupOf(kind, specOf(fight, enemy).element);
   const { defense } = phaseAt(specOf(fight, enemy), hpPercentOf(fight, enemy));
   const raw = hitBeforeCap({ attack: spec.attack, bonuses, matchup, defense, defenseDown: -changeOf(fight, enemy, 'defense') });
-  return { unit, foe: index, element: kind, matchup, raw, bonuses, keen: changeOf(fight, who, 'critSupplement', kind) };
+  const change = (key) => changeOf(fight, who, key, kind);
+  return {
+    unit,
+    foe: index,
+    element: kind,
+    matchup,
+    raw,
+    bonuses,
+    strong: matchup === 'strong' ? change('strongAmplify') : 0,
+    keen: { supplement: change('critSupplement'), amplify: change('critAmplify') },
+  };
 }
 
 /* ---------- 打中 ---------- */
@@ -93,10 +104,11 @@ export function hurtFoe(fight, index, amount, { source, element, by, plain = fal
 }
 
 /** 按公式打一下，带浮动和暴击。追击是另外一下。 */
-export function land(fight, { unit, foe: index, element, matchup, bonuses, keen }, strike, hit) {
+export function land(fight, { unit, foe: index, element, matchup, bonuses, strong, keen }, strike, hit) {
   const isCrit = fight.random() < critChanceOf(bonuses, matchup);
   const roll = rollOf(fight.random);
-  const shot = isCrit ? { ...strike, raw: strike.raw * critFactor(matchup), supplement: strike.supplement + keen } : strike;
+  const amplify = compound(strike.amplify, strong);
+  const shot = isCrit ? { ...strike, raw: strike.raw * critFactor(matchup), supplement: strike.supplement + keen.supplement, amplify: compound(amplify, keen.amplify) } : { ...strike, amplify };
   const [main, total] = [strikeDamage({ ...shot, echo: 0 }, roll), strikeDamage(shot, roll)];
   const entry = { ...hit, element, by: unit };
   const dealt = hurtFoe(fight, index, main, { ...entry, isCrit });

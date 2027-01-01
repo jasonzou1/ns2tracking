@@ -233,7 +233,7 @@ describe('练习场：编队时看的介绍', () => {
       weapons: [{ id: 'w', name: '示例枪', element: 'water', kind: 'spear', skills: [{ name: '攻刃', use: 'magna-might-big' }, { name: '浑身', use: 'magna-stamina-big' }, { name: '背水', use: 'normal-enmity-big' }] }],
     });
     const [might, stamina, enmity] = pick(previewItem('weapons', weapon));
-    assert.deepEqual(might, ['技能 1', '攻刃', '受方阵系加护增强', ['方阵攻刃 +18%']]);
+    assert.deepEqual(might, ['技能 1', '攻刃', '技能等级 15，受方阵系加护增强', ['方阵攻刃 +18%']]);
     assert.match(stamina[3][0], /^方阵浑身 \+[\d.]+%（HP 满时，越低越弱）$/);
     assert.match(enmity[3][0], /^通常背水 \+[\d.]+%（HP 快没有时，越高越弱）$/);
   });
@@ -263,7 +263,7 @@ describe('练习场记着的东西', () => {
   it('旧版本存的、缺了几项的也能用', () => {
     assert.deepEqual(completePractice(), emptyPractice());
     const { team, teams, options } = completePractice({ team: { members: ['a'] }, teams: [{ name: '一队', team: {} }], options: { potions: { green: 9 } } });
-    assert.deepEqual([team.members, team.weapons.length, team.grid, team.skillLevel], [['a', null, null, null, null, null], 13, 'weapons', 15]);
+    assert.deepEqual([team.members, team.weapons.length, team.grid, team.skillLevel], [['a', null, null, null, null, null], 13, 'weapons', 'auto']);
     assert.deepEqual([teams[0].name, teams[0].team.summons.length], ['一队', 6]);
     assert.deepEqual([options.potions, options.turnSeconds], [{ green: 9, blue: 1 }, 20]);
   });

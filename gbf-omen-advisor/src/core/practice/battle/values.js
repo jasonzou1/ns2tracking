@@ -77,9 +77,19 @@ function levelChange({ setup, state }, { side, index }, key) {
   return sum;
 }
 
+/** 武器盘和加护现在给这个队员多少，随 HP 和回合变。 */
+export const gridOn = (fight, who) => specOf(fight, who).gridAt(hpPercentOf(fight, who), fight.state.turn);
+
+/**
+ * 武器盘里伤害公式以外的那些，例如防御、弱体耐性；伤害公式里的在 deal.js 另外加。
+ * 最大 HP 已经算进队员的 HP 了，而且算它的时候不能去看现在是百分之几。
+ */
+const isGridChange = ({ side }, key) => side === 'ally' && key !== 'hp' && !BONUSES[key];
+
 /** 每个状态、每条常驻被动各给这一项加多少。 */
 function sharesOf(fight, who, key, element) {
   const shares = [];
+  if (isGridChange(who, key)) shares.push(gridOn(fight, who).others[key] ?? 0);
   for (const status of bodyOf(fight, who).statuses) {
     const share = kindOf(fight, status).mods?.[key];
     if (share && (!status.element || status.element === element)) shares.push(share * strengthNow(fight, who, status));

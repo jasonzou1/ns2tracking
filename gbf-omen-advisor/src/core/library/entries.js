@@ -3,6 +3,7 @@
  * 效果保留英文原文，用到时再由 read-effects.js 读懂；这里只挑出要用的列、统一写法、修掉明显的错误。
  */
 import { REAL_ELEMENTS } from '../elements.js';
+import { readSkillRows } from './skill-rows.js';
 
 /**
  * @typedef {object} LibrarySkill
@@ -36,6 +37,7 @@ import { REAL_ELEMENTS } from '../elements.js';
  * @property {string} kind
  * @property {number} hp
  * @property {number} attack
+ * @property {number} skillLevel 练满时的技能等级
  * @property {{name: string, text: string}|null} ca
  * @property {{name: string, text: string}[]} skills
  * @property {string} [gameId]
@@ -116,17 +118,33 @@ function toCharacter(row, problems) {
   });
 }
 
+/** 说明里最高提到几级，决定技能能练到几级。 */
+const levelIn = (text) => Math.max(0, ...[...text.matchAll(/\blevel (\d{3})\b/gi)].map(([, level]) => Number(level)));
+/**
+ * 武器练满时的技能等级：150 级的武器是 15，200 级的是 20，250 级的是 25。
+ * 表格没写突破到几星，按有没有四星的数值、说明里提到的武器等级推断。
+ */
+function skillLevelOf(row, skills) {
+  const text = skills.map(({ text: each }) => each).join(' ');
+  const level = levelIn(text);
+  if (level >= 240) return 25;
+  if (level > 150 || /\bgauph key/i.test(text)) return 20;
+  return level > 100 || wholeOf(row.atk_flb) ? 15 : 10;
+}
+
 /** @returns {LibraryWeapon} */
 function toWeapon(row, problems) {
   const details = JSON.parse(row.details_json);
   const kind = WEAPON_KINDS[clean(row.kind).toLowerCase()];
   if (!kind) problems.push(`${row.name}：不认识的武器种类「${row.kind}」`);
   const { charge_attack: ca } = details;
+  const skills = (details.skills ?? []).map(skillOf);
   return compact({
     ...basics(row, details, 'weapons', problems),
     kind,
+    skillLevel: skillLevelOf(row, skills),
     ca: ca?.effect ? { name: clean(ca.name), text: clean(ca.effect) } : null,
-    skills: (details.skills ?? []).map(skillOf),
+    skills,
   });
 }
 
@@ -144,12 +162,13 @@ const KINDS = {
 
 /**
  * @param {Record<string, string>[]} rows 见 csv.js
- * @returns {{kind: 'characters'|'weapons'|'summons'|null, entries: object[], problems: string[]}}
- *   认不出是哪种表格时 kind 是 null
+ * @returns {{kind: 'characters'|'weapons'|'summons'|'skills'|null, entries: object[], problems: string[]}}
+ *   skills 是武器技能的效果量表；认不出是哪种表格时 kind 是 null
  */
 export function readRows(rows) {
+  if (rows[0] && 'skill_level' in rows[0]) return { kind: 'skills', ...readSkillRows(rows) };
   const found = Object.entries(KINDS).find(([, { column }]) => rows[0] && column in rows[0]);
-  if (!found) return { kind: null, entries: [], problems: ['看不出这是角色、武器还是召唤石的表格'] };
+  if (!found) return { kind: null, entries: [], problems: ['看不出这是角色、武器、召唤石还是武器技能效果量的表格'] };
   const [kind, { read }] = found;
   const problems = [];
   const entries = rows.flatMap((row) => {

@@ -1,6 +1,7 @@
 /**
  * 计算器的结果部分。只负责显示，数字由 report.js 算好。
  */
+import { SKILL_LEVELS } from '../../core/damage/weapon-skills.js';
 import { card, foldable, h, table } from '../dom.js';
 import { select } from './fields.js';
 
@@ -63,9 +64,9 @@ export function renderDetails(result, { records, teams, canCompare }, ui) {
   );
 }
 
-const LEVEL_OPTIONS = [10, 15, 20].map((level) => ({ value: String(level), label: `技能等级 ${level}` }));
+const LEVEL_OPTIONS = SKILL_LEVELS.map((level) => ({ value: String(level), label: `技能等级 ${level}` }));
 
-function renderSkillGain({ id, label, amounts, gain }, ui) {
+function renderSkillGain({ id, label, amounts, hp, gain }, ui) {
   const button = (text, action, sign) =>
     h(
       'button',
@@ -77,7 +78,8 @@ function renderSkillGain({ id, label, amounts, gain }, ui) {
       },
       text,
     );
-  return h('li', {}, h('span', {}, label), h('strong', { className: 'good' }, gain), button('＋', '加上', 1), button('－', '去掉', -1));
+  const name = h('span', {}, label, hp !== 0 && h('small', { className: 'muted' }, ` HP ${hp > 0 ? '+' : ''}${Math.round(hp)}%`));
+  return h('li', {}, name, h('strong', { className: 'good' }, gain), button('＋', '加上', 1), button('－', '去掉', -1));
 }
 
 /** 再加一个武器技能能涨多少。 @param {number} unknownCount 还有几项合计不知道是什么 */

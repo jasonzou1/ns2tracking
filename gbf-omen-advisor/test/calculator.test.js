@@ -4,7 +4,6 @@ import { adjust, BONUSES, combine } from '../src/core/damage/bonuses.js';
 import { assumedDamage, calculate, rankSkills, solveEstimate } from '../src/core/damage/calculator.js';
 import { BOSS_DEFENSE } from '../src/data/boss-defense.js';
 import { LIBRARY } from '../src/data/library.js';
-import { amountsOf, WEAPON_SKILLS } from '../src/data/weapon-skills.js';
 
 const near = (actual, expected, tolerance) =>
   assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} 应该接近 ${expected}（±${tolerance}）`);
@@ -37,37 +36,6 @@ describe('加成的合并', () => {
     assert.deepEqual(adjust({ magna: 300 }, { magna: 68.4 }), { magna: 368.4 });
     assert.deepEqual(adjust({ da: 3 }, { da: -5 }), { da: 0 });
     assert.deepEqual(adjust(adjust({ magna: 236.1 }, { magna: 68.4 }), { magna: -68.4 }), { magna: 236.1 });
-  });
-});
-
-describe('武器技能数据', () => {
-  const none = { normal: 0, magna: 0 };
-  const amount = (id, situation) => Object.values(amountsOf(WEAPON_SKILLS.find((skill) => skill.id === id), { hpPercent: 100, level: 15, aura: none, ...situation }))[0];
-
-  it('浑身和背水随 HP 变化，和社区的实测表一致', () => {
-    const stamina = { 100: 15, 75: 7.7, 50: 3.82, 25: 2.33, 24: 0 };
-    for (const [hpPercent, expected] of Object.entries(stamina)) near(amount('normal-stamina-big', { hpPercent: Number(hpPercent) }), expected, 0.011);
-    near(amount('normal-stamina-big', { level: 10 }), 11.37, 0.01);
-    near(amount('normal-stamina-big', { level: 20 }), 16.99, 0.01);
-    const enmity = { 100: 0, 50: 12.5, 25: 23.4, 0: 37.5 };
-    for (const [hpPercent, expected] of Object.entries(enmity)) near(amount('normal-enmity-big', { hpPercent: Number(hpPercent) }), expected, 0.04);
-  });
-
-  it('加护只增强对应的一类', () => {
-    const aura = { normal: 300, magna: 0 };
-    near(amount('normal-crit-big', { aura }), 40, 1e-9);
-    near(amount('magna-crit-big', { aura }), 10, 1e-9);
-    near(amount('ex-might-big', { aura }), 18, 1e-9);
-  });
-
-  it('没有数据的技能等级返回 null', () => {
-    const skill = WEAPON_SKILLS.find(({ id }) => id === 'normal-might-3');
-    assert.equal(amountsOf(skill, { level: 20, hpPercent: 100, aura: none }), null);
-  });
-
-  it('编号不重复，效果都对得上某一项加成', () => {
-    assert.equal(new Set(WEAPON_SKILLS.map(({ id }) => id)).size, WEAPON_SKILLS.length);
-    for (const { effects } of WEAPON_SKILLS) for (const { key } of effects) assert.ok(BONUSES[key], key);
   });
 });
 
@@ -179,7 +147,23 @@ describe('再加一个武器技能', () => {
   it('到了上限之后，加攻击力没用，加上限才有用', () => {
     const ranking = rankSkills({ ...setup, attack: 3_000_000 }, conditions, situation);
     assert.ok(gainOf(ranking, 'magna-might-big') < 1);
-    assert.ok(gainOf(ranking, 'cap') > 5);
+    assert.ok(gainOf(ranking, 'quintessence') > 5);
+  });
+
+  it('只列这个技能等级有数据的；不影响伤害的 HP 另外写出来，加减时不算', () => {
+    const at = (level) => rankSkills(setup, conditions, { ...situation, level });
+    const has = (level, id) => at(level).some((skill) => skill.id === id);
+    assert.deepEqual([has(20, 'normal-celere-big'), has(25, 'normal-celere-big'), has(25, 'fixed-pact')], [true, false, true]);
+    const ranking = at(15);
+    assert.equal(ranking.find(({ id }) => id === 'normal-tyranny-massive').hp, -10);
+    near(ranking.find(({ id }) => id === 'magna-majesty-medium').hp, 14.5 * 3.8, 1e-9);
+    for (const { amounts } of ranking) for (const key of Object.keys(amounts)) assert.ok(BONUSES[key], key);
+  });
+
+  it('进境按这几回合正中间的算', () => {
+    const gains = [1, 5, 9].map((turns) => rankSkills(setup, { ...conditions, turns }, situation).find(({ id }) => id === 'magna-progression-big').amounts.element);
+    // 大的每过一回合 +1.2%，第 1、3、5 回合分别过了 0、2、4 回合。
+    gains.forEach((value, i) => near(value, 1.2 * 2 * i * 3.8, 1e-9));
   });
 });
 

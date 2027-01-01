@@ -2,11 +2,10 @@
  * 编队时看的介绍：一个角色、一把武器、一个召唤石能做什么，以及整支队伍加起来是多少。
  */
 import { BONUSES } from '../damage/bonuses.js';
-import { ELEMENTS } from '../elements.js';
 import { viewCa, viewEffects, viewPassives } from './contents.js';
-import { describeMods } from './describe.js';
-import { amongLabel } from './effects.js';
-import { amountsFrom, auraKindOf, composeTeam, DEFAULT_SKILL_LEVEL, GRID_TRAIT } from './setup.js';
+import { AURAS, describeAura, describeGridSkill, describeSum } from './grid-text.js';
+import { AUTO_LEVEL, levelOf } from './grid.js';
+import { composeTeam } from './setup.js';
 import { STATUS_BOOK } from './status-book.js';
 
 /**
@@ -38,43 +37,15 @@ const viewCharacter = ({ ca, skills, ...rest }, statuses) => [
 
 /* ---------- 武器 ---------- */
 
-const NO_AURA = { normal: 0, magna: 0 };
-const AURA_NOTES = { normal: '受通常系加护增强', magna: '受方阵系加护增强' };
-const whoGets = (among) => (among.includes('leader') ? '只对主角有效' : `只对${among.map(amongLabel).join('、')}的队员有效`);
-
-/** 浑身、背水随 HP 变，写出满血和最强的时候。 */
-function describeAmounts(skill, skillLevel) {
-  const at = (hpPercent) => amountsFrom(skill, { aura: NO_AURA, hpPercent, skillLevel });
-  const [full, low] = [at(100), at(1)];
-  return [...new Set([...Object.keys(full), ...Object.keys(low)])].flatMap((key) => {
-    const [high, least] = [full[key] ?? 0, low[key] ?? 0];
-    const [text] = describeMods({ [key]: Math.max(high, least) });
-    if (!text) return [];
-    if (high === least) return text;
-    return high > least ? `${text}（HP 满时，越低越弱）` : `${text}（HP 快没有时，越高越弱）`;
-  });
+function viewWeapon({ element, skills, ca, ...weapon }, statuses, skillLevel) {
+  const options = { element, statuses, level: levelOf(weapon, skillLevel) };
+  return [
+    ...skills.map((skill, index) => section(`技能 ${index + 1}`, skill.name, describeGridSkill(skill, options), { original: skill.text })),
+    ...(ca ? [section('主手奥义', ca.name, viewCa(ca, statuses))] : []),
+  ];
 }
-
-function viewWeaponSkill(skill, index, skillLevel) {
-  const { name = '', text = '', among, isMainOnly, isGuess } = skill;
-  const lines = describeAmounts(skill, skillLevel);
-  const note = [AURA_NOTES[auraKindOf(skill)], among?.length > 0 && whoGets(among), isMainOnly && '只在主手有效', isGuess && lines.length > 0 && '数值是估计的'].filter(Boolean).join('，');
-  return section(`技能 ${index + 1}`, name, { lines, unknown: lines.length === 0 && text ? [text] : [] }, { note, original: text });
-}
-
-const viewWeapon = ({ skills, ca }, statuses, skillLevel) => [
-  ...skills.map((skill, index) => viewWeaponSkill(skill, index, skillLevel)),
-  ...(ca ? [section('主手奥义', ca.name, viewCa(ca, statuses))] : []),
-];
 
 /* ---------- 召唤石 ---------- */
-
-const AURA_BOOSTS = { normal: '通常系武器技能的效果', magna: '方阵系武器技能的效果' };
-
-const describeAura = ({ element, normal = 0, magna = 0, mods = {} }) => {
-  const boosts = Object.entries({ normal, magna }).flatMap(([key, value]) => (value > 0 ? [`${AURA_BOOSTS[key]} +${value}%`] : []));
-  return `${element === 'any' ? '全部' : ELEMENTS[element].label}属性：${[...boosts, ...describeMods(mods)].join('、')}`;
-};
 
 const viewSummon = ({ aura, subAura, call, unread = [] }, statuses) => [
   section('主加护', '', { lines: aura.map(describeAura), unknown: unread.flatMap(({ lines }) => lines) }),
@@ -88,10 +59,10 @@ const viewSummon = ({ aura, subAura, call, unread = [] }, statuses) => [
 /**
  * @param {'characters'|'weapons'|'summons'} kind
  * @param {object} item 见 pack.js
- * @param {{statuses?: Record<string, object>, skillLevel?: number}} [options]
+ * @param {{statuses?: Record<string, object>, skillLevel?: number|'auto'}} [options]
  * @returns {Section[]}
  */
-export function previewItem(kind, item, { statuses = {}, skillLevel = DEFAULT_SKILL_LEVEL } = {}) {
+export function previewItem(kind, item, { statuses = {}, skillLevel = AUTO_LEVEL } = {}) {
   const known = { ...STATUS_BOOK, ...item.statuses, ...statuses };
   if (kind === 'weapons') return viewWeapon(item, known, skillLevel);
   return kind === 'summons' ? viewSummon(item, known) : viewCharacter(item, known);
@@ -99,8 +70,22 @@ export function previewItem(kind, item, { statuses = {}, skillLevel = DEFAULT_SK
 
 /* ---------- 整支队伍 ---------- */
 
-const HALF = 50;
-const amountText = (value, isFlat) => (isFlat ? value.toLocaleString('en-US') : `${Math.round(value * 10) / 10}%`);
+/** 合计随 HP 和回合变，除了刚开场的，再看半血时和打了很多回合之后。 */
+const MOMENTS = { full: [100, 1], half: [50, 1], late: [100, 100] };
+
+/** 一个队员吃到的各项加成，先写伤害公式里的。 */
+function viewBonuses({ aura = {}, gridAt }) {
+  const sums = Object.fromEntries(Object.entries(MOMENTS).map(([name, at]) => [name, gridAt(...at)]).map(([name, { bonuses, others }]) => [name, { ...bonuses, ...others }]));
+  const keys = new Set([...Object.keys(BONUSES), ...Object.values(sums).flatMap(Object.keys)]);
+  const rows = [...keys].flatMap((key) => {
+    const [full, half, late] = Object.keys(MOMENTS).map((name) => sums[name][key] ?? 0);
+    if ([full, half, late].every((value) => value === 0)) return [];
+    const other = (value) => (value === full ? null : describeSum(key, value).text);
+    return { key, ...describeSum(key, full), half: other(half), late: other(late), isMax: full >= (BONUSES[key]?.limit ?? Infinity) };
+  });
+  const lifts = Object.keys(AURAS).flatMap((kind) => (aura[kind] > 0 ? { key: `${kind}Aura`, ...describeSum(`${kind}Aura`, aura[kind]), half: null, late: null, isMax: false } : []));
+  return [...lifts, ...rows];
+}
 
 /**
  * 每个人的攻击、HP，和主角吃到的加成合计。
@@ -109,19 +94,9 @@ const amountText = (value, isFlat) => (isFlat ? value.toLocaleString('en-US') : 
  */
 export function viewTeam(team, catalog) {
   const { units, element } = composeTeam(team, catalog);
-  const [first] = units;
-  const [full, half] = first ? [first.bonusesAt(100), first.bonusesAt(HALF)] : [{}, {}];
-  const others = first?.traits?.find(({ name }) => name === GRID_TRAIT)?.mods ?? {};
   return {
     element,
     members: units.map(({ slot, name, element: own, attack, hp }) => ({ slot, name, element: own, attack, hp })),
-    bonuses: [
-      ...Object.entries(BONUSES).flatMap(([key, { label, limit, isFlat }]) => {
-        const [value, low] = [full[key] ?? 0, half[key] ?? 0];
-        if (value === 0 && low === 0) return [];
-        return { key, label, text: amountText(value, isFlat), half: low === value ? null : amountText(low, isFlat), isMax: limit !== undefined && value >= limit };
-      }),
-      ...describeMods(others).map((text) => ({ key: text, label: text.slice(0, text.lastIndexOf(' ')), text: text.slice(text.lastIndexOf(' ') + 1), half: null, isMax: false })),
-    ],
+    bonuses: units.length > 0 ? viewBonuses(units[0]) : [],
   };
 }

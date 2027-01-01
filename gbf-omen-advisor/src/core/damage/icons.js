@@ -9,9 +9,10 @@ import { BONUSES, combine, IRRELEVANT } from './bonuses.js';
 
 /**
  * 攻刃、浑身、背水后面的数字是技能的种类。哪个数字是哪一类是推测的：全是神石武器的盘里只有 01、03、04，
- * 所以 02 当作方阵。各类之间是相乘的，认错了也不影响总伤害，只影响「再加一个武器技能」。
+ * 所以 02 当作方阵；武器技能只有神石、方阵、EX、禁祸四种，剩下的 04 就是禁祸。
+ * 各类之间是相乘的，认错了也不影响总伤害，只影响「再加一个武器技能」。
  */
-const CLASSES = { '01': 'normal', '02': 'magna', '03': 'ex', '04': 'others' };
+const CLASSES = { '01': 'normal', '02': 'magna', '03': 'ex', '04': 'odious' };
 const BY_CLASS = { might: '', stamina: 'Stamina', enmity: 'Enmity' };
 
 const CHARGE = '(?:ca|charge|sp|special)';
@@ -62,8 +63,7 @@ export function recognizeIcon(icon) {
   const name = iconName(icon);
   const [, word, kind] = name.match(/^([a-z]+)_(\d+)$/) ?? [];
   if (Object.hasOwn(BY_CLASS, word)) {
-    const family = CLASSES[kind];
-    return family === undefined ? null : family === 'others' ? family : family + BY_CLASS[word];
+    return CLASSES[kind] === undefined ? null : CLASSES[kind] + BY_CLASS[word];
   }
   const plain = name.replace(/_\d+$/, '');
   return WORDS.find(([words]) => words.test(plain))?.[1] ?? null;

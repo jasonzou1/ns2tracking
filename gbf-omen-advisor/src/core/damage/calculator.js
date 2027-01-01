@@ -2,11 +2,12 @@
  * 伤害计算器：给定队伍、武器盘、敌人和增减益，算出一下打多少、几回合一共打多少。
  * 和战斗中的预测不同，这里全按公式算，所以没进战斗也能比较两套配置。
  */
-import { WEAPON_SKILLS, amountsOf } from '../../data/weapon-skills.js';
-import { adjust, combine } from './bonuses.js';
+import { adjust, BONUSES, combine } from './bonuses.js';
 import { chainDamage, critFactor, hitBeforeCap, MATCHUPS, rawOf, rollOf, strikeDamage } from './formula.js';
 import { simulate, summarize } from './simulate.js';
+import { labelOf, skillList } from './skill-kinds.js';
 import { chargeStrike, normalStrike, reachOf, skillStrike } from './strikes.js';
+import { amountsOf, isKnownAt } from './weapon-skills.js';
 
 const FULL_CHARGE = 100;
 /** 给武器技能排序时，每种技能一共模拟这么多回合。前后用的是同一串随机数，差别误差在 0.5 个百分点以内。 */
@@ -130,9 +131,9 @@ function toActor(member, isLeader, setup, bonuses, enemy) {
 function runTeam(setup, { matchup, defense, defenseDown, buffs, turns }, runs) {
   const bonuses = combine(setup.weapons, buffs);
   const enemy = { matchup, defense, defenseDown };
-  const { chainCap: capUp = 0, chainDamage: damageUp = 0 } = bonuses;
+  const { chainCap: capUp = 0, chainDamage: damageUp = 0, chainAmplify: amplify = 0 } = bonuses;
   const actors = setup.members.map((member, i) => toActor(member, i === 0, setup, bonuses, enemy));
-  return simulate({ actors, chain: (random, dealt) => chainDamage(dealt, matchup, { capUp, damageUp }) }, { turns, runs });
+  return simulate({ actors, chain: (random, dealt) => chainDamage(dealt, matchup, { capUp, damageUp, amplify }) }, { turns, runs });
 }
 
 /* ---------- 结果 ---------- */
@@ -178,20 +179,33 @@ export function calculate(setup, conditions) {
 const averageOf = (setup, conditions) =>
   summarize(runTeam(setup, conditions, Math.ceil(RANKING_TURNS / conditions.turns)).cumulative.at(-1)).average;
 
+/** 拿来比的：常见的武器技能，每种只取最常用的大小。全部都比的话太长，也要算很久。 */
+const RANKED = [
+  ...['might-big', 'might-big-ii', 'might-massive', 'majesty-big', 'celere-big', 'tyranny-massive', 'progression-big', 'stamina-big', 'enmity-big', 'verity-big', 'trium-medium', 'deathstrike-big', 'sentence-big'].map((id) => `normal-${id}`),
+  ...['might-medium', 'might-big', 'majesty-medium', 'celere-medium', 'progression-big', 'stamina-big', 'enmity-big', 'verity-big', 'trium-big', 'glory-medium'].map((id) => `magna-${id}`),
+  ...['ex-might-big', 'ex-might-unworldly', 'quintessence', 'strike', 'arts', 'excelsior', 'fixed-pact', 'fixed-crux'],
+];
+
 /**
- * 每种武器技能再加一个，总伤害能提升百分之几，从高到低排。
+ * 每种武器技能再加一个，总伤害能提升百分之几，从高到低排。这个技能等级没有数据的不列。
  * @param {Setup} setup
  * @param {Conditions} conditions
  * @param {{level: number, hpPercent: number, aura: {normal: number, magna: number}}} situation
+ * @returns {{id: string, label: string, amounts: Totals, hp: number, gain: number}[]} hp 是最大 HP 一起变多少，不影响伤害
  */
 export function rankSkills(setup, conditions, situation) {
   const before = averageOf(setup, conditions);
-  return WEAPON_SKILLS.flatMap((skill) => {
-    const amounts = amountsOf(skill, situation);
-    if (!amounts) return [];
-    const after = averageOf({ ...setup, weapons: adjust(setup.weapons, amounts) }, conditions);
-    return { id: skill.id, label: skill.label, amounts, gain: (after / before - 1) * 100 };
-  }).sort((a, b) => b.gain - a.gain);
+  // 进境每回合都在变，取这几回合正中间的。
+  const at = { ...situation, turn: (conditions.turns + 1) / 2 };
+  return RANKED.map((id) => skillList().get(id))
+    .filter((skill) => isKnownAt(skill, at.level))
+    .map((skill) => {
+      const { hp = 0, ...given } = amountsOf(skill, at);
+      const amounts = Object.fromEntries(Object.entries(given).filter(([key]) => BONUSES[key]));
+      const after = averageOf({ ...setup, weapons: adjust(setup.weapons, amounts) }, conditions);
+      return { id: skill.id, label: labelOf(skill), amounts, hp, gain: (after / before - 1) * 100 };
+    })
+    .sort((a, b) => b.gain - a.gain);
 }
 
 /* ---------- 编成页的预测伤害 ---------- */

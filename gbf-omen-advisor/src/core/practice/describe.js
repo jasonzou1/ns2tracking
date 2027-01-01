@@ -11,14 +11,15 @@ import { EXTRA_MODS, MOD_UNITS, STATUS_BOOK } from './status-book.js';
 const labelOf = (statuses, id) => statuses[id]?.label ?? id;
 const amountText = (value) => Math.abs(value).toLocaleString('en-US', { maximumFractionDigits: 1 });
 
-/** 数值的增减，例如「攻击 +30%」。 @param {Record<string, number>} mods 键见 EXTRA_MODS 和 bonuses.js */
-export function describeMods(mods) {
-  return Object.entries(mods).flatMap(([key, value]) => {
-    if (value === 0) return [];
-    const { label, unit } = EXTRA_MODS[key] ? { label: EXTRA_MODS[key], unit: MOD_UNITS[key] } : { label: BONUSES[key].label, unit: BONUSES[key].isFlat ? '' : undefined };
-    return `${label} ${value < 0 ? '-' : '+'}${amountText(value)}${unit ?? '%'}`;
+/** 一项数值叫什么、后面写什么单位。 @param {string} key 见 EXTRA_MODS 和 bonuses.js */
+export const modKind = (key) => (EXTRA_MODS[key] ? { label: EXTRA_MODS[key], unit: MOD_UNITS[key] ?? '%' } : { label: BONUSES[key].label, unit: BONUSES[key].isFlat ? '' : '%' });
+
+/** 数值的增减，例如「攻击 +30%」。 @param {Record<string, number>} mods */
+export const describeMods = (mods) =>
+  Object.entries(mods).flatMap(([key, value]) => {
+    const { label, unit } = modKind(key);
+    return value === 0 ? [] : `${label} ${value < 0 ? '-' : '+'}${amountText(value)}${unit}`;
   });
-}
 
 /* ---------- 出现时机 ---------- */
 

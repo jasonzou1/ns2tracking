@@ -1,7 +1,8 @@
 /**
  * 练习场记着的东西：排好的编队、选的 Boss、改过的数值、指定的图片。存在本机，备份时也在里面。
  */
-import { DEFAULT_OPTIONS, DEFAULT_SKILL_LEVEL, MEMBER_SLOTS, SUMMON_SLOTS, WEAPON_SLOTS } from './setup.js';
+import { AUTO_LEVEL } from './grid.js';
+import { DEFAULT_OPTIONS, MEMBER_SLOTS, SUMMON_SLOTS, WEAPON_SLOTS } from './setup.js';
 
 /**
  * @typedef {object} Settings
@@ -25,7 +26,7 @@ export const completeTeam = (team = {}) => ({
   ...Object.fromEntries(Object.entries(SLOTS).map(([key, length]) => [key, Array.from({ length }, (_, i) => team[key]?.[i] ?? null)])),
   grid: team.grid === 'totals' ? 'totals' : 'weapons',
   totals: { ...TOTALS, ...team.totals },
-  skillLevel: team.skillLevel ?? DEFAULT_SKILL_LEVEL,
+  skillLevel: team.skillLevel ?? AUTO_LEVEL,
   typed: team.typed ?? {},
 });
 

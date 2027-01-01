@@ -14,7 +14,7 @@ import { gainChainGauge, gainCharge } from './gauges.js';
 import { heal, poweredUp, runEffects } from './run-effects.js';
 import { attach, useUp } from './statuses.js';
 import { whiffs } from './suffer.js';
-import { findFlag, hasFlag, holds, hpMaxOf, strengthOf, teamChange } from './values.js';
+import { changeOf, findFlag, hasFlag, holds, hpMaxOf, strengthOf, teamChange } from './values.js';
 
 const CA_COST = 100;
 /** 一回合里放了几次奥义，FC 槽涨多少：每次 +10，连锁另外再加一些。再多的每次 +10。 */
@@ -125,7 +125,8 @@ function chargeAttack(fight, unit, { isRepeat = false } = {}) {
   const power = poweredUp(fight, who, ca, moment);
   const aim = aimAt(fight, unit, index, power);
   let dealt = 0;
-  for (let i = 0; i < (power.multiplier > 0 ? power.hits : 0); i += 1) dealt += land(fight, aim, chargeStrike(aim.raw, power, aim.bonuses), { source: 'ca', plain: power.plain });
+  const strike = { ...chargeStrike(aim.raw, power, aim.bonuses), echo: changeOf(fight, who, 'caEcho', aim.element) };
+  for (let i = 0; i < (power.multiplier > 0 ? power.hits : 0); i += 1) dealt += land(fight, aim, strike, { source: 'ca', plain: power.plain });
   addContribution(fight.books[index], createContribution({ caCount: 1, attackAction: isRepeat ? 0 : 1 }));
   if (!isRepeat) {
     body.charge = Math.max(0, body.charge - CA_COST);
@@ -158,10 +159,13 @@ export function attackRound(fight, unit) {
   const aims = [index, ...others].map((each) => aimAt(fight, unit, each));
   const swings = swingsOf(fight, who, aims[0].bonuses);
   const flurry = findFlag(fight, who, 'flurry');
+  /** 三连击的第三下，有的武器另外给追击。 */
+  const thirdEcho = changeOf(fight, who, 'thirdEcho');
+  const withEcho = (aim) => ({ ...aim, bonuses: { ...aim.bonuses, echo: (aim.bonuses.echo ?? 0) + thirdEcho } });
   openFrame(fight, 'attack', ['普攻', '二连击', '三连击'][swings - 1], who);
   for (let i = 0; i < swings; i += 1) {
     if (whiffs(fight, who)) pop(fight, foe(index), { kind: 'text', text: 'MISS' });
-    else for (const aim of aims) landNormal(fight, aim, flurry ? strengthOf(flurry) : 1);
+    else for (const aim of aims) landNormal(fight, i === 2 ? withEcho(aim) : aim, flurry ? strengthOf(flurry) : 1);
   }
   spendBoosts(fight, who);
   drainHp(fight, who);
@@ -220,7 +224,7 @@ export function chainBurst(fight) {
   const index = targetFoe(fight);
   const { matchup, element, bonuses } = aimAt(fight, lead, index);
   openFrame(fight, 'chain', `${count} 次奥义连锁`);
-  const damage = chainDamage(fight.charges.map(({ damage: each }) => each), matchup, { capUp: bonuses.chainCap, damageUp: bonuses.chainDamage });
+  const damage = chainDamage(fight.charges.map(({ damage: each }) => each), matchup, { capUp: bonuses.chainCap, damageUp: bonuses.chainDamage, amplify: bonuses.chainAmplify });
   hurtFoe(fight, index, damage, { source: 'chain', element, by: null });
   addContribution(fight.books[index], createContribution({ chainBurst: 1 }));
   notify(fight, 'chain');
