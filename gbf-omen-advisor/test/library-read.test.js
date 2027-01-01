@@ -3,7 +3,8 @@ import { describe, it } from 'node:test';
 import { readCooldown } from '../src/core/library/cooldowns.js';
 import { bestVersion, readCa, readEffects } from '../src/core/library/read-effects.js';
 import { readPassive } from '../src/core/library/read-passives.js';
-import { readDetails, readName } from '../src/core/library/read-status.js';
+import { readName } from '../src/core/library/names.js';
+import { readDetails } from '../src/core/library/read-status.js';
 import { readSummon, splitStages } from '../src/core/library/read-summons.js';
 import { fold, listItems, sentences, tidy, unfold } from '../src/core/library/tokens.js';
 

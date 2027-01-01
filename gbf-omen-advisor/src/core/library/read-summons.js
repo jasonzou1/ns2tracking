@@ -6,7 +6,7 @@
 import { REAL_ELEMENTS } from '../elements.js';
 import { readBoosts } from './read-boosts.js';
 import { readEffects } from './read-effects.js';
-import { compact } from './read-status.js';
+import { compact } from './names.js';
 import { fold, groupsIn, sentences, tidy, unfold } from './tokens.js';
 
 /** 受神石、方阵、禁祸加护增强的武器技能，按开头的词认属性。 */

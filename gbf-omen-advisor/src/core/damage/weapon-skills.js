@@ -14,7 +14,7 @@ export const SKILL_LEVELS = [10, 15, 20, 25];
  * @typedef {'normal'|'magna'|'odious'} Aura 受哪种加护增强：神石、方阵、禁祸
  *
  * @typedef {object} Gain 一项加成。数值的写法是 value、values、byHp、perHp 里的一种
- * @property {string} key        bonuses.js 里的项目，或者 ../practice/status-book.js 的 EXTRA_MODS
+ * @property {string} key        bonuses.js 里的项目，或者 ../practice/mods.js 的 EXTRA_MODS
  * @property {number} [value]    固定的数值
  * @property {(number|null)[]} [values] 技能等级 1、10、15、20、25 时的数值，null 是没有数据
  * @property {'stamina'|'enmity'|'garrison'} [curve] 随 HP 变：values（浑身是 value）是公式里的系数

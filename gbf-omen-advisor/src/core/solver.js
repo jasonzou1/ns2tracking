@@ -18,7 +18,7 @@ import {
   summonKey,
   usesLeft,
 } from './battle-state.js';
-import { CHAIN_CHARGE } from './charge.js';
+import { castsOf, CHAIN_CHARGE } from './charge.js';
 import { createContribution, measure, skillUseOf } from './contribution.js';
 import { MAX_CHAIN } from './damage/formula.js';
 import { average as averageOf, estimate, recall, recallChain, situationOf } from './learner.js';
@@ -324,12 +324,14 @@ function simulateAttack(problem, chosen, caOn) {
     const move = { pos: member.pos, cas: 0, attacks: 0, isTriple: sureTa };
     const count = attackCountOf(member, chosen);
     for (let i = 0; i < count; i += 1) {
-      if (caOn && member.caAllowed && (isCharged || charge >= member.caCost)) {
-        const times = repeats > 0 ? 2 : 1;
+      const casts = caOn && member.caAllowed ? Math.max(Number(isCharged), castsOf(charge, member.caCost)) : 0;
+      if (casts > 0) {
+        // 每次奥义后面都可能白送一次。
+        const times = casts + Math.min(casts, Math.max(0, repeats));
         for (let n = 0; n < times; n += 1) addInto(gain, member.caGain);
         move.cas += times;
-        repeats -= 1;
-        charge = Math.max(0, charge - member.caCost);
+        repeats -= casts;
+        if (!isCharged) charge -= casts * member.caCost;
         isCharged = false;
       } else if (member.canAttack) {
         addInto(gain, attackGain);
@@ -350,10 +352,11 @@ function attackCeiling(problem, caOn) {
     const extras = problem.candidates.reduce((sum, candidate) => sum + (isFor(candidate.effect.extraAttack, candidate, member) ? candidate.uses : 0), 0);
     const count = attackCountOf(member, problem.candidates);
     const bestSwing = member.attackGain.map((value, i) => (member.canAttack ? Math.max(value, member.taGain[i]) : 0));
-    const free = Math.min(repeatsOf(member, problem.candidates), count);
+    const most = Math.max(1, castsOf(member.chargeMax, member.caCost));
+    const free = Math.min(repeatsOf(member, problem.candidates), count * most);
     ceiling.forEach((_, i) => {
       const ca = caOn && member.caAllowed ? member.caGain[i] : 0;
-      ceiling[i] += count * Math.max(bestSwing[i], ca) + free * ca + extras * bestSwing[i];
+      ceiling[i] += count * Math.max(bestSwing[i], most * ca) + free * ca + extras * bestSwing[i];
     });
   }
   if (caOn) ceiling.forEach((_, i) => (ceiling[i] += Math.max(...problem.chainGains.map((gain) => gain?.[i] ?? 0))));

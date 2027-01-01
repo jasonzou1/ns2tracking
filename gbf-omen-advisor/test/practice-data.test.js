@@ -8,7 +8,8 @@ import { interpretOmenText } from '../src/core/practice/omen-text.js';
 import { completeCharacter, completeSkill, profileRule, readPack, SKILL_TYPES } from '../src/core/practice/pack.js';
 import { check, list, number, object, optional, text } from '../src/core/practice/schema.js';
 import { readCallText, readSkillText } from '../src/core/practice/skill-text.js';
-import { EXTRA_MODS, FLAGS, RANDOM_BAD, RANDOM_GOOD, STATUS_BOOK } from '../src/core/practice/status-book.js';
+import { EXTRA_MODS } from '../src/core/practice/mods.js';
+import { FLAGS, RANDOM_BAD, RANDOM_GOOD, STATUS_BOOK } from '../src/core/practice/status-book.js';
 import { BOSS_PROFILES } from '../src/data/boss-profiles.js';
 import { LIBRARY } from '../src/data/library.js';
 import { SAMPLE_PACK } from '../src/data/practice-samples.js';
@@ -33,17 +34,17 @@ describe('属性', () => {
 
 describe('状态表', () => {
   it('用到的数值项目和特殊作用都有定义', () => {
-    for (const [id, { mods = {}, flags = [], label, turns }] of Object.entries(STATUS_BOOK)) {
-      for (const key of Object.keys(mods)) assert.ok(EXTRA_MODS[key] || BONUSES[key], `${id} 的 ${key}`);
-      for (const flag of flags) assert.ok(FLAGS[flag], `${id} 的 ${flag}`);
+    for (const [id, { mods = {}, flat = {}, flags = [], foeFlags = [], label, turns }] of Object.entries(STATUS_BOOK)) {
+      for (const key of Object.keys({ ...mods, ...flat })) assert.ok(EXTRA_MODS[key] || BONUSES[key], `${id} 的 ${key}`);
+      for (const flag of [...flags, ...foeFlags]) assert.ok(FLAGS[flag], `${id} 的 ${flag}`);
       assert.ok(label && turns !== undefined, id);
     }
   });
 
   it('每种特殊作用都有状态会带来', () => {
     const used = new Set(Object.values(STATUS_BOOK).flatMap(({ flags = [] }) => flags));
-    // 这两个只有常驻的被动会带来。
-    assert.deepEqual(Object.keys(FLAGS).filter((flag) => !used.has(flag)), ['noAttackCharge', 'fatalEndless']);
+    // 第一个和最后一个只有常驻的被动会带来，「打不出伤害」只有角色自己的弱体会带来。
+    assert.deepEqual(Object.keys(FLAGS).filter((flag) => !used.has(flag)), ['noAttackCharge', 'harmless', 'fatalEndless']);
   });
 
   it('随机状态都是对应的那一类', () => {
@@ -115,7 +116,7 @@ describe('效果的写法', () => {
       ]),
       [
         '我方全体：攻击 UP 30%，3 回合',
-        '敌人：灼热（每回合 30,000），3 回合',
+        '敌人：灼热（每回合约 5,000），3 回合',
         'HP 50% 以下、40% 几率，随机 2 名队员：回复最大 HP 的 30%',
         '「灭焰」3 以上，自身：暗属性减伤 50%，1 回合',
       ],
@@ -134,7 +135,7 @@ describe('效果的写法', () => {
         { type: 'encore', times: 1, when: { cast: 3, foeDebuffs: 4 } },
       ]),
       [
-        '我方全体（火属性）：浑身 10～30%（HP 越高越强），180 秒',
+        '我方全体（火属性）：浑身 15～30%（HP 越高越强），180 秒',
         '其他队员（角族）：有几率减伤 70% 几率减少 40%，2 回合',
         '敌人：造成 400% 伤害（每次上限约 500,000），按「火属性刻印」的级数增加，最多 5 次，敌人有「灼热」时倍率变成 600%',
         '自身：消耗全部「火属性刻印」',
@@ -158,7 +159,7 @@ describe('预兆的文字说明 → 效果', () => {
   };
 
   it('没写对象时作用在被打中的人身上，写了「全体」就是全队', () => {
-    assert.deepEqual(read('灼热、奥义槽 -30%'), ['被打中的队员：灼热 5%，3 回合', '被打中的队员：奥义槽 -30%']);
+    assert.deepEqual(read('灼热、奥义槽 -30%'), ['被打中的队员：灼热 约 5%，3 回合', '被打中的队员：奥义槽 -30%']);
     assert.deepEqual(read('全体消除 2 个强化'), ['我方全体：消除 2 个强化']);
   });
 
@@ -178,19 +179,19 @@ describe('技能的文字说明 → 效果', () => {
   it('日文', () => {
     assert.deepEqual(read('敵に3回風属性ダメージ/敵の攻撃/防御DOWN', 'damage').map((line) => line.replace(/（没写倍率.*/, '')), [
       '敌人：造成 3 次 200% 风属性伤害',
-      '敌人：攻击下降 25%，180 秒',
-      '敌人：防御下降 25%，180 秒',
+      '敌人：攻击下降 约 25%，180 秒',
+      '敌人：防御下降 约 25%，180 秒',
     ]);
-    assert.deepEqual(read('味方全体に全属性ダメージ70%カット効果/弱体耐性UP', 'buff'), ['我方全体：全属性减伤 70%，1 回合', '我方全体：弱体耐性 UP 50%，3 回合']);
+    assert.deepEqual(read('味方全体に全属性ダメージ70%カット効果/弱体耐性UP', 'buff'), ['我方全体：全属性减伤 70%，1 回合', '我方全体：弱体耐性 UP 约 50%，3 回合']);
     assert.deepEqual(read('自分の奥義ゲージ30%UP/必ずトリプルアタック', 'buff'), ['自身：奥义槽 +30%', '自身：必定三连击，1 回合']);
   });
 
   it('多次行动、只对一种属性的队员有效的、一级一级叠的弱体', () => {
-    assert.deepEqual(read('自分以外の水属性キャラがターン進行時に攻撃行動を2回行う/追撃効果', 'buff'), ['其他队员（水属性）：再行动，1 回合', '其他队员（水属性）：追击 30%，3 回合']);
+    assert.deepEqual(read('自分以外の水属性キャラがターン進行時に攻撃行動を2回行う/追撃効果', 'buff'), ['其他队员（水属性）：再行动，1 回合', '其他队员（水属性）：追击 约 30%，3 回合']);
     assert.deepEqual(read('主人公に3回攻撃効果/味方全体に乱撃(6ヒット)効果/与ダメージ上昇(最大50000)', 'buff'), ['主角：攻击三轮，1 回合', '我方全体：乱击 6 段，1 回合', '我方全体：与伤加算 50,000，3 回合']);
     assert.deepEqual(read('敵の全ての攻撃を回避/かばう効果(全体)', 'buff'), ['自身：完全回避，1 回合', '自身：全体援护，1 回合']);
     assert.deepEqual(read('自分のHPが最大値になり弱体効果を全回復', 'heal'), ['自身：回复最大 HP 的 100%', '自身：清除全部弱体']);
-    assert.match(read('敵に氷結Lvが1上昇(最大10)', 'debuff')[0], /^敌人：冰冻等级 5%（可叠加 10 次），180 秒$/);
+    assert.deepEqual(read('敵に氷結Lvが1上昇(最大10)', 'debuff'), ['敌人：冰冻等级 +1 级（每级二连率、三连率 -2%），180 秒']);
   });
 
   it('无敌、回避：写了次数就挡那么多次，没写的整回合都有效', () => {
@@ -205,7 +206,7 @@ describe('技能的文字说明 → 效果', () => {
 
   it('FC 槽、奥义再发动；条件说不准的补充整段写进「没模拟」', () => {
     assert.deepEqual(read('味方全体に奥義再発動(1回)/フェイタルチェインゲージUP(100%)', 'buff'), ['我方全体：奥义再发动', 'FC 槽 +100%']);
-    assert.deepEqual(read('自分に追撃効果◆回避時に敵に4回光属性ダメージ/暗闇効果', 'buff'), ['自身：追击 30%，3 回合', '没模拟：回避時に敵に4回光属性ダメージ/暗闇効果']);
+    assert.deepEqual(read('自分に追撃効果◆回避時に敵に4回光属性ダメージ/暗闇効果', 'buff'), ['自身：追击 约 30%，3 回合', '没模拟：回避時に敵に4回光属性ダメージ/暗闇効果']);
     assert.deepEqual(read('自分に二兎追走効果◆効果中、再攻撃効果/通常攻撃時に敵に4回光属性ダメージ', 'buff'), [
       '没模拟：自分に二兎追走効果',
       '自身：再行动，1 回合',
@@ -219,7 +220,7 @@ describe('技能的文字说明 → 效果', () => {
   });
 
   it('汉化文字', () => {
-    assert.deepEqual(read('我方全体攻击UP/获得追击效果/清除全部弱体', 'buff'), ['我方全体：攻击 UP 20%，3 回合', '我方全体：追击 30%，3 回合', '我方全体：清除全部弱体']);
+    assert.deepEqual(read('我方全体攻击UP/获得追击效果/清除全部弱体', 'buff'), ['我方全体：攻击 UP 约 20%，3 回合', '我方全体：追击 约 30%，3 回合', '我方全体：清除全部弱体']);
   });
 
   it('攻略站的英文写了数值就照写的算', () => {

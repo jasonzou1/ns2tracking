@@ -4,13 +4,13 @@
 import { comboOdds, countSwings } from '../../damage/calculator.js';
 import { phaseAt } from '../foes.js';
 import { notify, notifyFoe } from './events.js';
-import { ally, backline, bodyOf, foe, frontline, openFrame, pop, specOf } from './fight.js';
+import { ally, backline, bodyOf, foe, frontline, isLucky, openFrame, pop, specOf } from './fight.js';
 import { isInLevel, levelOf } from './levels.js';
 import { isHolding, resolveOmen } from './omens.js';
 import { runEffects } from './run-effects.js';
 import { clear } from './statuses.js';
 import { attackPower, guardianOf, hurtAlly, knockDown, pickTarget, whiffs } from './suffer.js';
-import { changeOf, findFlag, hasFlag, hpMaxOf, hpPercentOf, statusesOn } from './values.js';
+import { changeOf, findFlag, hasFlag, hpMaxOf, hpPercentOf, statusesOn, strengthOf } from './values.js';
 
 /** 随机多段时，一下的倍数是总数除以次数。 */
 const timesPerHit = ({ target, times, count = 1 }) => (target === 'random' ? times / count : times);
@@ -62,6 +62,11 @@ function strikeParty(fight, index, hurt, strike) {
         knockDown(fight, unit, { noRevive: true });
         continue;
       }
+      // 「命中下降」对特殊技也有用，打每个人都各掷一次。
+      if (strike.isSpecial && whiffs(fight, foe(index), 'specialMiss')) {
+        pop(fight, ally(unit), { kind: 'text', text: 'MISS' });
+        continue;
+      }
       const victim = guardianOf(fight, unit, isSingle);
       const hit = { ...strike, ...amountOn(fight, index, victim, part, power), from: index, element, isSingle, pierce: part.pierce };
       if (hurtAlly(fight, victim, hit)) struck.set(victim, (struck.get(victim) ?? 0) + 1);
@@ -89,12 +94,17 @@ function normalAttack(fight, index) {
   }
 }
 
+/** 预兆没解掉就到了发动的时候：CT 清零，预兆消失。 */
+function spendOmen(fight, index) {
+  resolveOmen(fight, index, false);
+  bodyOf(fight, foe(index)).omen = null;
+}
+
 function special(fight, index) {
   const who = foe(index);
   const { omen } = bodyOf(fight, who);
   const move = specOf(fight, who).moves[omen.move];
-  resolveOmen(fight, index, false);
-  bodyOf(fight, who).omen = null;
+  spendOmen(fight, index);
   if (omen.isCt) bodyOf(fight, who).missed += 1;
   strike(fight, index, move);
   notifyFoe(fight, index, 'special', omen.move);
@@ -121,7 +131,15 @@ export function actFoe(fight, index) {
   }
   const { omen } = bodyOf(fight, who);
   const isPending = omen && !omen.cancelled;
-  if (isPending && !isHolding(fight, omen) && !hasFlag(fight, who, 'noSpecial')) {
+  const isReady = isPending && !isHolding(fight, omen) && !hasFlag(fight, who, 'noSpecial');
+  const doubt = findFlag(fight, who, 'hesitates');
+  if (doubt && isLucky(fight, strengthOf(doubt))) {
+    openFrame(fight, 'foeAttack', `${fight.setup.statuses[doubt.id].label}，没有行动`, who);
+    // 该放的特殊技没放出来，CT 也清空。
+    if (isReady) spendOmen(fight, index);
+    return;
+  }
+  if (isReady) {
     special(fight, index);
     return;
   }

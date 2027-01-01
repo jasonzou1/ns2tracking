@@ -4,6 +4,7 @@
  */
 import { ELEMENTS } from '../elements.js';
 import { describeWhen, nameIn, percentRule, statusName, whenRule } from './conditions.js';
+import { describeMods } from './mods.js';
 import { flag, list, number, object, oneOf, optional, orNull, text } from './schema.js';
 import { STATUS_BOOK } from './status-book.js';
 
@@ -54,8 +55,8 @@ export const UNIT_EVENTS = {
   down: '有队员倒下之后',
 };
 
-/** 灼热这一类每回合掉血的弱体，在敌人身上是固定数值；没写多少时用这个。 */
-export const FOE_DRAIN = 30_000;
+/** 灼热这一类每回合掉血的弱体，在敌人身上是固定数值；没写多少、状态表里也没有的，用这个。 */
+export const FOE_DRAIN = 10_000;
 
 /** 清除、驱散、缩短写这么大的数，就是「全部」。 */
 export const ALL = 99;
@@ -97,16 +98,22 @@ function describePower({ multiplier, most, cap, hits, element, plain, amount, ma
 const describeDamage = ({ variants = [], grow, ...power }, statuses) =>
   [describePower(power), grow && describeGrowth(grow, statuses), ...variants.map((variant) => describeVariant(variant, statuses))].filter(Boolean).join('，');
 
-/** 状态的数值：「50%」「30%～10%」「200%，2 下」。 */
+/** 状态的数值：「50%」「30%～10%」「200%，2 下」。说明里没写、按常见的算的，前面写「约」。 */
 function describeStrength({ value, amount, least, percent, hits }, kind, isFixed) {
-  const main = value ?? (isFixed ? FOE_DRAIN : kind.value);
+  const main = value ?? (isFixed ? (kind.foeValue ?? FOE_DRAIN) : kind.value);
   if (kind.unit === undefined || main === undefined) return '';
-  if (isFixed) return `（每回合 ${commas(main)}）`;
-  if (kind.byHp) return ` ${commas(least ?? (main * kind.least) / kind.value)}～${commas(main)}${kind.unit}（HP 越${kind.byHp === 'high' ? '高' : '低'}越强）`;
+  const about = value === undefined && !kind.known ? '约 ' : '';
+  if (isFixed) return `（每回合${about || ' '}${commas(main)}）`;
+  if (kind.byHp) return ` ${about}${commas(least ?? (main * kind.least) / kind.value)}～${commas(main)}${kind.unit}（HP 越${kind.byHp === 'high' ? '高' : '低'}越强）`;
   if (percent !== undefined) return ` 最大 HP 的 ${percent}%（最多 ${commas(main)}）`;
   const second = amount ?? kind.amount;
-  return ` ${commas(Math.abs(main))}${kind.unit}${second === undefined ? '' : ` 几率减少 ${second}%`}${hits > 1 ? ` × ${hits} 下` : ''}`;
+  const chance = second === undefined ? '' : ` 几率${kind.mods?.crit ? '多打' : '减少'} ${second}%`;
+  return ` ${about}${commas(Math.abs(main))}${kind.unit}${chance}${hits > 1 ? ` × ${hits} 下` : ''}`;
 }
+
+/** 有等级的状态，一级有什么作用写在 text 里，这里写加几级、最多几级。 */
+const describeLevels = ({ levels, stack }, { max, odds }) =>
+  `${levels === undefined && odds ? '，级数随机' : ` +${levels ?? 1} 级`}${stack < max ? `（最多 ${stack} 级）` : ''}`;
 
 /** 持续几回合，null 是一直有效。写了几次却没写多久的，用完为止。 */
 export const turnsOf = ({ turns, uses }, kind) => (turns !== undefined ? turns : uses !== undefined ? null : (kind.turns ?? null));
@@ -114,21 +121,26 @@ export const turnsOf = ({ turns, uses }, kind) => (turns !== undefined ? turns :
 /** 秒数写成大约多少分钟没有意义，照原样写。 */
 const durationOf = (effect, kind) => (effect.turns === undefined && effect.seconds ? `，${effect.seconds} 秒` : lasting(turnsOf(effect, kind)));
 
+/** 状态表里关于一种状态的说明：固定的增减、补充说明，和没有模拟的部分。 @param {import('./status-book.js').StatusKind} kind @returns {string[]} */
+export const aboutStatus = ({ flat = {}, text: words, unknown }) => [describeMods(flat).join('、'), words, unknown && `没模拟：${unknown}`].filter(Boolean);
+
 /** @param {Record<string, import('./status-book.js').StatusKind>} statuses */
 function describeStatus(effect, statuses) {
-  const { status, target, uses, levels, element, stack, rate } = effect;
+  const { status, target, uses, levels, element, stack, rate, fragile } = effect;
   const kind = statuses[status];
   if (!kind) return `附加「${status}」`;
   const isFixed = kind.perTurn === 'damage' && (target === 'foe' || target === 'foes');
   const limit = uses ?? kind.uses ?? 0;
   const isCounted = limit > 1 || (limit === 1 && !kind.uses);
+  const isLeveled = kind.max !== undefined;
   return [
-    `${statusName(kind, element)}${describeStrength(effect, kind, isFixed)}`,
-    levels > 1 && ` +${levels} 级`,
-    kind.text && `（${kind.text}）`,
-    stack && `（可叠加 ${stack} 次）`,
+    `${statusName(kind, element)}${isLeveled ? describeLevels(effect, kind) : describeStrength(effect, kind, isFixed)}`,
+    !isLeveled && levels > 1 && ` +${levels} 级`,
+    aboutStatus(kind).map((words) => `（${words}）`).join(''),
+    !isLeveled && stack && `（可叠加 ${stack} 次）`,
     isCounted && limit < ALL && `，${limit} 次`,
     durationOf(effect, kind),
+    fragile && `，受到${fragile > 1 ? ` ${fragile} 次` : ''}伤害就消失`,
     rate !== undefined && rate < 100 && `，成功率 ${rate}%`,
   ]
     .filter(Boolean)
@@ -212,7 +224,7 @@ export const EFFECT_TYPES = {
       /** 第二个数值，见 status-book.js 的 StatusKind。 */
       amount: optional(amount),
       least: optional(amount),
-      /** 按最大 HP 的百分之几回复，value 是最多多少。 */
+      /** 按最大 HP 的百分之几回复，护盾也可以这样写，value 是最多多少。 */
       percent: optional(percentRule),
       /** 反击几下。 */
       hits: optional(whole),
@@ -224,10 +236,14 @@ export const EFFECT_TYPES = {
       /** 每次附加都加强，最多这么多级；一次加不止一级时写 levels。 */
       stack: optional(number({ min: 2, integer: true })),
       levels: optional(whole),
+      /** 算在哪一边：同名的状态，不同边的加在一起，同一边的只留强的。没写的看从哪里来，见 battle/statuses.js 的 LANES。 */
+      lane: optional(text),
       /** 弱体的基础成功率，可以超过 100。 */
       rate: optional(number({ min: 0 })),
       /** 不能清除、不能驱散。 */
       fixed: optional(flag, false),
+      /** 受到这么多次伤害就消失。 */
+      fragile: optional(whole),
     },
     describe: describeStatus,
   },

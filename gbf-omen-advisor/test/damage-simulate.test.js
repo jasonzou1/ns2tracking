@@ -70,17 +70,30 @@ describe('模拟引擎', () => {
     assert.deepEqual(totalsOf([actor({ skills: [again('others')] }), actor(), actor()]), [500]);
     assert.deepEqual(totalsOf([actor({ isLeader: true }), actor({ skills: [again('leader', 3), again('party')] })]), [500], '不叠加，取次数多的');
     assert.deepEqual(totalsOf([actor({ charge: 100, attackCount: 2 })], { turns: 1 }), [1_100]);
-    assert.deepEqual(totalsOf([actor({ charge: 200, chargeMax: 200, attackCount: 3 })], { turns: 1 }), [2_120], '一个人连放两次也算连锁');
     assert.deepEqual(totalsOf([actor({ charge: 90, attackCount: 2 })], { turns: 1 }), [1_100], '第一次普攻攒满，第二次放奥义');
     const { moves } = simulate({ actors: [actor({ charge: 100, attackCount: 2 }), actor()], chain }, { runs: 1 });
     assert.deepEqual(moves, [moveOf(1, 1), moveOf(0, 1)]);
   });
 
+  it('奥义槽攒到 200% 时，一次出手连放两次，也算连锁', () => {
+    const full = (extra) => actor({ charge: 200, chargeMax: 200, ...extra });
+    assert.deepEqual(totalsOf([full()], { turns: 2 }), [2_020, 2_120]);
+    assert.deepEqual(totalsOf([full({ charge: 190 })], { turns: 1 }), [1_000], '不到 200% 只放一次');
+    assert.deepEqual(totalsOf([full({ attackCount: 3 })], { turns: 1 }), [2_220], '后面两轮普攻');
+    assert.deepEqual(totalsOf([full({ caCost: 200 })], { turns: 2 }), [1_000, 1_100], '要 200% 才能放的只放一次');
+  });
+
+  it('「奥义立刻可用」代替奥义槽，不扣', () => {
+    const ready = { skills: [skill({ instantCa: 'self' })] };
+    assert.deepEqual(totalsOf([actor({ charge: 50, ...ready })], { turns: 1 }), [1_000]);
+    assert.deepEqual(totalsOf([actor({ charge: 100, attackCount: 2, ...ready })], { turns: 1 }), [2_020], '第二轮还能用奥义槽放');
+  });
+
   it('奥义白送一次、不能普攻只管第一回合', () => {
     // 白送的那次不用奥义槽，也算进连锁；四次以上都一样。
     assert.deepEqual(totalsOf([actor({ charge: 100, repeats: 1 })], { turns: 2 }), [2_020, 2_120]);
-    assert.deepEqual(totalsOf([actor({ charge: 200, chargeMax: 200, attackCount: 2, repeats: 1 })]), [3_030], '只送一次');
-    assert.deepEqual(totalsOf([actor({ charge: 200, chargeMax: 200, attackCount: 2, repeats: Infinity })]), [4_040], '次次都送');
+    assert.deepEqual(totalsOf([actor({ charge: 200, chargeMax: 200, repeats: 1 })]), [3_030], '只送一次');
+    assert.deepEqual(totalsOf([actor({ charge: 200, chargeMax: 200, repeats: Infinity })]), [4_040], '次次都送');
     const again = (reach) => actor({ charge: 100, skills: [skill({ caRepeat: reach })] });
     assert.deepEqual([totalsOf([again('self'), actor()]), totalsOf([again('others'), actor()])], [[2_120], [1_100]], '技能给的也只送一次');
     assert.deepEqual(totalsOf([actor({ canAttack: false })], { turns: 2 }), [0, 100]);

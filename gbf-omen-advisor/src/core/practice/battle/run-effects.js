@@ -8,7 +8,7 @@ import { ally, backline, bodyOf, foe, frontline, livingFoes, pop, specOf, target
 import { fillCharge, gainChainGauge, gainCharge } from './gauges.js';
 import { changeLevel } from './levels.js';
 import { cancelOmen, ctMaxOf } from './omens.js';
-import { attach, clear, drop, extend, lower, shorten } from './statuses.js';
+import { attach, clear, drop, extend, lower, shorten, useBoosts } from './statuses.js';
 import { attackPower, hurtAlly, knockDown, loseHp } from './suffer.js';
 import { changeOf, hasFlag, holds, hpMaxOf, hpPercentOf, levelIn, statusesOn } from './values.js';
 
@@ -22,6 +22,7 @@ import { changeOf, hasFlag, holds, hpMaxOf, hpPercentOf, levelIn, statusesOn } f
  * @property {number} [cast]   第几次用这个技能
  * @property {number} [charge] 放奥义之前的奥义槽
  * @property {number} [dealt]  到这里为止打了多少伤害，执行的时候累加
+ * @property {import('./statuses.js').Origin} [from] 从哪里来的，同名的状态按这个分开算
  */
 
 /* ---------- 对象 ---------- */
@@ -120,6 +121,8 @@ function damage(fight, by, effect, target, context) {
   const { element, plain, hits } = power;
   const own = by.side === 'ally' ? specOf(fight, by).element : 'none';
   if (by.side === 'ally' && target.side === 'foe' && fixedDamage(fight, target, power) === null) {
+    // 被动和召唤的伤害不会用掉「1 次」的强化。
+    if (context.source === 'skill' || context.source === 'ca') useBoosts(fight, by, source);
     context.dealt += landSkill(fight, aimAt(fight, by.index, target.index, { element, plain }), power, { source, plain });
     return;
   }
@@ -154,10 +157,10 @@ export function heal(fight, who, amount) {
 
 const RUN = {
   damage,
-  status: (fight, by, effect, target) => attach(fight, target, effect, by),
-  randomStatus(fight, by, { side, count, turns, fixed }, target) {
+  status: (fight, by, effect, target, { from }) => attach(fight, target, effect, by, from),
+  randomStatus(fight, by, { side, count, turns, fixed }, target, { from }) {
     const book = side === 'good' ? RANDOM_GOOD : RANDOM_BAD;
-    for (const status of pickSeveral(fight, book, count)) attach(fight, target, { status, turns, fixed }, by);
+    for (const status of pickSeveral(fight, book, count)) attach(fight, target, { status, turns, fixed }, by, from);
   },
   heal(fight, by, { percent = 0, cap = Infinity, amount, ofDealt }, target, { dealt }) {
     const most = cap * (1 + changeOf(fight, by, 'healingCap') / 100);
@@ -218,7 +221,7 @@ const RUN_ONCE = {
   shuffle(fight) {
     fight.state.front = pickSeveral(fight, fight.state.front, fight.state.front.length);
   },
-  repeat: ({ state }, by, { turns, effects }) => state.repeats.push({ by, turns, effects }),
+  repeat: ({ state }, by, { turns, effects }, { from }) => state.repeats.push({ by, turns, effects, ...(from && { from }) }),
   cancelOmen: (fight) => cancelOmen(fight, targetFoe(fight)),
   note: (fight, by, { text }) => pop(fight, by, { kind: 'note', text }),
   modeCut: (fight, by) => pop(fight, by, { kind: 'note', text: '削减敌人的 OD 槽' }),
@@ -247,7 +250,7 @@ function runAll(fight, by, effects, context) {
     pay(fight, by, when);
     if (type === 'group') healed = runAll(fight, by, effect.effects, context) || healed;
     else if (type === 'encore') for (let n = 0; n < effect.times; n += 1) healed = runAll(fight, by, effects.slice(0, i), context) || healed;
-    else if (RUN_ONCE[type]) RUN_ONCE[type](fight, by, effect);
+    else if (RUN_ONCE[type]) RUN_ONCE[type](fight, by, effect, context);
     else for (const target of targetsOf(fight, by, effect, context)) RUN[type](fight, by, effect, target, context);
     healed ||= type === 'heal';
   });

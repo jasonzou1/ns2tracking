@@ -68,6 +68,12 @@ describe('求解器', () => {
     assert.deepEqual(skillsOf(boosted), ['301'], '全队 +30% 之后刚好四连');
   });
 
+  it('奥义槽攒到 200% 的人，一次出手放两次奥义', () => {
+    const full = (charge) => ({ param: party([0, 0, 0, 0]).param.map((raw, i) => (i === 0 ? { ...raw, recast: charge, recastmax: 200 } : raw)) });
+    assert.deepEqual(solveFor(['奥義を2回発動'], { player: full(200) }).plan.keys, []);
+    assert.notEqual(solveFor(['奥義を2回発動'], { player: full(190) }).plan?.keys.length, 0);
+  });
+
   it('奥义开关关着时，需要奥义的方案会要求打开', () => {
     const solution = solveFor(['奥義を2回発動'], { player: party([100, 100, 0, 0]), special_skill_flag: 1 });
     assert.equal(solution.plan.caOn, true);
@@ -277,9 +283,8 @@ function randomProblem(random) {
     pos,
     isLeader: pos === 0,
     attackCount: 1 + Math.floor(random(5) / 3),
-    charge: random(11) * 10,
-    chargeMax: 100,
-    caCost: 100,
+    // 有的人奥义槽上限是 200%，其中有的要攒满才能放。
+    ...maybe([...Array(4).fill({ charge: random(11) * 10, chargeMax: 100, caCost: 100 }), { charge: random(21) * 10, chargeMax: 200, caCost: maybe([100, 100, 200]) }]),
     caAllowed: random(5) > 0,
     sureTa: random(6) === 0,
     canAttack: random(8) > 0,

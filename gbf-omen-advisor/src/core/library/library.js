@@ -9,7 +9,7 @@ import { readCooldown } from './cooldowns.js';
 import { baseName, matchCharacter, nameScore } from './match.js';
 import { bestVersion, readCa, readCondition, readEffects } from './read-effects.js';
 import { readPassive } from './read-passives.js';
-import { compact } from './read-status.js';
+import { compact } from './names.js';
 import { readSummon } from './read-summons.js';
 import { readWeaponSkill } from './read-weapons.js';
 
@@ -64,7 +64,7 @@ function softener(names) {
 function readSkill(skill, index, { calm, ...context }) {
   const read = ({ name, text }) => ({ name, text, ...readEffects(calm(text), { ...context, index }) });
   const states = splitStates(skill).map(({ occasion, ...state }) => {
-    const reader = { ...context, own: {}, marks: new Set() };
+    const reader = { ...context, own: {}, marks: new Set(), placed: new Map() };
     return occasion ? { ...read(state), when: readCondition(calm(occasion), reader) } : read(state);
   });
   const { name, lasts, learned, recast, choices } = skill;

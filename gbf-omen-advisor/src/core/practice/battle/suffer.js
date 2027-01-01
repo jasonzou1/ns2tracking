@@ -2,7 +2,7 @@
  * 我方受到伤害：回避、援护、减伤、护盾、免死、倒下。
  *
  * 一下打多少 = 敌人的普攻 × 倍数 × 属性相性 × 敌人的攻击增减 ÷ 队员的防御 × 减伤 × 浮动，防御时只剩一成。
- * 固定数值和按 HP 比例的伤害，减伤和防御都挡不住。
+ * 固定数值和按 HP 比例的伤害当作游戏里的「无属性」：减伤、防御、护盾、回避都没有用，只有附加效果躲得掉。
  */
 import { chargeFromHurt } from '../../charge.js';
 import { rollOf } from '../../damage/formula.js';
@@ -11,7 +11,7 @@ import { phaseAt } from '../foes.js';
 import { notify } from './events.js';
 import { ally, bodyOf, foe, frontline, isLucky, pop, specOf } from './fight.js';
 import { gainCharge } from './gauges.js';
-import { drop, useUp } from './statuses.js';
+import { drop, useAfter, useUp, wear } from './statuses.js';
 import { changeOf, cutOf, findFlag, hasFlag, hpMaxOf, hpPercentOf, strengthOf } from './values.js';
 
 /** 防御时只受一成伤害。 */
@@ -20,18 +20,22 @@ const GUARD_RATE = 0.1;
 const FOE_MATCHUPS = { weak: 1, plain: 1, even: 4 / 3, strong: 2 };
 /** 防御下降叠得再多，受到的伤害也不会无限增加；减伤再多，攻击也不会变成负的。 */
 const MIN_FACTOR = 0.1;
+/** 攻击下降叠得再多，最多也只降这么多（%）。 */
+const MAX_ATTACK_DOWN = 50;
 
 const factor = (percent) => Math.max(MIN_FACTOR, 1 + percent / 100);
 
 /** 敌人这时候一次普攻有多强，不含属性相性。 */
 export function attackPower(fight, index) {
   const who = foe(index);
-  const changes = ['attack', 'normal', 'others', 'element', 'amplify'].map((key) => changeOf(fight, who, key));
-  return phaseAt(specOf(fight, who), hpPercentOf(fight, who)).attack * changes.reduce((product, change) => product * factor(change), 1);
+  const changes = ['normal', 'others', 'element', 'amplify'].map((key) => changeOf(fight, who, key));
+  const attack = Math.max(-MAX_ATTACK_DOWN, changeOf(fight, who, 'attack'));
+  return phaseAt(specOf(fight, who), hpPercentOf(fight, who)).attack * [attack, ...changes].reduce((product, change) => product * factor(change), 1);
 }
 
 /** 敌人打这个队员，算上属性和防守的各种增减。 */
 function reduce(fight, unit, amount, { from, element, ignoresCut, ignoresDefense, pierce }) {
+  if (element !== 'none' && hasFlag(fight, foe(from), 'harmless')) return 0;
   const who = ally(unit);
   const convert = findFlag(fight, who, 'converts');
   const kind = convert?.element ?? element;
@@ -74,38 +78,29 @@ export function loseHp(fight, unit, amount, { noRevive = false, note } = {}) {
   const endure = noRevive ? undefined : findFlag(fight, who, 'endure');
   if (endure) {
     body.hp = 1;
-    useUp(fight, who, endure);
+    // 「不死」触发之后，这回合剩下的伤害也打不倒；「免死」只挡一下。
+    if (fight.setup.statuses[endure.id]?.flags?.includes('lingers')) endure.turns = 1;
+    else useUp(fight, who, endure);
     pop(fight, who, { kind: 'text', text: '免死', tone: 'good' });
   } else knockDown(fight, unit, { noRevive });
 }
 
-/** 写着「1 次」的状态，敌人这次出手打几下都挡得住，出手结束才用掉。 */
-function shield(fight, who, status) {
-  if (status.uses !== null) fight.shields.set(status, who);
-}
-
-/** 一次出手结束。 */
-export function dropShields(fight) {
-  for (const [status, who] of fight.shields) useUp(fight, who, status);
-  fight.shields.clear();
-}
-
-/** 回避、幻影。必中的攻击躲不开。 */
+/** 回避、幻影。必中的攻击躲不开。 @returns {'dodge'|'mirror'|null} 靠什么躲开的 */
 function evades(fight, unit, { isSingle, sureHit, from }) {
   const who = ally(unit);
   const [dodge, mirror] = [findFlag(fight, who, 'dodge'), findFlag(fight, who, 'mirror')];
   if (!sureHit && !hasFlag(fight, foe(from), 'sureHit')) {
     if (dodge) {
-      shield(fight, who, dodge);
-      return true;
+      useAfter(fight, who, dodge);
+      return 'dodge';
     }
     const chance = changeOf(fight, who, 'evade');
-    if (chance > 0 && isLucky(fight, chance)) return true;
+    if (chance > 0 && isLucky(fight, chance)) return 'dodge';
   }
-  if (!mirror) return false;
+  if (!mirror) return null;
   // 幻影只能挡单体攻击，被全体攻击打中也会消失。
   useUp(fight, who, mirror);
-  return isSingle;
+  return isSingle ? 'mirror' : null;
 }
 
 /** 减伤和防御之外的抵消：单次伤害的上限、有几率减伤、减伤并反射、每下减少固定的数值。 */
@@ -141,7 +136,8 @@ function drink(fight, unit, amount) {
   pop(fight, who, { kind: 'heal', value });
 }
 
-function absorb(fight, unit, amount) {
+/** 护盾先挡掉一部分，连每回合掉的血也挡。 @returns {number} 剩下多少 */
+export function absorb(fight, unit, amount) {
   const who = ally(unit);
   const shield = findFlag(fight, who, 'shield');
   if (!shield || amount <= 0) return amount;
@@ -164,20 +160,24 @@ function absorb(fight, unit, amount) {
  */
 export function hurtAlly(fight, unit, hit) {
   const who = ally(unit);
-  if (evades(fight, unit, hit)) {
+  const evaded = evades(fight, unit, hit);
+  if (evaded) {
     pop(fight, who, { kind: 'text', text: '回避', tone: 'good' });
-    strikeBack(fight, unit, hit.from);
     notify(fight, 'dodged', [unit]);
-    return false;
+    // 「完全回避」躲不掉无属性的伤害，但附加效果还是不会中。
+    if (evaded === 'mirror' || !hit.isFixed) {
+      strikeBack(fight, unit, hit.from);
+      return false;
+    }
   }
   const immune = findFlag(fight, who, 'nullify');
   if (immune) {
-    shield(fight, who, immune);
+    useAfter(fight, who, immune);
     pop(fight, who, { kind: 'text', text: '伤害无效', tone: 'good' });
-    return true;
+    return !evaded;
   }
   const amount = hit.isFixed ? hit.amount : soften(fight, unit, reduce(fight, unit, hit.amount, hit), hit);
-  const left = absorb(fight, unit, amount);
+  const left = hit.isFixed ? amount : absorb(fight, unit, amount);
   bodyOf(fight, foe(hit.from)).hurt += left;
   if (left > 0 || amount <= 0) loseHp(fight, unit, left, hit);
   if (left > 0) {
@@ -185,15 +185,20 @@ export function hurtAlly(fight, unit, hit) {
     // 回合结束时的伤害不涨奥义槽。
     if (bodyOf(fight, who).hp > 0 && fight.stage !== 'end') gainCharge(fight, unit, chargeFromHurt(left, hpMaxOf(fight, who)));
   }
-  drink(fight, unit, left);
+  // 「吸收伤害」只吸属性伤害。
+  if (!hit.isFixed) drink(fight, unit, left);
   strikeBack(fight, unit, hit.from);
-  drop(fight, who, (status) => fight.setup.statuses[status.id].flags?.includes('asleep'));
-  return true;
+  if (left > 0) {
+    wear(fight, who);
+    drop(fight, who, (status) => fight.setup.statuses[status.id].flags?.includes('asleep'));
+  }
+  return !evaded;
 }
 
 /* ---------- 打谁 ---------- */
 
-const BASE_HOSTILITY = 100;
+/** 每个人的敌对心平常都是 10，被打的机会按比例分。 */
+const BASE_HOSTILITY = 10;
 const hostilityOf = (fight, unit) => Math.max(1, BASE_HOSTILITY + changeOf(fight, ally(unit), 'hostility'));
 
 /** 按敌对心随机挑一个人；有人写明了单体攻击一定打自己时，就是他。 */
@@ -214,8 +219,8 @@ export function guardianOf(fight, unit, isSingle) {
   return guardian ?? unit;
 }
 
-/** 身上的「命中下降」让这次攻击打空。 */
-export const whiffs = (fight, who) => {
-  const chance = changeOf(fight, who, 'miss');
+/** 身上的「暗闇」「命中下降」让这次攻击打空。 @param {'miss'|'specialMiss'} [kind] 普攻还是特殊技 */
+export const whiffs = (fight, who, kind = 'miss') => {
+  const chance = changeOf(fight, who, kind);
   return chance > 0 && isLucky(fight, chance);
 };

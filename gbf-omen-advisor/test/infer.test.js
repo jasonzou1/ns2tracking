@@ -57,6 +57,12 @@ describe('反推倍率', () => {
     near(inferFrom(truth({ caDamage: 60 }), LOW, {}).multiplier, 450 * 1.6, 0.06);
   });
 
+  it('技能伤害 UP 加在倍率上，反推时减掉', () => {
+    const truth = { book: 'skills', multiplier: 300, cap: 580_000, bonuses: { skillDamage: 150 } };
+    near(inferFrom(truth, LOW).multiplier, 300, 0.06);
+    near(inferFrom(truth, LOW, {}).multiplier, 450, 0.06);
+  });
+
   it('不知道暴击率时，从普攻里看出来；倍率特别高也不会当成暴击', () => {
     const truth = (crit) => ({ book: 'cas', multiplier: 800, cap: 1_685_000, bonuses: { crit } });
     for (const crit of [0, 40, 100]) near(inferFrom(truth(crit), LOW, {}).multiplier, 800, 0.08);

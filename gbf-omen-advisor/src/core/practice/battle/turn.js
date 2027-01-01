@@ -1,6 +1,7 @@
 /**
  * 按下「攻击」之后的一整个回合：我方从左到右出手 → 奥义连锁 → 敌人行动 → 回合结束 → 决定下一个预兆。
  */
+import { ALL } from '../effects.js';
 import { chainBurst, takeTurn } from './allies.js';
 import { drainFoe } from './deal.js';
 import { notify, notifyFoe, resetTurnLimits } from './events.js';
@@ -10,9 +11,9 @@ import { gainCharge } from './gauges.js';
 import { chooseOmens, isHolding, raiseCt } from './omens.js';
 import { heal, runEffects } from './run-effects.js';
 import { settle } from './settle.js';
-import { tick } from './statuses.js';
-import { knockDown, loseHp } from './suffer.js';
-import { hpMaxOf, strengthOf } from './values.js';
+import { clear, drop, tick } from './statuses.js';
+import { absorb, knockDown, loseHp } from './suffer.js';
+import { hasFlag, hpMaxOf, strengthOf } from './values.js';
 
 /** 「活性」在 HP 已满时改为增加的奥义槽。 */
 const VIGOR_CHARGE = 10;
@@ -31,25 +32,41 @@ export function fillFront(fight) {
   });
 }
 
+/** 掉血弱体的伤害。「死之恩惠」把它变成回复，回复量的增减和「不能回复」都不影响。 */
+function bleed(fight, who, amount, label) {
+  const body = bodyOf(fight, who);
+  if (who.side === 'foe') {
+    drainFoe(fight, who.index, amount);
+    pop(fight, who, { kind: 'damage', value: amount, note: label });
+  } else if (hasFlag(fight, who, 'graced')) {
+    const value = Math.floor(amount);
+    body.hp = Math.min(hpMaxOf(fight, who), body.hp + value);
+    pop(fight, who, { kind: 'heal', value });
+    return;
+  } else {
+    const left = absorb(fight, who.index, amount);
+    if (left > 0) loseHp(fight, who.index, left, { note: label });
+  }
+  drop(fight, who, ({ id }) => fight.setup.statuses[id].flags?.includes('asleep'));
+}
+
 /** 每回合结束时掉血、回复、奥义槽增减。 */
 function perTurn(fight, who) {
   for (const status of [...bodyOf(fight, who).statuses]) {
     const { perTurn: kind, label } = fight.setup.statuses[status.id];
     const value = strengthOf(status);
     if (!kind || bodyOf(fight, who).hp <= 0) continue;
-    if (who.side === 'foe') {
-      if (kind === 'damage' || kind === 'loss') {
-        drainFoe(fight, who.index, value);
-        pop(fight, who, { kind: 'damage', value, note: label });
-      }
-    } else if (kind === 'damage') loseHp(fight, who.index, (hpMaxOf(fight, who) * value) / 100, { note: label });
-    else if (kind === 'loss') loseHp(fight, who.index, value, { note: label });
+    if (kind === 'damage') bleed(fight, who, who.side === 'foe' ? value : (hpMaxOf(fight, who) * value) / 100, label);
+    else if (kind === 'loss') bleed(fight, who, value, label);
+    else if (who.side === 'foe') continue;
     // 写明了最大 HP 的百分之几时，数值是上限。
     else if (kind === 'heal') heal(fight, who, status.percent ? Math.min(value, (hpMaxOf(fight, who) * status.percent) / 100) : value);
     else if (kind === 'charge') gainCharge(fight, who.index, value);
-    else if (bodyOf(fight, who).hp < hpMaxOf(fight, who)) heal(fight, who, value);
+    else if (bodyOf(fight, who).hp < hpMaxOf(fight, who) && !hasFlag(fight, who, 'noHeal')) heal(fight, who, value);
     else gainCharge(fight, who.index, VIGOR_CHARGE);
   }
+  // 先掉血，再净化：这个顺序说明里没有写。
+  if (hasFlag(fight, who, 'purges')) clear(fight, who, 'bad', ALL);
 }
 
 /** 状态少一回合；「绝命」到期就倒下。 */
@@ -64,7 +81,7 @@ function runRepeats(fight) {
   const { state } = fight;
   const due = state.repeats;
   state.repeats = due.flatMap(({ turns, ...rest }) => (turns === null ? { turns, ...rest } : turns > 1 ? { turns: turns - 1, ...rest } : []));
-  for (const { by, effects } of due) if (bodyOf(fight, by).hp > 0) runEffects(fight, by, effects);
+  for (const { by, effects, from } of due) if (bodyOf(fight, by).hp > 0) runEffects(fight, by, effects, { from });
 }
 
 /** 其他玩家这回合打掉的 HP。 */
@@ -129,7 +146,7 @@ function endTurn(fight) {
   chooseOmens(fight);
   state.units.forEach((body, index) => {
     resetTurnLimits(fight, ally(index));
-    Object.assign(body, { isHurt: false, hasActed: false });
+    Object.assign(body, { isHurt: false, hasActed: false, reused: [] });
   });
   state.foes.forEach((body, index) => {
     resetTurnLimits(fight, foe(index));

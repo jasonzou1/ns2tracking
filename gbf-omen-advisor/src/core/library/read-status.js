@@ -2,14 +2,11 @@
  * 读懂「10% ATK Down (Stackable / Max: 40%) (Strength: 10%, Base Accuracy: 90%, Duration: 180 seconds)」
  * 这样的一项，换成练习场的状态，见 ../practice/status-book.js。
  */
-import { REAL_ELEMENTS } from '../elements.js';
 import { STATUS_BOOK } from '../practice/status-book.js';
-import { CRESTS, ELEMENT_WORDS, PHRASES, STATUS_WORDS } from './status-words.js';
-import { fold, groupsIn, withoutGroups } from './tokens.js';
+import { compact, knownStatus, ownStatusId, readName } from './names.js';
+import { ownStatus } from './own-status.js';
+import { fold, groupsIn, unfold, withoutGroups } from './tokens.js';
 
-/** 角色自己的状态，编号是这个加上英文名。 */
-const OWN = 'w:';
-export const ownStatusId = (name) => OWN + name;
 /** 写着「10000% 基础命中」的，只要没有完全免疫就一定中。 */
 const SURE_RATE = 10_000;
 
@@ -17,9 +14,6 @@ const numberIn = (pattern, text) => {
   const found = pattern.exec(text)?.[1];
   return found === undefined ? undefined : Number(found);
 };
-
-/** 去掉没有值的项目。 */
-export const compact = (value) => Object.fromEntries(Object.entries(value).filter(([, each]) => each !== undefined));
 
 /* ---------- 括号里的细节 ---------- */
 
@@ -31,16 +25,46 @@ function lastingOf(text) {
   return /^t/i.test(unit) ? { turns: Math.max(1, Math.ceil(high)) } : { seconds: Number(high) };
 }
 
+/**
+ * 同名的状态分成几边，不同边的加在一起，见 ../practice/battle/statuses.js 的 LANES。写法 → 哪一边。
+ * 「Single」是技能最平常的那一边，和没写的一样；「A」也是。
+ */
+const SIDES = [
+  [/\bDual$/, 'dual'],
+  [/^Special Buff/, 'special'],
+  [/^Permanent$/, 'permanent'],
+  [/^Support Skill/, 'passive'],
+  [/^CA$/, 'ca'],
+  [/^Summon$/, 'summon'],
+  [/^Teamwide$/, 'team'],
+  [/^Single Target$/, 'single'],
+  [/\bSingle$/, 'skill'],
+  [/^B$/, 'b'],
+];
+const laneIn = (text) => {
+  const words = /\bStacking: ?([^,;()]+?) ?(?=[,;()]|$)/.exec(text)?.[1];
+  return words && SIDES.find(([pattern]) => pattern.test(words))?.[1];
+};
+
+/** 括号里的各种数值，都不是说明。 */
 const KEYS = /\b(?:Strength|Base Accuracy|Duration|Multiplier|Stacking|Max(?: lvl| hype lvl)?|Healing cap|Recovery cap|DMG cap|Local status effect|Field effect|Can't be (?:removed|extended)|Stackable|Damage Cut|Verification needed|varies)\b/i;
 
-/** 括号里除了数值以外的说明，拆成一句一句。 */
+/** 括号里除了数值以外的说明，拆成一句一句。「ATK, DEF, and multiattack rate are boosted」是一句，不能拆。 */
 const phrasesIn = (texts) =>
   texts.flatMap((text) =>
     withoutGroups(fold(text).line)
-      .split(/\s*[,;.]\s+|\s+\/\s+/)
-      .map((phrase) => phrase.trim())
+      .split(/\s*[;.]\s+|\s+\/\s+|,\s+(?=[A-Z][a-z'])/)
+      .map((phrase) => phrase.replace(/[.,;]$/, '').trim())
       .filter((phrase) => /^[A-Z]/.test(phrase) && phrase.includes(' ') && !KEYS.test(phrase)),
   );
+
+/** 「Strength: 30% ATK Up / 50% DA Up, and 10% TA Up」里依次写的几项。 */
+const strengthsIn = (texts) =>
+  texts.flatMap((text) => {
+    const { line, groups } = fold(text);
+    const [, words] = /Strength: ?(.+?)(?=[,;/] ?(?:Base Accuracy|Duration|Multiplier|Stacking|Can't|Max\b|Local|DMG cap|Healing cap|Recovery cap|Verification|Unaffected|Only takes|Base\b|Field)|$)/i.exec(line) ?? [];
+    return words ? words.split(/\s*[,/;]\s+(?:and )?|\s+and\s+/).map((each) => unfold(each, groups).trim()).filter(Boolean) : [];
+  });
 
 /**
  * @param {string[]} texts 这一项后面的几个括号
@@ -54,99 +78,30 @@ export function readDetails(texts) {
     ...lasting,
     ...(chance && { value: Number(chance[1]), amount: Number(chance[2]) }),
     ...(range && { value: Number(range[1]), least: Number(range[2]) }),
-    ...(!chance && !range && { value: numberIn(/Strength: ?~?(\d+(?:\.\d+)?)/i, text) ?? numberIn(/(?:^|; )(\d+)%?(?=$|;)/, text) }),
-    max: numberIn(/\bMax(?: lvl| hype lvl)?:? ?(?:lvl )?(\d+)/i, text),
+    ...(!chance && !range && { value: numberIn(/Strength: ?[~+-]?(\d+(?:\.\d+)?)/i, text) ?? numberIn(/(?:^|; )(\d+)%?(?=$|;)/, text) }),
+    max: numberIn(/\bMax(?: lvl| hype lvl)?:? ?(?:lvl )?\+?(\d+)/i, text),
+    /** 「最多 30%」说的是数值，不是级数。 */
+    isMaxPercent: /\bMax:? ?\+?\d+%/i.test(text) || undefined,
+    lane: laneIn(text),
     uses: numberIn(/(?:^|[;/(] ?)(\d+) times?\b/i, text),
     hits: numberIn(/(\d+)-hits?\b/i, text),
     rate: /Guaranteed to land/i.test(text) ? SURE_RATE : numberIn(/Base Accuracy: ?(\d+)%/i, text),
     multiplier: /Multiplier: ?([A-Z][a-z]+)/.exec(text)?.[1],
-    percent: numberIn(/(\d+)% of (?:\w+ )?(?:max )?HP/i, text),
+    percent: numberIn(/(\d+)% of (?:[\w']+ )?(?:max )?HP/i, text),
     healCap: numberIn(/(?:Healing|Recovery) cap(?: of)?:? ?~?(\d+)/i, text),
     cap: numberIn(/DMG cap:? ?~?(\d+)/i, text),
+    /** 「每个弱体 3000」。 */
+    perDebuff: numberIn(/(\d+) per debuff/i, text),
+    ofFoeHp: /\d% of (?:a |the )?foe's max HP/i.test(text) || undefined,
     fixed: /can't be removed/i.test(text) || undefined,
+    fragile: /\bends? upon taking DMG/i.test(text) ? (numberIn(/\bends? upon taking DMG (\d+) times/i, text) ?? 1) : undefined,
     phrases: phrasesIn(texts),
+    strengths: strengthsIn(texts),
   });
-}
-
-/* ---------- 名字 ---------- */
-
-/** 「100% / 20% Critical Hit Rate Up」「+10% DA Up」「Charge Bar +20%」「2 Fil」拆成数值和名字。 */
-export function readName(line) {
-  let name = withoutGroups(line).replace(/^(?:an?|the) (?=[A-Z])/, '').replace(/[.:,]+$/, '').trim();
-  let about;
-  // 有的写成「Shield: Next ATK received will be ineffective」。
-  const described = /^([^:]{2,48}): ([A-Z].*)$/.exec(name);
-  if (described) [, name, about] = described;
-  const [, value, isPercent, amount, rest] = /^\+?(\d+(?:\.\d+)?|\?+)(%?)(?:\s*\/\s*(\d+)%)?(?:-\d+%)? (.+)$/.exec(name) ?? [];
-  if (rest) {
-    const number = Number(value);
-    const known = Number.isNaN(number) ? {} : isPercent ? { value: number } : { count: number };
-    return compact({ name: rest.replace(/ stacks?$/i, ''), ...known, amount: amount === undefined ? undefined : Number(amount), about });
-  }
-  const [, base, change] = /^(.+?) ?([+-] ?\d+)%?(?: \w+)?$/.exec(name) ?? [];
-  if (base) return compact({ name: base, value: Number(change.replace(' ', '')), about });
-  return compact({ name, about });
-}
-
-const lookUp = (words, name) => (Object.hasOwn(words, name) ? words[name] : undefined);
-
-/** @returns {{status: string, element?: string}|null} */
-export function knownStatus(name) {
-  const key = name.toLowerCase();
-  const status = lookUp(STATUS_WORDS, key);
-  if (status) return { status };
-  const crest = lookUp(CRESTS, key.replace(/ crests?$/, ''));
-  if (crest) return { status: 'crest', element: crest };
-  const [first, ...rest] = key.split(' ');
-  if (REAL_ELEMENTS.includes(first)) {
-    const elemental = lookUp(ELEMENT_WORDS, rest.join(' '));
-    if (elemental) return { status: elemental, element: first };
-  }
-  const bonus = /^bonus (?:superior )?(\w+) dmg$/.exec(key)?.[1];
-  if (bonus) return REAL_ELEMENTS.includes(bonus) ? { status: 'echo', element: bonus } : bonus === 'elemental' || bonus === 'plain' ? { status: 'echo' } : null;
-  return null;
 }
 
 /** 攻击 UP 写明了是哪个乘区；和武器技能同一个乘区的叫 Normal。 */
 const FRAMES = { Perpetuity: 'perpetuity', Unique: 'othersUp', Assassin: 'sharp', EX: 'exAtkUp' };
-
-/* ---------- 角色自己的状态 ---------- */
-
-/** 说明里的一句 → 中文，还有它对应的数值或作用。 */
-export function translatePhrase(phrase) {
-  for (const [pattern, zh, meaning] of PHRASES) {
-    const match = pattern.exec(phrase);
-    if (match) return { zh: zh.replace(/\{(\d)\}/g, (_, index) => elementWord(match[index])), meaning };
-  }
-  return null;
-}
-const ELEMENT_ZH = { fire: '火', water: '水', earth: '土', wind: '风', light: '光', dark: '暗' };
-const elementWord = (word) => ELEMENT_ZH[word?.toLowerCase()] ?? word ?? '';
-
-/**
- * 只有英文名的状态：写上中文说明；只写了一种作用而且有数值的，真的起作用。
- * @returns {import('../practice/status-book.js').StatusKind}
- */
-export function ownStatus(name, { phrases = [], value, multiplier }, side) {
-  const words = phrases.map((phrase) => ({ phrase, ...translatePhrase(phrase) }));
-  const mods = {};
-  const flags = [];
-  const numbered = words.filter(({ meaning }) => meaning?.mod);
-  for (const { meaning } of words) if (meaning?.flag) flags.push(meaning.flag);
-  if (numbered.length === 1 && words.length - flags.length === 1 && value !== undefined) {
-    const { mod, sign = 1 } = numbered[0].meaning;
-    mods[mod === 'attack' && FRAMES[multiplier] ? 'others' : mod] = sign;
-  }
-  return compact({
-    label: name,
-    side,
-    turns: null,
-    text: words.map(({ zh, phrase }) => zh ?? phrase).join('、') || undefined,
-    mods: Object.keys(mods).length > 0 ? mods : undefined,
-    flags: flags.length > 0 ? flags : undefined,
-    unit: Object.keys(mods).length > 0 ? '%' : undefined,
-  });
-}
 
 /* ---------- 一项状态 ---------- */
 
@@ -158,11 +113,13 @@ const SPECIAL = {
   /** 随 HP 变化：value 是最强的时候，least 是最弱的时候。 */
   stamina: ({ value, least }) => ({ value, least }),
   enmity: ({ value, least }) => (least === undefined ? { value } : { value: least, least: value }),
+  /** 「最大 HP 的 25%，最多 5000」。 */
+  shield: ({ percent, max, value }) => (percent && max ? { value: max, percent } : { value }),
   regen: ({ percent, healCap, value }) => (percent ? { value: healCap, percent } : { value: healCap ?? value }),
   revitalize: ({ healCap, value }) => ({ value: healCap ?? value }),
   drainUp: ({ healCap }) => ({ value: healCap }),
   /** 「敌人最大 HP 的 1%，最多 75000」：Boss 的 HP 都很高，总是打满。 */
-  ...Object.fromEntries(['supplement', 'attackSupplement', 'skillSupplement', 'caSupplement', 'keen'].map((status) => [status, ({ cap, value }) => ({ value: cap ?? value })])),
+  ...Object.fromEntries(['supplement', 'attackSupplement', 'skillSupplement', 'caSupplement', 'keen', 'takenSupplement', 'skillTakenSupplement'].map((status) => [status, ({ cap, value }) => ({ value: cap ?? value })])),
   counter: ({ value, hits }) => ({ value, hits }),
   flurry: ({ hits }) => ({ value: hits }),
   /** 没写数值的暗闇等等照默认。 */
@@ -170,6 +127,12 @@ const SPECIAL = {
   gravity: ({ value }) => ({ value: value && value < 10 ? value : undefined }),
 };
 const AS_COUNT = new Set(['crest', 'singed', 'toxicosis', 'tune', 'glaciate', 'thunderstruck']);
+/** 附加在敌人身上的「Supplemental DMG」，是它挨的每一下都多这么多。 */
+const ON_FOE = { supplement: 'takenSupplement', skillSupplement: 'skillTakenSupplement' };
+/** 「Undying effect (1 time)」说的是其中一种作用的次数，只有单独写在括号里的才是这个状态的。 */
+const countedIn = (notes) => Number(notes.map((note) => /^(\d+) times?\b/i.exec(note)?.[1]).find(Boolean)) || undefined;
+/** 名字一样、但只管一部分的，不能当成那个状态：「Instant Recast (DMG Skills)」只管伤害技能。 */
+const PARTIAL = { recasts: /^DMG Skills$/i };
 
 /**
  * @param {string} item 折叠后的一项
@@ -179,20 +142,25 @@ const AS_COUNT = new Set(['crest', 'singed', 'toxicosis', 'tune', 'glaciate', 't
  */
 export function readStatus(item, groups, side) {
   const named = readName(item);
-  const details = readDetails([...groupsIn(item, groups), ...(named.about ? [named.about] : [])]);
-  if (!/^[A-Z"'☆★(]/.test(named.name) || named.name.length > 60) return null;
-  const known = knownStatus(named.name);
+  const notes = groupsIn(item, groups);
+  const details = readDetails([...notes, ...(named.about ? [named.about] : [])]);
+  if (!/^[A-Z"'☆★(]/.test(named.name) || named.name.length > 60 || /\bcurrent HP\b/.test(named.name)) return null;
+  const match = knownStatus(named.name);
+  const known = notes.some((note) => PARTIAL[match?.status]?.test(note)) ? null : match;
   const value = named.value ?? details.value;
-  const common = { turns: details.turns, seconds: details.seconds, uses: details.uses, rate: side === 'bad' ? details.rate : undefined, fixed: details.fixed };
+  const common = { turns: details.turns, seconds: details.seconds, uses: details.uses, rate: side === 'bad' ? details.rate : undefined, fixed: details.fixed, fragile: details.fragile };
   if (!known) {
-    const id = ownStatusId(named.name);
     const own = ownStatus(named.name, { ...details, value }, side);
-    return { effect: compact({ status: id, value: own.mods ? value : undefined, levels: named.count || undefined, stack: details.max > 1 ? details.max : undefined, ...common }), own };
+    const { max, isMaxPercent } = details;
+    const stack = isMaxPercent ? stackOf(own.value, max) : max > 1 && !/hype lvl/i.test(notes.join(' ')) ? max : undefined;
+    const uses = countedIn(notes) ?? (own.flags?.includes('dodge') && /\bends upon dodging/i.test(notes.join(' ')) ? 1 : undefined);
+    return { effect: compact({ status: ownStatusId(named.name), value: own.value, percent: own.perTurn === 'heal' ? details.percent : undefined, levels: named.count || undefined, stack, ...common, uses }), own };
   }
 
-  const status = known.status === 'atkUp' ? (FRAMES[details.multiplier] ?? 'atkUp') : known.status;
+  const status = known.status === 'atkUp' ? (FRAMES[details.multiplier] ?? 'atkUp') : ((side === 'bad' && ON_FOE[known.status]) || known.status);
   if (AS_COUNT.has(status)) return { effect: compact({ status, element: known.element, levels: named.count > 1 ? named.count : undefined, stack: details.max ?? (status === 'crest' ? 5 : 10), ...common }) };
   const numbers = SPECIAL[status]?.({ ...details, value }) ?? { value, amount: named.amount ?? details.amount };
   const own = STATUS_BOOK[status].value === undefined ? { ...numbers, value: undefined } : numbers;
-  return { effect: compact({ status, element: known.element, ...own, stack: stackOf(numbers.value, details.max), ...common }) };
+  const lane = STATUS_BOOK[status].lanes && details.lane;
+  return { effect: compact({ status, element: known.element, ...own, stack: stackOf(numbers.value, details.max), lane, ...common }) };
 }

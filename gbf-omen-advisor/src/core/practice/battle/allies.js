@@ -4,34 +4,30 @@
 import { addContribution, createContribution, skillUseOf } from '../../contribution.js';
 import { comboOdds, countSwings } from '../../damage/calculator.js';
 import { chainDamage } from '../../damage/formula.js';
-import { CHAIN_CHARGE, chargeFrom } from '../../charge.js';
+import { castsOf, CHAIN_CHARGE, chargeFrom } from '../../charge.js';
 import { chargeStrike } from '../../damage/strikes.js';
+import { matchupOf } from '../../elements.js';
 import { SKILL_TYPES } from '../pack.js';
-import { aimAt, hurtFoe, land, landNormal } from './deal.js';
+import { aimAt, aimCa, hurtFoe, land, landNormal, supplementOn } from './deal.js';
 import { notify, notifyFoe } from './events.js';
 import { ally, bodyOf, foe, frontline, FULL_GAUGE, isLucky, livingFoes, openFrame, pop, specOf, targetFoe } from './fight.js';
 import { gainChainGauge, gainCharge } from './gauges.js';
 import { heal, poweredUp, runEffects } from './run-effects.js';
-import { attach, useUp } from './statuses.js';
+import { attach, spendBoosts, useBoosts, useUp } from './statuses.js';
 import { whiffs } from './suffer.js';
-import { changeOf, findFlag, hasFlag, holds, hpMaxOf, strengthOf, teamChange } from './values.js';
+import { changeOf, findFlag, hasFlag, holds, hpMaxOf, sharesOf, strengthOf, teamChange } from './values.js';
 
-const CA_COST = 100;
 /** 一回合里放了几次奥义，FC 槽涨多少：每次 +10，连锁另外再加一些。再多的每次 +10。 */
 const GAUGE_BY_CAS = [0, 10, 23, 36, 50];
 /**
- * FC 的固定伤害。实战里量到 450 万，那一队有「FC 性能 +100%」的队员，所以平常按一半算。
+ * FC 的固定伤害，再乘属性相性。打没有属性的敌人也是 1.5 倍：实战里量到 450 万，那一队有「FC 性能 +100%」的队员。
  */
-const FATAL_DAMAGE = 2_250_000;
+const FATAL_DAMAGE = 1_500_000;
+const FATAL_MATCHUPS = { strong: 1.5, plain: 1.5, even: 1, weak: 0.75 };
 /** FC 之后敌人多受伤害，挨了这么多下就结束。 */
 const FATAL_HITS = 30;
 /** 回复最大 HP 的百分之几：绿药水给一个人，蓝药水给全队。 */
 const POTIONS = { green: 50, blue: 35 };
-
-/** 打出伤害之后，「下一次攻击」的强化就用掉了。 */
-function spendBoosts(fight, who) {
-  for (const status of [...bodyOf(fight, who).statuses]) if (fight.setup.statuses[status.id].flags?.includes('spent')) useUp(fight, who, status);
-}
 
 /** 普攻和奥义吸收 HP。伤害都很高，总是吸满。 */
 function drainHp(fight, who) {
@@ -76,16 +72,20 @@ export function castSkill(fight, unit, index, { to, choice } = {}) {
   if (!specOf(fight, who).skills[index]) return;
   const { name, effects } = contentOf(fight, unit, index, choice);
   openFrame(fight, 'skill', name, who);
-  if (runEffects(fight, who, effects, { to, source: 'skill', cast: bodyOf(fight, who).used[index] }) > 0) spendBoosts(fight, who);
+  runEffects(fight, who, effects, { to, source: 'skill', from: { kind: 'skill', name }, cast: bodyOf(fight, who).used[index] });
+  spendBoosts(fight);
 }
 
 export function useSkill(fight, unit, index, picked) {
   const { skills } = specOf(fight, ally(unit));
   const skill = skills[index];
   const body = bodyOf(fight, ally(unit));
+  // 「技能再使用」：这回合里，每个技能头一次用完不用等。
+  const isFree = hasFlag(fight, ally(unit), 'recasts') && !body.reused.includes(index);
+  if (isFree) body.reused.push(index);
   skills.forEach((other, i) => {
     // 间隔写 0 的，也要到下回合才能再用。共用间隔的几个技能一起等。
-    if (i === index || (skill.linked && other.linked)) body.recasts[i] = Math.max(1, skill.recast);
+    if (!isFree && (i === index || (skill.linked && other.linked))) body.recasts[i] = Math.max(1, skill.recast);
   });
   body.used[index] += 1;
   castSkill(fight, unit, index, picked);
@@ -103,7 +103,7 @@ export function callSummon(fight, index, to) {
   fight.state.hasSummoned = true;
   const caller = ally(frontline(fight)[0]);
   openFrame(fight, 'summon', call.name, caller);
-  runEffects(fight, caller, call.effects, { to, source: 'summon' });
+  runEffects(fight, caller, call.effects, { to, source: 'summon', from: { kind: 'summon', name: call.name } });
   creditAll(fight, { summon: 1 });
 }
 
@@ -116,29 +116,29 @@ export function drinkPotion(fight, kind, to) {
 
 /* ---------- 奥义和普攻 ---------- */
 
-/** 放一次奥义。「再发动」的那一次不消耗奥义槽，也算进连锁。 */
-function chargeAttack(fight, unit, { isRepeat = false } = {}) {
+/**
+ * 放一次奥义。「再发动」的那一次不消耗奥义槽，也算进连锁。
+ * @param {{cost?: number, nth?: number, isRepeat?: boolean}} [how] nth 是这次出手的第几次，从 0 数
+ */
+function chargeAttack(fight, unit, { cost = 0, nth = 0, isRepeat = false } = {}) {
   const who = ally(unit);
   const [{ ca }, body, index] = [specOf(fight, who), bodyOf(fight, who), targetFoe(fight)];
-  const moment = { source: 'ca', charge: body.charge };
+  const moment = { source: 'ca', from: { kind: 'ca', name: ca.name }, charge: body.charge };
   openFrame(fight, 'ca', isRepeat ? `${ca.name}（再发动）` : ca.name, who);
   const power = poweredUp(fight, who, ca, moment);
-  const aim = aimAt(fight, unit, index, power);
+  useBoosts(fight, who, 'ca');
+  const aim = aimCa(aimAt(fight, unit, index, power));
   let dealt = 0;
-  const strike = { ...chargeStrike(aim.raw, power, aim.bonuses), echo: changeOf(fight, who, 'caEcho', aim.element) };
+  const strike = { ...chargeStrike(aim.raw, power, aim.bonuses), echoes: sharesOf(fight, who, 'caEcho', aim.element).filter((echo) => echo > 0) };
   for (let i = 0; i < (power.multiplier > 0 ? power.hits : 0); i += 1) dealt += land(fight, aim, strike, { source: 'ca', plain: power.plain });
-  addContribution(fight.books[index], createContribution({ caCount: 1, attackAction: isRepeat ? 0 : 1 }));
-  if (!isRepeat) {
-    body.charge = Math.max(0, body.charge - CA_COST);
-    const ready = findFlag(fight, who, 'caReady');
-    if (ready) useUp(fight, who, ready);
-  }
+  addContribution(fight.books[index], createContribution({ caCount: 1, attackAction: nth === 0 && !isRepeat ? 1 : 0 }));
+  body.charge = Math.max(0, body.charge - cost);
   // 这回合自己也放过的不涨。
   fight.charges.push({ unit, damage: dealt });
   const waiting = frontline(fight).filter((other) => !fight.charges.some((charge) => charge.unit === other));
   for (const other of waiting) gainCharge(fight, other, CHAIN_CHARGE);
   runEffects(fight, who, ca.effects, { ...moment, dealt });
-  spendBoosts(fight, who);
+  spendBoosts(fight);
   drainHp(fight, who);
   notify(fight, 'ca', [unit]);
   notify(fight, 'allyCa', frontline(fight).filter((other) => other !== unit));
@@ -156,18 +156,19 @@ export function attackRound(fight, unit) {
   const who = ally(unit);
   const index = targetFoe(fight);
   const others = hasFlag(fight, who, 'attackAll') ? livingFoes(fight).filter((other) => other !== index) : [];
+  useBoosts(fight, who, 'attack');
   const aims = [index, ...others].map((each) => aimAt(fight, unit, each));
   const swings = swingsOf(fight, who, aims[0].bonuses);
   const flurry = findFlag(fight, who, 'flurry');
   /** 三连击的第三下，有的武器另外给追击。 */
   const thirdEcho = changeOf(fight, who, 'thirdEcho');
-  const withEcho = (aim) => ({ ...aim, bonuses: { ...aim.bonuses, echo: (aim.bonuses.echo ?? 0) + thirdEcho } });
+  const withEcho = (aim) => ({ ...aim, echoes: aim.echoes.map((echo, n) => (n === 0 ? echo + thirdEcho : echo)) });
   openFrame(fight, 'attack', ['普攻', '二连击', '三连击'][swings - 1], who);
   for (let i = 0; i < swings; i += 1) {
     if (whiffs(fight, who)) pop(fight, foe(index), { kind: 'text', text: 'MISS' });
     else for (const aim of aims) landNormal(fight, i === 2 ? withEcho(aim) : aim, flurry ? strengthOf(flurry) : 1);
   }
-  spendBoosts(fight, who);
+  spendBoosts(fight);
   drainHp(fight, who);
   addContribution(fight.books[index], createContribution({ attackAction: 1, ta: swings === 3 ? 1 : 0 }));
   if (!hasFlag(fight, who, 'noAttackCharge')) gainCharge(fight, unit, chargeFrom(swings));
@@ -184,22 +185,30 @@ function idleReason(fight, who) {
   return doubt && isLucky(fight, strengthOf(doubt)) ? labelOf(doubt) : null;
 }
 
-export const canCharge = (fight, unit) => bodyOf(fight, ally(unit)).charge >= CA_COST || hasFlag(fight, ally(unit), 'caReady');
-
-/** 出手一次：奥义槽够就放奥义，不够就普攻。 */
+/** 出手一次：奥义槽够就放奥义，攒到两倍的连放两次，不够就普攻。 */
 export function act(fight, unit) {
   const who = ally(unit);
-  bodyOf(fight, who).hasActed = true;
-  if (!fight.state.caOn || !canCharge(fight, unit) || hasFlag(fight, who, 'noCa')) {
+  const body = bodyOf(fight, who);
+  const { caCost } = specOf(fight, who);
+  body.hasActed = true;
+  const ready = findFlag(fight, who, 'caReady');
+  const casts = fight.state.caOn && !hasFlag(fight, who, 'noCa') ? Math.max(ready ? 1 : 0, castsOf(body.charge, caCost)) : 0;
+  if (casts === 0) {
     attackRound(fight, unit);
     return;
   }
-  chargeAttack(fight, unit);
-  const again = findFlag(fight, who, 'caAgain');
-  if (!again) return;
-  useUp(fight, who, again);
-  chargeAttack(fight, unit, { isRepeat: true });
+  // 「立即奥义」代替奥义槽，用了它就不扣。
+  if (ready) useUp(fight, who, ready);
+  for (let nth = 0; nth < casts && (ready || body.charge >= caCost); nth += 1) {
+    chargeAttack(fight, unit, { nth, cost: ready ? 0 : caCost });
+    const again = findFlag(fight, who, 'caAgain');
+    if (!again) continue;
+    useUp(fight, who, again);
+    chargeAttack(fight, unit, { nth, isRepeat: true });
+  }
 }
+
+const ROUNDS = [['fourfold', 4], ['thrice', 3], ['again', 2]];
 
 /** 攻击阶段轮到这个人。「再行动」的每一次都重新看能不能放奥义。 */
 export function takeTurn(fight, unit) {
@@ -210,7 +219,9 @@ export function takeTurn(fight, unit) {
     openFrame(fight, 'attack', `${reason}，不能行动`, who);
     return;
   }
-  const times = hasFlag(fight, who, 'thrice') ? 3 : hasFlag(fight, who, 'again') ? 2 : 1;
+  // 几次攻击的状态不叠加，只看次数最多的；「多攻击一轮」另外加上。
+  const rounds = ROUNDS.find(([flag]) => hasFlag(fight, who, flag))?.[1] ?? 1;
+  const times = rounds + (hasFlag(fight, who, 'moreRounds') ? 1 : 0);
   act(fight, unit);
   for (let i = 1; i < times; i += 1) fight.queue.push({ do: 'act', unit });
 }
@@ -224,21 +235,27 @@ export function chainBurst(fight) {
   const index = targetFoe(fight);
   const { matchup, element, bonuses } = aimAt(fight, lead, index);
   openFrame(fight, 'chain', `${count} 次奥义连锁`);
-  const damage = chainDamage(fight.charges.map(({ damage: each }) => each), matchup, { capUp: bonuses.chainCap, damageUp: bonuses.chainDamage, amplify: bonuses.chainAmplify });
-  hurtFoe(fight, index, damage, { source: 'chain', element, by: null });
+  const flat = (bonuses.supplement ?? 0) + supplementOn(fight, index, 'chain');
+  const damage = chainDamage(
+    fight.charges.map(({ damage: each }) => each),
+    matchup,
+    { capUp: bonuses.chainCap, damageUp: bonuses.chainDamage, amplify: bonuses.chainAmplify, supplement: flat },
+  );
+  hurtFoe(fight, index, damage, { source: 'chain', element, by: null, flat });
   addContribution(fight.books[index], createContribution({ chainBurst: 1 }));
   notify(fight, 'chain');
 }
 
-/** FC：打敌方全体，伤害是固定的；之后敌人受到的伤害增加。 */
+/** FC：打敌方全体，伤害只看属性相性；之后敌人受到的伤害增加。 */
 export function fatalChain(fight) {
   const lead = ally(frontline(fight)[0]);
   const { element } = specOf(fight, lead);
-  const damage = FATAL_DAMAGE * (1 + teamChange(fight, 'fatalDamage') / 100);
+  const power = FATAL_DAMAGE * (1 + teamChange(fight, 'fatalDamage') / 100);
   const weakness = { status: 'fatal', fixed: true, turns: 1 + teamChange(fight, 'fatalTurns'), ...(!hasFlag(fight, lead, 'fatalEndless') && { uses: FATAL_HITS }) };
   gainChainGauge(fight, -FULL_GAUGE);
   openFrame(fight, 'fatalChain', 'FC');
   for (const index of livingFoes(fight)) {
+    const damage = power * FATAL_MATCHUPS[matchupOf(element, specOf(fight, foe(index)).element)];
     hurtFoe(fight, index, damage, { source: 'chain', element, by: null, isFixed: true });
     addContribution(fight.books[index], createContribution({ fatalChain: 1 }));
     // 不是弱体，不看命中，也不算进「附加弱体」。

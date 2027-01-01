@@ -4,8 +4,8 @@
 import { describeNeed, formatCount, formatValue } from '../labels.js';
 import { describeCancel, describeMark, describeMoment, describeOutcome, describeRule } from './describe.js';
 import { statusName } from './conditions.js';
-import { viewCa, viewEffects, viewPassives } from './contents.js';
-import { belongs } from './effects.js';
+import { chargeNote, viewCa, viewEffects, viewPassives } from './contents.js';
+import { aboutStatus, belongs } from './effects.js';
 import { changesIn, GRID_NAME } from './grid.js';
 import { inRange } from '../guide.js';
 import { contentOf } from './battle/allies.js';
@@ -31,18 +31,25 @@ export function viewStatus(statuses, status) {
   const kind = statuses[status.id];
   const value = strengthOf(status);
   const unit = unitOf(kind, value);
-  const amount = unit === undefined || value === 0 ? '' : `${formatCount(Math.abs(value))}${unit}`;
+  const strength = unit === undefined || value === 0 ? '' : `${formatCount(Math.abs(value))}${unit}`;
+  const level = kind.max || status.level > 1 ? `${status.level} 级` : '';
   const name = statusName(kind, status.element);
+  const detail = [
+    [name, level, strength, status.amount && `几率${kind.mods?.crit ? '多打' : '减少'} ${status.amount}%`].filter(Boolean).join(' '),
+    ...aboutStatus(kind),
+    status.turns !== null && `还剩 ${status.turns} 回合`,
+    status.uses > 1 && `还能触发 ${status.uses} 次`,
+    status.fragile && `再受到${status.fragile > 1 ? ` ${status.fragile} 次` : ''}伤害就消失`,
+    status.fixed && '不能清除',
+  ];
   return {
     id: status.id,
     element: status.element,
     name,
     side: kind.side,
-    amount,
+    amount: (!kind.max && strength) || level,
     turns: status.turns,
-    detail: [[name, amount].filter(Boolean).join(' '), status.turns !== null && `还剩 ${status.turns} 回合`, status.uses > 1 && `还能触发 ${status.uses} 次`, status.fixed && '不能清除']
-      .filter(Boolean)
-      .join('，'),
+    detail: detail.filter(Boolean).join('，'),
   };
 }
 
@@ -188,7 +195,7 @@ function viewUnit(fight, index) {
     guardReason: refusal(setup, state, { type: 'guard', unit: index, on: true }),
     statuses: statusesOf(fight, body),
     skills: spec.skills.map((_, skill) => viewSkill(fight, index, skill)),
-    ca: viewCa(spec.ca, setup.statuses),
+    ca: { ...viewCa(spec.ca, setup.statuses), note: chargeNote(spec) },
     passives: viewPassives(withGrid(fight, index, spec), setup.statuses),
   };
 }

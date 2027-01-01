@@ -9,6 +9,9 @@ const CHARGE_BY_SWING = [10, 12, 15];
 /** 有人放了奥义，其他人奥义槽 +10%（所以 100/90/80/70 就能四连）；这回合自己已经放过的不涨。 */
 export const CHAIN_CHARGE = 10;
 
+/** 奥义槽够用两次（上限 200% 的人攒满了）时，一次出手连放两次。 @returns {number} 这次出手放几次奥义 */
+export const castsOf = (charge, cost) => Math.min(2, Math.floor(charge / cost));
+
 const RECENT_GAINS = 5;
 
 /** 三连击两轮的话，充能也算两轮。 */

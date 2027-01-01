@@ -3,41 +3,10 @@
  * 被动技能、召唤石加护和一部分武器技能都这样写。
  */
 import { REAL_ELEMENTS } from '../elements.js';
-import { compact } from './read-status.js';
+import { compact } from './names.js';
+import { STATS } from './status-words.js';
 import { groupsIn, listItems, withoutGroups } from './tokens.js';
 
-/** 英文的项目 → 加成的键，见 ../practice/status-book.js 的 EXTRA_MODS 和 ../damage/bonuses.js。 */
-const STATS = {
-  atk: ['attack'],
-  def: ['defense'],
-  'atk and def': ['attack', 'defense'],
-  hp: ['hp'],
-  'max hp': ['hp'],
-  'dmg cap': ['cap'],
-  'na dmg cap': ['attackCap'],
-  'normal attack dmg cap': ['attackCap'],
-  'ca dmg': ['caDamage'],
-  'ca dmg cap': ['caCap'],
-  'special ca dmg cap': ['specialCaCap'],
-  'skill dmg': ['skillDamage'],
-  'skill dmg cap': ['skillCap'],
-  'chain burst dmg': ['chainDamage'],
-  'chain burst dmg cap': ['chainCap'],
-  'da rate': ['da'],
-  'double attack rate': ['da'],
-  'ta rate': ['ta'],
-  'triple attack rate': ['ta'],
-  'multiattack rate': ['da', 'ta'],
-  'multiattack rates': ['da', 'ta'],
-  'critical hit rate': ['crit'],
-  'dodge rate': ['evade'],
-  'charge bar gain': ['chargeGain'],
-  'charge bar gained upon taking dmg': [],
-  'debuff resistance': ['resist'],
-  'debuff success rate': ['success'],
-  'healing cap': ['healingCap'],
-  hostility: ['hostility'],
-};
 /** 攻击写明了乘区的，不算进通常攻刃那一项。 */
 const FRAMES = { Perpetuity: 'others', Unique: 'others', EX: 'ex', Assassin: 'others' };
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { describeMods } from '../src/core/practice/describe.js';
+import { describeMods } from '../src/core/practice/mods.js';
 import { libraryFoes } from '../src/core/practice/foes.js';
 import { previewAttack, previewSkills } from '../src/core/practice/hints.js';
 import { describeFrames, summarize } from '../src/core/practice/log.js';

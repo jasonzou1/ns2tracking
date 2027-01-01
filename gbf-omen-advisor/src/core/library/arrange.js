@@ -2,7 +2,7 @@
  * 资料里的技能是平铺的一串，这里整理成游戏里看到的样子：
  * 有几种形态的角色，每种形态各有一套技能；技能里还能再选的几种内容，归到那个技能下面。
  */
-import { compact } from './read-status.js';
+import { compact } from './names.js';
 
 /** 编成里一个角色最多四个技能，超过的不是形态就是选项。 */
 const MAX_SKILLS = 4;

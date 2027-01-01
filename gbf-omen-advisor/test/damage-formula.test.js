@@ -51,10 +51,10 @@ describe('普攻、奥义、技能各套用哪些加成', () => {
     near(amplify, 32, 1e-9);
   });
 
-  it('奥义和技能乘上倍率，各用各的伤害、上限和与伤加算', () => {
+  it('奥义伤害和倍率相乘，技能伤害加在倍率上；上限和与伤加算各用各的', () => {
     const [ca, skill] = [chargeStrike(100_000, potency, bonuses), skillStrike(100_000, potency, bonuses)];
     assert.deepEqual([ca.raw, ca.capUp, ca.amplify, ca.supplement], [600_000, 30, 10, 51_000]);
-    assert.deepEqual([skill.raw, skill.capUp, skill.amplify, skill.supplement], [480_000, 40, 10, 8_000]);
+    assert.deepEqual([skill.raw, skill.capUp, skill.amplify, skill.supplement], [420_000, 40, 10, 8_000]);
     near(softCap(skill.curve), 635_000);
   });
 
@@ -113,8 +113,18 @@ describe('伤害公式', () => {
     assert.equal(at(80), at(50));
   });
 
-  it('追击按打出的伤害再打一份，不重复计算与伤加算', () => {
-    assert.equal(strikeDamage({ raw: 100_000, curve: CURVES.attack, supplement: 5_000, echo: 20 }), 125_000);
+  // 实战记录里量到的：追击每一下是本体（不含与伤加算）的百分之几，再加上全额的与伤加算。
+  it('普攻的追击各打一下，每一下都加满与伤加算', () => {
+    const strike = { raw: 100_000, curve: CURVES.attack, supplement: 5_000 };
+    assert.equal(strikeDamage(strike), 105_000);
+    assert.equal(strikeDamage({ ...strike, echoes: [20] }), 105_000 + 25_000);
+    assert.equal(strikeDamage({ ...strike, echoes: [20, 30] }), 105_000 + 25_000 + 35_000);
+  });
+
+  it('奥义的追击是整个奥义伤害的百分之几，不再另加', () => {
+    const strike = { raw: 1_000_000, curve: CURVES.attack, supplement: 50_000, supplementFirst: true };
+    const main = strikeDamage(strike);
+    assert.equal(strikeDamage({ ...strike, echoes: [20] }), main + Math.ceil(main / 5));
   });
 
   it('奥义连锁：按人数取不同的比例和上限', () => {
@@ -125,5 +135,7 @@ describe('伤害公式', () => {
     // 第 5 次奥义不计入。
     assert.equal(chainDamage([1e6, 1e6, 1e6, 1e6, 9e6], 'weak'), chainDamage([1e6, 1e6, 1e6, 1e6], 'weak'));
     assert.equal(chainDamage([1e6, 1e6], 'even', { damageUp: 20 }), 600_000);
+    // 与伤加算在最后加，不受相性影响。
+    assert.equal(chainDamage([1e6, 1e6], 'even', { damageUp: 20, supplement: 30_000 }), 630_000);
   });
 });

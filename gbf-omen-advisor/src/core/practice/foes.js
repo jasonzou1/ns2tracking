@@ -15,7 +15,7 @@ import { profileRule } from './pack.js';
 import { check } from './schema.js';
 
 /** 高难 Boss 大多不吃这些让它不能行动的弱体。 */
-const HARD_CONTROL = ['paralyze', 'petrify', 'sleep', 'icePrison', 'charm', 'confusion', 'fear', 'gravity', 'stun'];
+const HARD_CONTROL = ['paralyze', 'petrify', 'stone', 'sleep', 'comatose', 'icePrison', 'charm', 'confusion', 'fear', 'gravity', 'stun'];
 
 /** 攻略没写的数值先按这些算。 */
 const DEFAULTS = { attack: 4_000, resist: 10, ct: 2 };

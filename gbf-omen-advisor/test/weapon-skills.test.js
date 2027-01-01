@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import { BONUSES } from '../src/core/damage/bonuses.js';
 import { columnOf, labelOf, skillList, skillOf, ultimaGains } from '../src/core/damage/skill-kinds.js';
 import { amountsOf, isKnownAt, SKILL_LEVELS, sumSkills } from '../src/core/damage/weapon-skills.js';
-import { EXTRA_MODS } from '../src/core/practice/status-book.js';
+import { EXTRA_MODS } from '../src/core/practice/mods.js';
 import { SKILLS } from '../src/data/wiki/skills.js';
 
 const NO_AURA = { normal: 0, magna: 0, odious: 0 };

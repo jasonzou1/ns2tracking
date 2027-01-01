@@ -217,6 +217,8 @@ export function chooseOmens(fight) {
       body.forced = null;
       continue;
     }
+    // 恐惧的时候什么预兆都不会来，HP 到了的也要等它结束。
+    if (hasFlag(fight, foe(index), 'noOmen')) continue;
     const candidates = candidatesOf(fight, index);
     if (candidates.length === 0) continue;
     const times = ({ move }) => body.fired[move] ?? 0;

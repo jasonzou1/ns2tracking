@@ -119,7 +119,7 @@ describe('伤害计算', () => {
     const skill = slash({ multiplier: 300, cap: 81_000, hits: 4 });
     const useOf = (attack, weapons = {}) => run({ attack, weapons, members: [member({ skills: [skill] })] }).members[0].skillUses[0];
     assert.equal(useOf(10_000).damage, 4 * 3_000);
-    assert.equal(useOf(10_000, { skillDamage: 20 }).damage, 4 * 3_600);
+    assert.equal(useOf(10_000, { skillDamage: 20 }).damage, 4 * 3_200, '技能伤害 UP 加在倍率上，300% 变成 320%');
     assert.equal(run({ members: [member({ skills: [skill] })] }).members[0].skill, 4 * 3_000);
     // 一下 81,000 就到上限，远远超出时也多不了多少。
     const capped = useOf(2_000_000);

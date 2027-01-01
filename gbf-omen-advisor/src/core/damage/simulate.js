@@ -2,7 +2,7 @@
  * 模拟：一支队伍从现在开始连续攻击若干回合。
  * 连击次数和伤害都带随机，所以把这几回合反复打很多遍，看结果大多落在哪里。
  */
-import { CHAIN_CHARGE, chargeFrom } from '../charge.js';
+import { castsOf, CHAIN_CHARGE, chargeFrom } from '../charge.js';
 import { reaches } from '../skill-parser.js';
 
 const DEFAULT_RUNS = 400;
@@ -105,12 +105,16 @@ function playTurn({ actors, chain, openers = [] }, fight, { caOn, random, isFirs
     const strikes = used.flatMap((use) => (isForMe(use.skill.multiAttack?.reach, use, i) ? use.skill.multiAttack.count : []));
     const count = Math.max(1, (isFirst && actor.attackCount) || 1, ...strikes);
     for (let strike = 0; strike < count; strike += 1) {
-      if (caOn && actor.caAllowed && (isCharged || me.charge >= actor.caCost)) {
-        me.charge = Math.max(0, me.charge - actor.caCost);
+      const casts = caOn && actor.caAllowed ? Math.max(Number(isCharged), castsOf(me.charge, actor.caCost)) : 0;
+      if (casts > 0) {
+        // 「奥义立刻可用」代替奥义槽，用了它就不扣。
+        if (!isCharged) me.charge -= casts * actor.caCost;
         isCharged = false;
-        release();
-        if (repeats > 0) release();
-        repeats -= 1;
+        for (let n = 0; n < casts; n += 1) {
+          release();
+          if (repeats > 0) release();
+          repeats -= 1;
+        }
       } else if (!isFirst || actor.canAttack !== false) {
         const { damage, swings } = actor.attack(random, sureTa);
         deal(damage, tally.actors[i], 'attack');

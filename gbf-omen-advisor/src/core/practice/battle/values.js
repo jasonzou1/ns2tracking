@@ -11,12 +11,13 @@ import { isInLevel } from './levels.js';
 
 const kindOf = ({ setup }, { id }) => setup.statuses[id];
 
-/** 一个状态的数值，叠了几级就是几倍。 @param {import('./fight.js').Status} status */
-export const strengthOf = ({ value = 0, level }) => value * level;
+/** 一个状态的数值，叠了几级就是几倍；每级不成比例的照表。 @param {import('./fight.js').Status} status */
+export const strengthOf = ({ value = 0, level, steps }) => (steps ? steps[Math.min(level, steps.length) - 1] : value * level);
 
-/** 随 HP 变化的状态，按现在的 HP 算：HP 越高（低）越接近 value，另一头是 least，中间按比例。 */
+/** 随 HP 变化的状态，按现在的 HP 算：HP 越高（低）越接近 value，另一头是 least，中间按比例。按弱体个数算的，数现在有几个。 */
 function strengthNow(fight, who, status) {
-  const { byHp } = kindOf(fight, status);
+  const { byHp, byDebuffs } = kindOf(fight, status);
+  if (byDebuffs) return Math.min(byDebuffs, status.value * statusesOn(fight, who, 'bad').length);
   if (!byHp) return strengthOf(status);
   const share = hpPercentOf(fight, who) / 100;
   return (status.least + (status.value - status.least) * (byHp === 'high' ? share : 1 - share)) * status.level;
@@ -51,17 +52,17 @@ const innate = ({ value, hits, element }) => ({ id: 'innate', value, hits, eleme
 
 /* ---------- 查询 ---------- */
 
-export const findFlag = (fight, who, flag) => {
-  const hasIt = ({ flags }) => flags?.includes(flag);
-  const status = bodyOf(fight, who).statuses.find((each) => hasIt(kindOf(fight, each)));
-  return status ?? traitsOn(fight, who, hasIt).map(innate)[0];
-};
+/** 有的状态附加在敌人身上时，作用不一样。 */
+const actsAs = ({ side }, { flags = [], foeFlags = flags }, flag) => (side === 'foe' ? foeFlags : flags).includes(flag);
+
+export const findFlag = (fight, who, flag) =>
+  bodyOf(fight, who).statuses.find((status) => actsAs(who, kindOf(fight, status), flag)) ?? traitsOn(fight, who, ({ flags }) => flags?.includes(flag)).map(innate)[0];
 export const hasFlag = (fight, who, flag) => findFlag(fight, who, flag) !== undefined;
 export const statusesOn = (fight, who, side) => bodyOf(fight, who).statuses.filter((status) => kindOf(fight, status).side === side);
 
 /** 某个状态有几级，没有就是 0。 @param {{status: string, element?: string}} wanted */
 export const levelIn = (fight, who, { status, element }) =>
-  bodyOf(fight, who).statuses.find(({ id, element: own }) => id === status && (!element || own === element))?.level ?? 0;
+  Math.max(0, ...bodyOf(fight, who).statuses.filter(({ id, element: own }) => id === status && (!element || own === element)).map(({ level }) => level));
 
 /** 敌人的计数带来的变化：有的作用在它自己身上，有的作用在我方全队。 */
 function levelChange({ setup, state }, { side, index }, key) {
@@ -86,13 +87,24 @@ export const gridOn = (fight, who) => specOf(fight, who).gridAt(hpPercentOf(figh
  */
 const isGridChange = ({ side }, key) => side === 'ally' && key !== 'hp' && !BONUSES[key];
 
+/** 写明了属性的状态，只对这种属性有用。 */
+const isAbout = (status, element) => !status.element || status.element === element;
+
+/** 「70% 的几率多打 30%」：每个各掷各的，不和武器盘的暴击率加在一起。 */
+const isProc = (fight, status) => kindOf(fight, status).mods?.crit !== undefined && status.amount !== undefined;
+/** 身上这样的状态。 @returns {{chance: number, more: number}[]} */
+export const critsOn = (fight, who, element) =>
+  bodyOf(fight, who).statuses.filter((status) => isProc(fight, status) && isAbout(status, element)).map((status) => ({ chance: strengthOf(status), more: status.amount }));
+
 /** 每个状态、每条常驻被动各给这一项加多少。 */
-function sharesOf(fight, who, key, element) {
+export function sharesOf(fight, who, key, element) {
   const shares = [];
   if (isGridChange(who, key)) shares.push(gridOn(fight, who).others[key] ?? 0);
   for (const status of bodyOf(fight, who).statuses) {
-    const share = kindOf(fight, status).mods?.[key];
-    if (share && (!status.element || status.element === element)) shares.push(share * strengthNow(fight, who, status));
+    if (!isAbout(status, element) || (key === 'crit' && isProc(fight, status))) continue;
+    const { mods, flat } = kindOf(fight, status);
+    if (mods?.[key]) shares.push(mods[key] * strengthNow(fight, who, status));
+    if (flat?.[key]) shares.push(flat[key] * status.level);
   }
   // 最大 HP 要先知道，才说得出现在是百分之几，所以看 HP 的条件不能影响最大 HP。
   const isWanted = ({ mods, when }) => mods?.[key] && !(key === 'hp' && (when?.hpBelow ?? when?.hpAbove) !== undefined);
@@ -101,7 +113,7 @@ function sharesOf(fight, who, key, element) {
 }
 
 /**
- * 某一项合计变化了多少，键见 status-book.js 的 EXTRA_MODS 和 bonuses.js。
+ * 某一项合计变化了多少，键见 mods.js 的 EXTRA_MODS 和 bonuses.js。
  * @param {string} [element] 写明了属性的状态，只对这种属性有用
  */
 export const changeOf = (fight, who, key, element) => sharesOf(fight, who, key, element).reduce((sum, share) => sum + share, levelChange(fight, who, key));

@@ -59,7 +59,7 @@ export function hitBeforeCap({ attack, bonuses, matchup, defense, defenseDown = 
  * @property {number} [amplify]    与伤提升，衰减之后再乘
  * @property {number} [supplement] 与伤加算，每一下固定增加的数值
  * @property {boolean} [supplementFirst] 技能和奥义先加后乘，普攻先乘后加
- * @property {number} [echo]       追击，按打出的伤害再打一份；与伤加算不参与
+ * @property {number[]} [echoes]   追击，每个来源各打一下，各是百分之几
  */
 
 /**
@@ -67,12 +67,21 @@ export function hitBeforeCap({ attack, bonuses, matchup, defense, defenseDown = 
  * @param {number} [roll] 随机浮动的倍数，0.95～1.05
  * @returns {number} 实际伤害，和游戏一样向上取整
  */
-export function strikeDamage({ raw, curve, capUp = 0, amplify = 0, supplement = 0, supplementFirst = false, echo = 0 }, roll = 1) {
+export function strikeDamage(strike, roll = 1) {
+  const { raw, curve, capUp = 0, amplify = 0, supplement = 0, supplementFirst = false, echoes = [] } = strike;
   const dealt = attenuate(raw * roll, curve, capUp / 100);
-  const boosted = dealt * factor(amplify);
-  const total = supplementFirst ? (dealt + supplement) * factor(amplify) : boosted + supplement;
-  return Math.ceil(total) + (echo > 0 ? Math.ceil((boosted * echo) / 100) : 0);
+  const main = Math.ceil(supplementFirst ? (dealt + supplement) * factor(amplify) : dealt * factor(amplify) + supplement);
+  return echoes.reduce((sum, echo) => sum + echoDamage(strike, main, echo), main);
 }
+
+/**
+ * 追击一下打多少。普攻的追击每一下也加满与伤加算；奥义的追击是整个奥义伤害的百分之几。两样都和实战记录里的数字对得上。
+ * @param {Strike} strike
+ * @param {number} main 它跟着的那一下打了多少
+ * @param {number} echo 百分之几
+ */
+export const echoDamage = ({ supplement = 0, supplementFirst }, main, echo) =>
+  Math.ceil(supplementFirst ? (main * echo) / 100 : ((main - supplement) * echo) / 100 + supplement);
 
 /** `strikeDamage` 的反函数：打出这么多伤害，衰减之前是多少。不含追击和随机浮动。 */
 export function rawOf(damage, { curve, capUp = 0, amplify = 0, supplement = 0, supplementFirst = false }) {
@@ -100,12 +109,12 @@ export const MAX_CHAIN = 4;
 export const chainCap = (count) => softCap(CHAINS[Math.min(count, MAX_CHAIN)].curve);
 
 /**
- * 连锁没有随机浮动，属性只看有利不利，普通的上限提升对它也不起作用。
+ * 连锁没有随机浮动，属性只看有利不利，普通的上限提升对它也不起作用；与伤加算有用，最后再加。
  * @param {number[]} chargeAttacks 这回合按顺序打出的奥义伤害
  */
-export function chainDamage(chargeAttacks, matchup, { capUp = 0, damageUp = 0, amplify = 0 } = {}) {
+export function chainDamage(chargeAttacks, matchup, { capUp = 0, damageUp = 0, amplify = 0, supplement = 0 } = {}) {
   const chain = CHAINS[Math.min(chargeAttacks.length, MAX_CHAIN)];
   if (!chain) return 0;
   const total = chargeAttacks.slice(0, MAX_CHAIN).reduce((sum, value) => sum + value, 0);
-  return Math.ceil(attenuate(total * chain.share * factor(MATCHUPS[matchup]) * factor(damageUp), chain.curve, capUp / 100) * factor(amplify));
+  return Math.ceil(attenuate(total * chain.share * factor(MATCHUPS[matchup]) * factor(damageUp), chain.curve, capUp / 100) * factor(amplify) + supplement);
 }

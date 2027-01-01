@@ -6,7 +6,10 @@
  */
 import { REAL_ELEMENTS } from '../elements.js';
 import { ALL } from '../practice/effects.js';
-import { ownStatusId, compact, knownStatus, readDetails, readName, readStatus } from './read-status.js';
+import { STATUS_BOOK } from '../practice/status-book.js';
+import { compact, knownStatus, ownStatusId, readName } from './names.js';
+import { richer } from './own-status.js';
+import { readDetails, readStatus } from './read-status.js';
 import { fold, groupsIn, listItems, sentences, tidy, unfold, withoutGroups } from './tokens.js';
 
 /**
@@ -21,6 +24,8 @@ import { fold, groupsIn, listItems, sentences, tidy, unfold, withoutGroups } fro
  * @property {number} [index]    正在读的是第几个技能
  * @property {string} [title]    这个技能的名字，说明里会省略
  * @property {string} [aim]      前面的伤害打谁
+ * @property {object[]} [outer]  正在读的是某个条件里的效果时，条件外面已经有的那些
+ * @property {Map<string, {target: string, among?: string}[]>} placed 提到过的状态附加给了谁
  * @property {Reading['own']} own
  * @property {Set<string>} marks
  */
@@ -215,7 +220,7 @@ function readItems(items, groups, targets, side, reader) {
       effects.push(...each(targets, () => compact({ type: 'randomStatus', side: /^buff/i.test(random[2]) ? 'good' : 'bad', count: Number(random[1] ?? 1) })));
       continue;
     }
-    const { name, value, count } = readName(item);
+    const { name, value } = readName(item);
     const kind = name.toLowerCase();
     if (/^charge bar$|^charged$/.test(kind)) {
       const percent = value ?? readDetails(groupsIn(item, groups)).value;
@@ -236,8 +241,8 @@ function readItems(items, groups, targets, side, reader) {
       effects.push({ type: 'note', text: unfold(item, groups) });
       continue;
     }
-    if (status.own) reader.own[status.effect.status] = { ...status.own, ...(reader.own[status.effect.status]?.text && { text: reader.own[status.effect.status].text }), ...(status.own.text && { text: status.own.text }) };
-    void count;
+    reader.placed.set(status.effect.status, targets);
+    if (status.own) reader.own[status.effect.status] = richer(reader.own[status.effect.status], status.own);
     effects.push(...each(targets, () => ({ type: 'status', ...status.effect })));
   }
   return effects;
@@ -250,6 +255,8 @@ function readGain(sentence, groups, reader) {
   const match = /^(.*?)\b(?:also |then |now |instantly |can )*(self-inflicts?|gains?|inflicts?|grants?|applies|apply) (?:also )?(.+)$/i.exec(sentence);
   if (!match) return null;
   let [, subject, verb, rest] = match;
+  // 「不再附加」不能当成附加。
+  if (/\b(?:no longer|don't|doesn't|do(?:es)? not|can't|cannot|won't|isn't)\b/i.test(subject)) return null;
   if (/^self/i.test(verb)) return readList(rest, groups, [{ target: 'self' }], 'bad', reader);
   const isInflict = /^(?:inflict|appl)/i.test(verb);
   const bareTail = TAIL_TARGET.exec(rest.replace(/ ⟦\d+⟧$/, ''));
@@ -346,7 +353,12 @@ const STATEMENTS = [
   [/^(?:also )?inflicts? (?:(\d+)% )?Mode Bar Cut\b.*$/i, ([, percent]) => [compact({ type: 'modeCut', target: 'foe', amount: percent && Number(percent) })]],
 
   /* 等级 */
-  [/^(?:also )?raises? (.+?)(?: lvl)? by (\d+)(?:-(\d+))?(?: ⟦\d+⟧)*$/i, ([, what, low, high], groups, reader) => readLevel(what, Number(high ?? low), groups, reader)],
+  [/^(?:also )?raises? (.+?) lvl by (\d+) and ([A-Z].+?) lvl by (\d+)((?: ⟦\d+⟧)*)$/, ([, first, a, second, b, marks], groups, reader) => {
+    const owner = /^(.+?(?:'s|s') )(?=[A-Z])/.exec(first)?.[1] ?? '';
+    const [one, two] = [readLevel(first, Number(a), groups, reader), readLevel(owner + second + marks, Number(b), groups, reader)];
+    return one && two && [...one, ...two];
+  }],
+  [/^(?:also )?raises? (.+?)(?: lvl| level)? by (\d+)(?:-(\d+))?((?: ⟦\d+⟧)*)(?: on (.+?))?$/i, ([, what, low, high, marks, who = ''], groups, reader) => readLevel(what + marks, Number(high ?? low), groups, reader, readTarget(withoutGroups(who), reader))],
   [/^(?:also )?lowers? (.+?)(?: lvl)? by (\d+)(?: ⟦\d+⟧)*$/i, ([, what, count], groups, reader) => readLevel(what, -Number(count), groups, reader)],
   [/^(?:also )?(?:reset|end)s? ([A-Z].*?)(?: lvl)?(?: ⟦\d+⟧)*$/, ([, what], groups, reader) => [{ type: 'remove', target: 'self', status: note(what, groups, reader) }]],
   [/^(?:also )?(?:consumes?|uses?) (all|\d+) ([A-Z].*)$/i, ([, count, what], groups, reader) => (/^of charge bar/i.test(what) ? null : [{ type: 'spend', target: 'self', status: note(what, groups, reader), count: /all/i.test(count) ? ALL : Number(count) }])],
@@ -387,17 +399,32 @@ function note(words, groups, reader) {
   return status;
 }
 
-function readLevel(what, levels, groups, reader) {
-  const isFoe = /^(?:(?:a|the|all) )?(?:other )?foes?'s? |^all foes' /i.test(what);
-  const name = what.replace(/^(?:(?:a|the|all) )?(?:other )?foes?'s? |^all foes' /i, '').replace(/^(?:caster's |[A-Z]\w+'s )(?=[A-Z])/, '').replace(/^lvl\b/i, reader.title ?? '');
+const isOnFoe = ({ target }) => target?.startsWith('foe');
+const sideOf = (status, { own }) => (STATUS_BOOK[status] ?? own[status])?.side;
+
+/**
+ * 「Raise foe's Singed lvl by 1」。没写是谁的：前面提到过这个状态就是同一批人，没提到过的弱体是敌人的，其余是自己的。
+ * @param {{target: string, among?: string}[]|null} [tail] 句尾写的对象
+ */
+function readLevel(what, levels, groups, reader, tail) {
+  const [, owner = '', owned] = /^(.+?)(?:'s|(?<=s)') (?=["A-Z])(.+)$/.exec(what) ?? [];
+  const whose = owner && readTarget(owner.replace(/\bother /, ''), reader);
+  const name = (whose?.length > 0 ? owned : what).replace(/^lvl\b/i, reader.title ?? '');
   if (!/^[A-Z"']/.test(name)) return null;
-  const status = readStatus(name, groups, isFoe ? 'bad' : 'good');
+  const several = listItems(name);
+  if (several.length > 1 && several.every((each) => knownStatus(readName(each).name))) return several.flatMap((each) => readLevel(owner ? `${owner}'s ${each}` : each, levels, groups, reader, tail));
+
+  const { status: id } = asStatus(readName(name).name);
+  const before = reader.placed.get(id);
+  const isBad = sideOf(id, reader) === 'bad' && !before;
+  const targets = [tail, whose, before].find((each) => each?.length > 0) ?? [{ target: isBad ? (reader.aim ?? 'foe') : 'self' }];
+  const status = readStatus(name, groups, targets.some(isOnFoe) ? 'bad' : 'good');
   if (!status) return null;
-  const target = isFoe ? (/^all /i.test(what) ? 'foes' : 'foe') : 'self';
-  if (levels < 0) return [{ type: 'spend', target, status: status.effect.status, count: -levels }];
-  if (status.own) reader.own[status.effect.status] ??= status.own;
+  if (levels < 0) return each(targets, () => ({ type: 'spend', status: status.effect.status, count: -levels }));
+  if (status.own) reader.own[status.effect.status] = richer(reader.own[status.effect.status], status.own);
+  reader.placed.set(status.effect.status, targets);
   const { value: _, stack = 10, ...effect } = status.effect;
-  return [{ type: 'status', target, ...effect, stack, ...(levels > 1 && { levels }) }];
+  return each(targets, () => ({ type: 'status', ...effect, stack, ...(levels > 1 && { levels }) }));
 }
 
 /** 「Activate X (…)」：自己的技能就发动它，否则照括号里的说明。 */
@@ -541,7 +568,7 @@ const CHANGES = [
     target.hits = (target.hits ?? 1) * 2;
     return true;
   }],
-  [/^(?:(?:De)?buffs? )?(?:further )?(?:is |are )?(?:increased|upgraded|changed) to ((?:\d+%|[A-Z]).+)$/i, ([, items], groups, effects, reader) => replaceStatuses(items, groups, effects, reader)],
+  [/^((?:De)?buffs? )?(?:further )?(?:is |are )?(?:increased|upgraded|changed) to ((?:\d+%|[A-Z]).+)$/i, ([, from, items], groups, effects, reader) => replaceStatuses(items, groups, effects, reader, from)],
   [/^(.+?) (?:is |are )?(?:increased|upgraded|changed|changes) (?:in)?to ((?:\d+%|[A-Z]).+)$/, ([, from, items], groups, effects, reader) => replaceStatuses(items, groups, effects, reader, from)],
   [/^(?:De)?buffs?(?: effect)? durations?(?: further)? (?:is |are )?(?:increased|extended) to (\d+) turns?|^(?:Extends? effect )?Duration (?:is )?(?:(?:increased|extended) )?to (\d+) turns?/i, ([, a, b], groups, effects) => {
     const lasting = effects.filter(({ type, turns }) => type === 'status' && turns !== null);
@@ -593,11 +620,22 @@ const CHANGES = [
     cost[cost.type === 'charge' ? 'amount' : cost.maxHp !== undefined ? 'maxHp' : 'currentHp'] = Number(percent) * (cost.type === 'charge' ? -1 : 1);
     return true;
   }],
-  [/^No longer (?:gains?|inflicts?|grants?) (.+)$/i, ([, items], groups, effects) => {
+  // 写在条件里的「不再附加」：外面照样附加，条件满足时马上去掉。
+  [/^(?:(?:.+ )?no longer|do(?:es)?(?: not|n't)) (?:self-inflicts?|gains?|inflicts?|grants?) (.+?)(?:,? and ((?:also )?(?:gains?|inflicts?|grants?) .+))?$/i, ([, items, instead], groups, effects, reader) => {
     const gone = listItems(items).map((item) => asStatus(readName(item).name).status);
-    const before = effects.length;
-    effects.splice(0, before, ...effects.filter(({ status }) => !gone.includes(status)));
-    return effects.length < before;
+    const isGone = ({ type, status }) => type === 'status' && gone.includes(status);
+    const rest = effects.filter((effect) => !isGone(effect));
+    const outside = (reader.outer ?? []).filter(isGone).map(({ status, target, among }) => compact({ type: 'remove', target, among, status }));
+    if (rest.length === effects.length && outside.length === 0) return false;
+    effects.splice(0, effects.length, ...rest, ...outside);
+    if (instead) effects.push(...readStatement(instead.replace(/ instead$/i, ''), groups, reader));
+    return true;
+  }],
+  [/^Now raises (.+?)(?: lvl)? by (\d+)((?: ⟦\d+⟧)*)(?: on .+)?$/i, ([, what, levels, marks], groups, effects, reader) => {
+    const [raised] = readLevel(what + marks, Number(levels), groups, reader) ?? [];
+    const same = raised && effects.find(({ type, status }) => type === 'status' && status === raised.status);
+    if (same) same.levels = Number(levels);
+    return Boolean(same);
   }],
   [/^Now (?:also )?(deals .+)$/i, ([, words], groups, effects, reader) => {
     const damage = readDamage(words, groups, reader);
@@ -606,7 +644,7 @@ const CHANGES = [
     effects.splice(0, effects.length, ...damage, ...rest);
     return true;
   }],
-  [/^Now (?:gains?|inflicts?|grants?) (.+)$/i, ([, items], groups, effects, reader) => replaceStatuses(items, groups, effects, reader)],
+  [/^Now (gains?|inflicts?|grants?) (.+)$/i, ([, verb, items], groups, effects, reader) => replaceStatuses(items, groups, effects, reader, /^inflict/i.test(verb) ? 'Debuffs' : '')],
   [/^(?:Changes to|Becomes|(?:DMG|Damage)(?: is)? (?:increased|upgraded|changed) to) ((?:\d+-hit|\d+%).* DMG\b.*)$/i, ([, words], groups, effects, reader) => {
     const target = lastOf(effects, isDamage);
     const [damage] = readDamage(words, groups, reader) ?? [];
@@ -636,18 +674,28 @@ const CHANGES = [
   [/^(?:Effects?|Effect is|Damage|DMG|Healing|Buffs?|Debuffs?) (?:are |is )?(?:further )?(?:enhanced|increased|boosted)$/i, () => true],
 ];
 
-/** 「Buffs increased to 30% ATK Up and 30% DEF Up」：换掉同一种状态，没有的就加上。 */
-function replaceStatuses(items, groups, effects, reader, from) {
-  const old = from && asStatus(withoutGroups(from).replace(/^(?:the )/i, '')).status;
-  const read = readList(items, groups, [{ target: 'self' }], 'good', reader);
+/**
+ * 「Buffs increased to 30% ATK Up and 30% DEF Up」：换掉同一种状态，没有的就加上。
+ * 写在条件里的不能改外面那一个，另外附加一个强的，对象和外面那一个一样。
+ * @param {string} [from] 原来的名字，或者只写着 Buff、Debuff
+ */
+function replaceStatuses(items, groups, effects, reader, from = '') {
+  const old = from && asStatus(readName(from).name).status;
+  const before = [...effects, ...(reader.outer ?? [])];
+  const isBad = /^debuffs?\b/i.test(from) || before.some((effect) => effect.type === 'status' && effect.status === old && isOnFoe(effect));
+  const read = readList(items, groups, [{ target: 'self' }], isBad ? 'bad' : 'good', reader);
   if (read.length === 0 || read.some(({ type }) => type === 'note')) return false;
   for (const effect of read) {
-    const same = effects.find((other) => other.type === effect.type && (effect.type !== 'status' || ((other.status === effect.status || other.status === old) && (!effect.element || other.element === effect.element))));
-    if (same) Object.assign(same, effect, { target: same.target });
-    else {
-      const like = effects.find(({ type }) => type === 'status');
-      effects.push({ ...effect, target: like?.target ?? effect.target });
+    const isSame = (other) => other.type === effect.type && (effect.type !== 'status' || ((other.status === effect.status || other.status === old) && (!effect.element || other.element === effect.element)));
+    const same = effects.find(isSame);
+    if (same) {
+      Object.assign(same, effect, { target: same.target });
+      continue;
     }
+    const side = sideOf(effect.status, reader);
+    const { target = side === 'bad' ? (reader.aim ?? 'foe') : 'self', among } = before.find(isSame) ?? before.find(({ type, status }) => type === 'status' && effect.type === 'status' && sideOf(status, reader) === side) ?? {};
+    effects.push(compact({ ...effect, target, among }));
+    if (effect.type === 'status') reader.placed.set(effect.status, [compact({ target, among })]);
   }
   return true;
 }
@@ -667,6 +715,7 @@ export function readLine(text, reader, effects = []) {
   let group = null;
   for (const raw of sentences(line)) {
     const into = group?.effects ?? effects;
+    reader.outer = group ? effects : undefined;
     if (/^(?:⟦\d+⟧\s*)+$/.test(raw)) {
       for (const inside of groupsIn(raw, groups)) readAside(inside, reader, into);
       continue;
@@ -681,6 +730,7 @@ export function readLine(text, reader, effects = []) {
     const when = readCondition(head, reader);
     if (vary(when, body, groups, effects, reader)) continue;
     group = { type: 'group', when, effects: [] };
+    reader.outer = effects;
     const wide = /^(?:also )?affects (.+)$/i.exec(body);
     const more = wide && widen(wide[1], effects, reader);
     if (more) group.effects.push(...more);
@@ -865,6 +915,6 @@ export const bestVersion = (versions) => {
  * @returns {Reading}
  */
 export function readEffects(text, { isTidy, ...context } = {}) {
-  const reader = { ...context, title: context.index && context.skills?.[context.index - 1], own: {}, marks: new Set() };
+  const reader = { ...context, title: context.index && context.skills?.[context.index - 1], own: {}, marks: new Set(), placed: new Map() };
   return { effects: readLine(isTidy ? text : tidy(text), reader), own: reader.own, marks: reader.marks };
 }

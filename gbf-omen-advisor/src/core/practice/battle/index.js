@@ -35,6 +35,8 @@ function firstUnit({ skills }, hp, charge) {
     charge,
     recasts: skills.map(({ opening }) => opening),
     used: skills.map(() => 0),
+    /** 这回合靠「技能再使用」免掉间隔的技能。 */
+    reused: [],
     /** 用过就变的技能，现在轮到第几种。 */
     stances: skills.map(() => 0),
     statuses: [],

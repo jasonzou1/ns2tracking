@@ -2,7 +2,7 @@
  * 战斗状态：把游戏接口的返回值整理成扩展自己的数据结构，并随每次行动更新。
  * 状态是纯 JSON，会存进 `chrome.storage.session`，后台休眠后也能接着用。
  */
-import { chargeRate, keepGains, measureGains } from './charge.js';
+import { castsOf, chargeRate, keepGains, measureGains } from './charge.js';
 import { addContribution, createContribution, skillUseOf } from './contribution.js';
 import { EnemyTurnRecorder } from './enemy-turn.js';
 import { LEADER_NAME } from './party.js';
@@ -491,7 +491,7 @@ export function projectState(state, turns, { spent = new Map(), releaseNow = fal
     summonEnabled: true,
     chainGauge: spent.has(FATAL_CHAIN_KEY) ? state.chainGauge - FATAL_CHAIN_GAUGE : state.chainGauge,
     members: state.members.map((member) => {
-      const charge = releaseNow && member.charge >= member.caCost ? 0 : member.charge;
+      const charge = releaseNow ? member.charge - castsOf(member.charge, member.caCost) * member.caCost : member.charge;
       // 「再攻击」基本只有一回合。
       return { ...member, guarding: false, attackCount: 1, charge: Math.min(member.chargeMax, charge + CHARGE_PER_TURN * chargeRate(member) * turns) };
     }),

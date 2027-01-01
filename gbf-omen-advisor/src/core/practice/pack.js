@@ -12,7 +12,8 @@ import { effectRule, POWER_FIELDS, UNIT_EVENTS } from './effects.js';
 import { REAL_ELEMENTS } from '../elements.js';
 import { check, flag, list, number, object, oneOf, optional, orNull, record, text } from './schema.js';
 import { readCallText, readSkillText } from './skill-text.js';
-import { EXTRA_MODS, FLAGS, STATUS_BOOK } from './status-book.js';
+import { EXTRA_MODS } from './mods.js';
+import { FLAGS, STATUS_BOOK } from './status-book.js';
 
 export const FORMAT = 'gbf-practice-pack';
 const VERSION = 1;
@@ -119,6 +120,8 @@ const character = object({
   da: optional(positive, 7),
   ta: optional(positive, 3),
   chargeMax: optional(number({ min: 100 }), 100),
+  /** 奥义槽要有多少才能放奥义，放一次用掉这么多。 */
+  caCost: optional(number({ min: 1 }), 100),
   ca: optional(chargeAttack, {}),
   skills: optional(list(skill), []),
   passives: optional(list(passive), []),
@@ -357,7 +360,7 @@ const mark = object({
   wraps: optional(flag, false),
   /** 每一级叫什么，例如形态的名字。 */
   labels: optional(record(text)),
-  /** 每一级加多少，键见 status-book.js 的 EXTRA_MODS 和 bonuses.js。 */
+  /** 每一级加多少，键见 mods.js 的 EXTRA_MODS 和 bonuses.js。 */
   perLevel: optional(record(number()), {}),
   /** 正好在这一级时加多少。 */
   mods: optional(record(record(number())), {}),
@@ -452,12 +455,22 @@ const pack = object({
         max: optional(number({ min: 1, integer: true })),
         unit: optional((value) => value),
         text: optional(text),
+        /** 没有模拟的作用，照这里写的显示出来。 */
+        unknown: optional(text),
         mods: optional(changes),
+        flat: optional(changes),
         flags: optional(flags),
+        foeFlags: optional(flags),
+        lanes: optional(oneOf(['kind', 'self', 'side', 'reach', 'source', 'single'])),
+        steps: optional(list(number())),
+        odds: optional(list(number({ min: 0 }))),
+        known: optional(flag),
         amount: optional(number()),
         byHp: optional(oneOf(['high', 'low'])),
         least: optional(number()),
         perTurn: optional(oneOf(['damage', 'loss', 'heal', 'charge', 'vigor'])),
+        foeValue: optional(number()),
+        byDebuffs: optional(number({ min: 1 })),
       }),
     ),
     {},
@@ -546,6 +559,7 @@ export const completeCharacter = ({ ca, skills = [], passives = [], ...rest }) =
   da: 7,
   ta: 3,
   chargeMax: 100,
+  caCost: 100,
   leader: false,
   element: 'any',
   kinds: [],

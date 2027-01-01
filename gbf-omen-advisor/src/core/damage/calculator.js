@@ -2,7 +2,7 @@
  * 伤害计算器：给定队伍、武器盘、敌人和增减益，算出一下打多少、几回合一共打多少。
  * 和战斗中的预测不同，这里全按公式算，所以没进战斗也能比较两套配置。
  */
-import { adjust, BONUSES, combine } from './bonuses.js';
+import { adjust, BONUSES, combine, echoesOf } from './bonuses.js';
 import { chainDamage, critFactor, hitBeforeCap, MATCHUPS, rawOf, rollOf, strikeDamage } from './formula.js';
 import { simulate, summarize } from './simulate.js';
 import { labelOf, skillList } from './skill-kinds.js';
@@ -63,6 +63,9 @@ function strikesOf({ attack }, member, bonuses, enemy) {
     skills: member.skills.map(({ potency }) => potency && { ...skillStrike(raw, potency, bonuses), more: more(potency) }),
   };
 }
+
+/** 武器盘加上增益。追击各打各的，不能合成一下。 */
+const totalsOf = (/** @type {Totals} */ weapons, /** @type {Totals} */ buffs) => ({ ...combine(weapons, buffs), echoes: [...echoesOf(weapons), ...echoesOf(buffs)] });
 
 export const critChanceOf = ({ crit = 0 }, matchup) => (critFactor(matchup) > 1 ? Math.min(1, crit / 100) : 0);
 
@@ -129,11 +132,11 @@ function toActor(member, isLeader, setup, bonuses, enemy) {
 }
 
 function runTeam(setup, { matchup, defense, defenseDown, buffs, turns }, runs) {
-  const bonuses = combine(setup.weapons, buffs);
+  const bonuses = totalsOf(setup.weapons, buffs);
   const enemy = { matchup, defense, defenseDown };
-  const { chainCap: capUp = 0, chainDamage: damageUp = 0, chainAmplify: amplify = 0 } = bonuses;
+  const { chainCap: capUp = 0, chainDamage: damageUp = 0, chainAmplify: amplify = 0, supplement = 0 } = bonuses;
   const actors = setup.members.map((member, i) => toActor(member, i === 0, setup, bonuses, enemy));
-  return simulate({ actors, chain: (random, dealt) => chainDamage(dealt, matchup, { capUp, damageUp, amplify }) }, { turns, runs });
+  return simulate({ actors, chain: (random, dealt) => chainDamage(dealt, matchup, { capUp, damageUp, amplify, supplement }) }, { turns, runs });
 }
 
 /* ---------- 结果 ---------- */
@@ -144,7 +147,7 @@ function runTeam(setup, { matchup, defense, defenseDown, buffs, turns }, runs) {
  */
 export function calculate(setup, conditions) {
   const { matchup, defense, defenseDown, buffs, turns } = conditions;
-  const bonuses = combine(setup.weapons, buffs);
+  const bonuses = totalsOf(setup.weapons, buffs);
   const { da = 0, ta = 0 } = bonuses;
   const critChance = critChanceOf(bonuses, matchup);
   const typical = (strike) => typicalDamage(strike, critChance, matchup);

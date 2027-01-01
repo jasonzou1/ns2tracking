@@ -1,14 +1,13 @@
 /**
  * 收尾：一个行动做完之后，推进预兆，再依次处理它引发的事情，直到没有新的事情为止。
  */
-import { typicalPotency } from '../../damage/infer.js';
 import { act, attackRound, castSkill } from './allies.js';
-import { aimAt, hurtFoe, landSkill } from './deal.js';
+import { aimAt, hurtFoe, landCounter } from './deal.js';
 import { takeLimit } from './events.js';
 import { ally, bodyOf, foe, livingFoes, openFrame, pop, specOf } from './fight.js';
 import { credit, hasFailed } from './omens.js';
 import { runEffects } from './run-effects.js';
-import { dropShields } from './suffer.js';
+import { dropShields } from './statuses.js';
 import { holds } from './values.js';
 
 /** 被动互相触发停不下来时，处理这么多件就算了。 */
@@ -22,7 +21,7 @@ const TASKS = {
     const { name, when, limit, effects } = specOf(fight, who).passives[index];
     if (!isUp(fight, who) || !holds(fight, who, when) || !takeLimit(bodyOf(fight, who), index, limit)) return;
     openFrame(fight, 'passive', name, who);
-    runEffects(fight, who, effects);
+    runEffects(fight, who, effects, { from: { kind: 'passive', name } });
   },
   rule(fight, { foe: enemy, index }) {
     const who = foe(enemy);
@@ -48,7 +47,7 @@ const TASKS = {
   counter(fight, { unit, foe: enemy, multiplier, hits }) {
     if (!isUp(fight, ally(unit)) || !isUp(fight, foe(enemy))) return;
     openFrame(fight, 'passive', '反击', ally(unit));
-    landSkill(fight, aimAt(fight, unit, enemy), { multiplier, hits, cap: typicalPotency('skills', hits).cap }, { source: 'other' });
+    landCounter(fight, aimAt(fight, unit, enemy), { multiplier, hits });
   },
   reflect(fight, { unit, foe: enemy, amount }) {
     if (!isUp(fight, foe(enemy))) return;

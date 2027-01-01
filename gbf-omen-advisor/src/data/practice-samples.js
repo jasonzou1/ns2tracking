@@ -58,7 +58,7 @@ const CHARACTERS = [
     skills: [
       { name: '不动之盾', type: 'buff', recast: 6, effects: [status('coverAll', 'self'), status('defUp', 'self', { value: 100, turns: 1 }), status('cut', 'self', { value: 50, turns: 1 })] },
       { name: '守护之光', type: 'buff', recast: 7, effects: [status('immune', 'party'), status('shield', 'party', { value: 3_000 })] },
-      { name: '挑衅', type: 'debuff', recast: 5, effects: [status('hostilityUp', 'self', { value: 200, turns: 3 }), status('defDown', 'foe', { value: 20, turns: 4 })] },
+      { name: '挑衅', type: 'debuff', recast: 5, effects: [status('hostilityUp', 'self', { value: 20, turns: 3 }), status('defDown', 'foe', { value: 20, turns: 4 })] },
     ],
     passives: [{ name: '反击', on: 'damaged', limit: { perTurn: 1 }, effects: [damage(300)] }],
   },

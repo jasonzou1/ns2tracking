@@ -233,13 +233,14 @@ const isOnlyWords = ({ type, text, effects }) => (type === 'remark' ? /[a-z]{3}/
 /**
  * @param {{text: string}} passive
  * @param {{name?: string, skills?: string[]}} [context]
- * @returns {{traits: Trait[], own: object, unread: string[], chargeMax?: number}}
+ * @returns {{traits: Trait[], own: object, unread: string[], chargeMax?: number, caCost?: number}}
  */
 export function readPassive({ text }, context = {}) {
-  const reader = { ...context, own: {}, marks: new Set() };
+  const reader = { ...context, own: {}, marks: new Set(), placed: new Map() };
   const traits = [];
   const unread = [];
-  let chargeMax;
+  /** 奥义槽的上限，和放一次奥义要多少。 @type {{chargeMax?: number, caCost?: number}} */
+  const bar = {};
   /** 正在读的「每一级多一项」按什么算：状态的编号，或者回合数。 */
   let ladder = null;
   /**
@@ -314,10 +315,16 @@ export function readPassive({ text }, context = {}) {
       if (!ladder || step) return check(false);
       return void read(gained, groups, ladder.status ? { ...ladder, level: { min: Number(level) } } : { from: Number(level) });
     }
-    const max = /^has a maximum charge bar limit of (\d+)%$/i.exec(sentence)?.[1];
+    const max = /^(?:has a )?maximum charge bar limit of (\d+)%$/i.exec(sentence)?.[1];
     if (max) {
-      chargeMax = Number(max);
+      bar.chargeMax = Number(max);
       return;
+    }
+    // 「Can only use CA when charge bar is at 200% and … is in effect」：后面的条件没有模拟。
+    const [, cost, more] = /^can only use CA when charge bar is at (\d+)%( and .+)?$/i.exec(sentence) ?? [];
+    if (cost) {
+      bar.caCost = Number(cost);
+      return check(!more);
     }
     const later = /^at level \d+: (.+)$/i.exec(sentence)?.[1];
     if (later) {
@@ -413,5 +420,5 @@ export function readPassive({ text }, context = {}) {
     const [only, ...others] = trait.effects ?? [];
     if (only?.type === 'group' && others.length === 0) Object.assign(trait, joined(trait.when, only.when), { effects: only.effects });
   }
-  return { traits, own: reader.own, unread, ...(chargeMax && { chargeMax }) };
+  return { traits, own: reader.own, unread, ...bar };
 }

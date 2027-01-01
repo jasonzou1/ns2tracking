@@ -4,7 +4,7 @@
 import { amountsOf } from '../damage/weapon-skills.js';
 import { ELEMENTS } from '../elements.js';
 import { viewPassives } from './contents.js';
-import { describeMods, modKind } from './describe.js';
+import { describeMods, modKind } from './mods.js';
 import { amongLabel, WEAPON_KINDS } from './effects.js';
 
 const commas = (value) => value.toLocaleString('en-US', { maximumFractionDigits: 1 });

@@ -126,13 +126,18 @@ describe('练习场效果：攻击方式', () => {
 
   it('挨打涨奥义槽：每少掉最大 HP 的 2% 涨 1，躲开和挡下的不涨', () => {
     /** 普攻涨的之外，挨这一下涨了多少。 */
-    const gainFrom = (amount, chargeGain = 0, used = []) => {
-      const hitting = omen('重击', { type: 'turn', turn: 1 }, { cancel: [{ kind: 'hits', need: 99 }], hurt: [{ target: 'all', amount }] });
+    const gainFrom = (amount, chargeGain = 0, used = [], hurt = { amount }) => {
+      const hitting = omen('重击', { type: 'turn', turn: 1 }, { cancel: [{ kind: 'hits', need: 99 }], hurt: [{ target: 'all', ...hurt }] });
       const rest = { traits: [{ name: '充能', mods: { chargeGain } }, { name: '沉默', flags: ['noAttackCharge'] }] };
       return solo(skill(used), rest, { boss: { ...STILL, omens: [hitting] } }).skill(0).attack().state.units[0].charge;
     };
     assert.deepEqual([gainFrom(140, 50), gainFrom(370, 55), gainFrom(370, 40), gainFrom(5_180, 55), gainFrom(5_350, 40)], [2, 4, 3, 41, 38]);
-    assert.deepEqual([gainFrom(5_000, 0, status('dodge')), gainFrom(5_000, 0, status('shield', 'self', { value: 9_000 }))], [0, 0]);
+    // 固定的伤害是无属性的，回避和护盾都挡不住；按普攻倍数算的才挡得住。
+    const shield = status('shield', 'self', { value: 9_000 });
+    assert.deepEqual([gainFrom(5_000, 0, status('dodge')), gainFrom(5_000, 0, shield)], [25, 25]);
+    const times = { times: 2 };
+    assert.ok(gainFrom(0, 0, [], times) > 0);
+    assert.deepEqual([gainFrom(0, 0, status('dodge'), times), gainFrom(0, 0, shield, times)], [0, 0]);
   });
 });
 

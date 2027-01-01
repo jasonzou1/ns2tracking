@@ -44,7 +44,7 @@ export const BONUSES = {
   da: { group: 'multi', label: '二连率', original: 'DA率', limit: 75 },
   ta: { group: 'multi', label: '三连率', original: 'TA率', limit: 75 },
   crit: { group: 'multi', label: '暴击率', original: 'クリティカル率', limit: 100, hint: '每次多打 50%，只对有利属性或无属性的敌人生效' },
-  echo: { group: 'multi', label: '追击', original: '追撃', limit: 50 },
+  echo: { group: 'multi', label: '追击', original: '追撃', limit: 50, hint: '每个来源的追击各打一下，每一下都另外加上「与伤加算」' },
 
   cap: { group: 'cap', label: '伤害上限', original: 'ダメージ上限', limit: 20 },
   specialCap: { group: 'cap', label: '特殊伤害上限', original: '特殊ダメージ上限', limit: 20, hint: '和上面的伤害上限分开叠' },
@@ -73,6 +73,12 @@ export const BONUSES = {
 export const BATTLE_BUFFS = ['normal', 'element', 'others', 'da', 'ta', 'crit', 'echo', 'cap', 'attackCap', 'amplify', 'supplement', 'caDamage', 'caCap', 'skillDamage', 'skillCap'];
 
 /** @typedef {Partial<Record<keyof BONUSES, number>>} Totals 各项加成的合计，25 表示 25% */
+
+/** 追击每一下各是百分之几。同一个来源的合成一下，所以武器盘和增益要分开问。 @param {Totals & {echoHits?: number}} totals echoHits 是分成几下 */
+export function echoesOf({ echo = 0, echoHits = 1 }) {
+  const count = Math.max(1, Math.round(echoHits));
+  return echo > 0 ? Array.from({ length: count }, () => echo / count) : [];
+}
 
 /** 图标的意思是「和伤害无关」。 */
 export const IRRELEVANT = 'none';

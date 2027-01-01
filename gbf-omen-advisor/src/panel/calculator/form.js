@@ -407,10 +407,15 @@ export function renderBuffs(ui) {
     const text = key === 'normal' ? '攻击 UP %' : `${label}${isFlat ? '' : ' %'}`;
     return labeled(text, numberInput({ read: ({ conditions }) => conditions.buffs[key], write: ({ settings }, value) => put(settings.buffs, key, value) }, ui), { hint });
   };
+  const echoHits = labeled(
+    '追击分几下',
+    numberInput({ hint: () => '1', max: 9, read: ({ conditions }) => conditions.buffs.echoHits, write: ({ settings }, value) => put(settings.buffs, 'echoHits', value) }, ui),
+    { hint: '每个来源的追击各打一下，每一下都另外加上「与伤加算」。武器盘的追击不用算在里面' },
+  );
   return card(
     'buffs',
     h('h2', {}, '战斗中的增益'),
     h('p', { className: 'detail' }, '技能和召唤石给的强化不会自动算进去，基本一直挂着的那些填在这里。'),
-    foldable(ui, 'calc-buffs', digestTitle('增益数值', BATTLE_BUFFS, ({ conditions }) => conditions.buffs, ui), h('div', { className: 'fields' }, BATTLE_BUFFS.map(field))),
+    foldable(ui, 'calc-buffs', digestTitle('增益数值', BATTLE_BUFFS, ({ conditions }) => conditions.buffs, ui), h('div', { className: 'fields' }, BATTLE_BUFFS.flatMap((key) => (key === 'echo' ? [field(key), echoHits] : field(key))))),
   );
 }

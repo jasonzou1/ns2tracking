@@ -201,10 +201,13 @@ function fitsOf({ bonuses, gap, normals, hits }, cap, strikeOf) {
   if (hits.level > most + OUT_OF_REACH.margin) return MULTIPLIERS.map(() => OUT_OF_REACH.score);
   const levels = ladder(strike, lowest, length);
   const explained = Array.from({ length }, (_, cell) => explain(levels, cell, hits));
-  return MULTIPLIERS.map((_, i) => {
+  /** 这个倍率的伤害，衰减之前是普攻一下的几倍。「技能伤害 UP」加在倍率上，所以倍率高一格，伤害不一定正好也高一格。 */
+  const powerOf = (multiplier) => strikeOf(1, { multiplier, cap }, bonuses).raw;
+  return MULTIPLIERS.map((multiplier) => {
+    const step = Math.round(Math.log(powerOf(multiplier) / powerOf(MULTIPLIERS[0])) / CELL);
     let total = 0;
     for (const { cells, hidden, error, weight } of options) {
-      for (const { level, roll, steep, weight: chance } of explained[cells - lowest + i]) {
+      for (const { level, roll, steep, weight: chance } of explained[cells - lowest + step]) {
         const spread = Math.hypot(NOISE, steep * error, steep * GAP_ERROR * gap, roll / Math.sqrt(hits.count));
         total += (weight * chance * Math.exp(fit(hits.level - level - hidden, spread))) / spread;
       }

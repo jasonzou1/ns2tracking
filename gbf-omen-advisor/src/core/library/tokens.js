@@ -38,6 +38,8 @@ const SPELLINGS = [
   // 上限写在句子最后的，挪到它说的那一项后面：「300% DMG to a foe upon normal attacks (DMG cap: 290000)」。
   [/(\bDMG to (?:a|all|random) foes?)((?: (?:and|upon|when|at|if|after)\b)[^().;:/]*) (\(DMG cap: [^()]*\))/gi, '$1 $3$2'],
   [/(\brestore HP)( [^().;:/]*) (\(Healing cap: [^()]*\))/gi, '$1 $3$2'],
+  // 漏了句号的，强化说明会和前一句粘在一起。
+  [/(?<=[^\s.:;,/(]) (?=Additional effects? at \d★:|At (?:\d★|level \d+|lvl \d+):|Reset [A-Z][\w' -]*? lvl\b)/g, '. '],
 ];
 /** wiki 自己加的注解，和效果无关。 */
 const REMARKS = [

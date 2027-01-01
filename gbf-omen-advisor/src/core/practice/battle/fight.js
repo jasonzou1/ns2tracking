@@ -8,7 +8,8 @@
  *   stage   进行到哪一步：start / command / attack / foe / end
  *   queue   接下来要处理的事：被动、敌人的机制、追加的普攻，见 settle.js
  *   charges 这回合放过的奥义，依次是谁放的、打了多少
- *   shields 这次出手已经挡下过攻击的状态，见 suffer.js
+ *   shields 这次出手已经挡下过攻击的状态，见 statuses.js
+ *   boosts  这次行动用上了的「1 次」的强化，见 statuses.js
  *   books   每个敌人这一步受到了什么，用来推进预兆，见 ../../contribution.js
  *   frames  给界面逐步播放的画面；只想知道结果时是 null
  */
@@ -30,8 +31,10 @@ export const FULL_GAUGE = 100;
  * @property {number|null} turns 还剩几回合，null 是一直持续
  * @property {number|null} uses  还能触发几次，null 是不限
  * @property {string} [element]
+ * @property {string} [lane]    同名的状态里算哪一边，见 statuses.js 的 LANES
  * @property {boolean} [fixed]  不能清除、不能驱散
  * @property {boolean} [tied]   跟着持续中的预兆一起消失
+ * @property {number} [fragile] 再受到几次伤害就消失
  */
 
 /** @returns {Who} */
@@ -53,6 +56,8 @@ export function openFight(setup, state, { record, stage }) {
     charges: [],
     /** @type {Map<Status, Who>} */
     shields: new Map(),
+    /** @type {Map<Status, Who>} */
+    boosts: new Map(),
     books: setup.foes.map(() => createContribution()),
     frames: record ? [] : null,
   };

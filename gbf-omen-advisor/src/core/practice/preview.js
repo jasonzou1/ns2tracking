@@ -2,7 +2,7 @@
  * 编队时看的介绍：一个角色、一把武器、一个召唤石能做什么，以及整支队伍加起来是多少。
  */
 import { BONUSES } from '../damage/bonuses.js';
-import { viewCa, viewEffects, viewPassives } from './contents.js';
+import { chargeNote, viewCa, viewEffects, viewPassives } from './contents.js';
 import { AURAS, describeAura, describeGridSkill, describeSum } from './grid-text.js';
 import { AUTO_LEVEL, levelOf } from './grid.js';
 import { composeTeam } from './setup.js';
@@ -31,7 +31,7 @@ function viewSkill(skill, index, statuses) {
 
 const viewCharacter = ({ ca, skills, ...rest }, statuses) => [
   ...skills.flatMap((skill, index) => viewSkill(skill, index, statuses)),
-  section('奥义', ca.name, viewCa(ca, statuses)),
+  section('奥义', ca.name, viewCa(ca, statuses), { note: chargeNote(rest) }),
   ...viewPassives(rest, statuses).map(({ name, ...content }) => section('被动', name ?? '', content)),
 ];
 

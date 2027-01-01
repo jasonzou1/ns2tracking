@@ -6,7 +6,8 @@
  */
 import { typicalPotency } from '../damage/infer.js';
 import { japaneseName } from '../library/match.js';
-import { compact } from '../library/read-status.js';
+import { compact } from '../library/names.js';
+import { richer } from '../library/own-status.js';
 import { isSure, middle, usualPotency } from '../library/potencies.js';
 import { versionLabel } from '../library/source.js';
 import { slotsOf } from '../library/weapon-slots.js';
@@ -55,16 +56,13 @@ const flat = (effects) => effects.flatMap((effect) => (effect.effects ? flat(eff
 
 /* ---------- 角色自己的状态 ---------- */
 
-const richness = ({ mods, flags, text = '' }) => (mods ? 1000 : 0) + (flags ? 1000 : 0) + text.length;
-
 /** 资料里的几处合在一起：同一个状态留下写得最详细的。 @param {Record<string, object>[]} books */
 export function mergeStatuses(books) {
   const merged = {};
   for (const [id, kind] of books.flatMap(Object.entries)) {
     const known = merged[id];
-    const better = known && richness(known) >= richness(kind) ? known : kind;
     const max = Math.max(known?.max ?? 0, kind.max ?? 0);
-    merged[id] = { ...better, ...(max > 0 && { max }) };
+    merged[id] = { ...richer(known, kind), ...(max > 0 && { max }) };
   }
   return merged;
 }
@@ -129,6 +127,12 @@ function toCa({ name }, version, element, added = []) {
   const main = effects[strengths.indexOf(Math.max(0, ...strengths))];
   const { type: _, target: __, when, ...power } = main ? toDamage(main, 'cas', element) : { multiplier: 0, cap: typicalPotency('cas').cap };
   return completeCa({ name: version.title ?? name, ...power, text: version.text, effects: toEffects([...effects.filter((effect) => effect !== main), ...added], 'skills', element) });
+}
+
+/** 奥义槽要攒到多少才能放；大多写在被动里，也有写在奥义里的。 */
+function caCostOf(version, passives) {
+  const written = /\bonly (?:use CA|be used) when charge bar is at (\d+)%/i.exec(version?.text)?.[1];
+  return Math.max(100, Number(written ?? 0), ...passives.map(({ caCost = 0 }) => caCost));
 }
 
 /* ---------- 技能和被动 ---------- */
@@ -210,6 +214,7 @@ export function characterFrom(entry, reading, id, [form = 0, version = 0] = []) 
     da: entry.da ?? 7,
     ta: entry.ta ?? 3,
     chargeMax: Math.max(100, ...reading.passives.map(({ chargeMax = 0 }) => chargeMax)),
+    caCost: caCostOf(chosen, reading.passives),
     ...body,
     unread,
     statuses: ownStatuses(books, body),

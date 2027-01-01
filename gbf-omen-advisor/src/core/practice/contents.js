@@ -3,7 +3,7 @@
  */
 import { elementLabel } from '../elements.js';
 import { describeWhen } from './conditions.js';
-import { describeMods } from './describe.js';
+import { describeMods } from './mods.js';
 import { amongLabel, describeEffects, TARGETS, UNIT_EVENTS } from './effects.js';
 import { FLAGS } from './status-book.js';
 
@@ -37,6 +37,12 @@ export const viewEffects = (effects, statuses) => ({ lines: describeEffects(work
 export function viewCa({ name, text = '', multiplier, cap, effects, ...power }, statuses) {
   const main = multiplier > 0 ? [{ type: 'damage', target: 'foe', multiplier, cap, ...power }] : [];
   return { name, ...viewEffects([...main, ...effects], statuses), original: text };
+}
+
+/** 奥义槽的上限、放一次要多少，和一般人不一样时写出来。 */
+export function chargeNote({ chargeMax, caCost }) {
+  if (caCost > 100) return `奥义槽攒到 ${caCost}% 才能放`;
+  return chargeMax >= 2 * caCost ? `奥义槽最多 ${chargeMax}%，攒到 ${2 * caCost}% 时一次出手连放两次` : '';
 }
 
 /** 常驻的作用有多强，没写的用 FLAGS 里的说法。 */

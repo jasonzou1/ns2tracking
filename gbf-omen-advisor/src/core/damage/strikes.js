@@ -3,6 +3,7 @@
  *
  * 三种都从同一个数算起：这个人普攻一下、衰减之前的伤害，下面叫 raw。奥义和技能再乘上自己的倍率。
  */
+import { echoesOf } from './bonuses.js';
 import { CURVES, curveFor } from './curves.js';
 
 const factor = (percent) => 1 + percent / 100;
@@ -20,10 +21,10 @@ export const compound = (a, b) => a + b + (a * b) / 100;
  * @property {number} [flat]     固定的伤害，不随攻击力变
  */
 
-/** 普攻一下。 @returns {Strike} */
-export function normalStrike(raw, /** @type {Totals} */ bonuses) {
-  const { cap = 0, specialCap = 0, attackCap = 0, amplify = 0, attackAmplify = 0, supplement = 0, attackSupplement = 0, echo = 0 } = bonuses;
-  return { raw, curve: CURVES.attack, capUp: cap + specialCap + attackCap, amplify: compound(amplify, attackAmplify), supplement: supplement + attackSupplement, echo };
+/** 普攻一下。没写明追击分几下打的，当作一下。 @returns {Strike} */
+export function normalStrike(raw, /** @type {Totals & {echoes?: number[]}} */ bonuses) {
+  const { cap = 0, specialCap = 0, attackCap = 0, amplify = 0, attackAmplify = 0, supplement = 0, attackSupplement = 0, echoes = echoesOf(bonuses) } = bonuses;
+  return { raw, curve: CURVES.attack, capUp: cap + specialCap + attackCap, amplify: compound(amplify, attackAmplify), supplement: supplement + attackSupplement, echoes };
 }
 
 /** 奥义一次。 @returns {Strike} */
@@ -39,11 +40,11 @@ export function chargeStrike(raw, /** @type {Potency} */ { multiplier, cap }, /*
   };
 }
 
-/** 技能一下。打好几下的技能，每一下各自衰减。 @returns {Strike} */
+/** 技能一下。打好几下的技能，每一下各自衰减。「技能伤害 UP」直接加在倍率上：250% 的技能 +50%，就是 300%。 @returns {Strike} */
 export function skillStrike(raw, /** @type {Potency} */ { multiplier, cap }, /** @type {Totals} */ bonuses) {
   const { cap: capUp = 0, specialCap = 0, amplify = 0, skillAmplify = 0, supplement = 0, skillDamage = 0, skillCap = 0, skillSupplement = 0 } = bonuses;
   return {
-    raw: (raw * multiplier * factor(skillDamage)) / 100,
+    raw: (raw * Math.max(0, multiplier + skillDamage)) / 100,
     curve: curveFor('skill', cap),
     capUp: capUp + specialCap + skillCap,
     amplify: compound(amplify, skillAmplify),

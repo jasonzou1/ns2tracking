@@ -9,7 +9,7 @@ import { REAL_ELEMENTS } from '../elements.js';
 import { readBoosts } from './read-boosts.js';
 import { KIND_WORDS, readEffects } from './read-effects.js';
 import { readPassive } from './read-passives.js';
-import { compact } from './read-status.js';
+import { compact } from './names.js';
 import { fold, groupsIn, listItems, sentences, tidy, unfold, withoutGroups } from './tokens.js';
 
 /**
