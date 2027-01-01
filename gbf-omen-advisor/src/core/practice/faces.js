@@ -1,5 +1,5 @@
 /**
- * 每样东西用哪张图：玩家指定的优先，其次是在战斗里见过的编号，最后是资料库里写着的游戏编号。
+ * 每样东西用哪张图：玩家指定的优先，其次是资料包里写的、在战斗里见过的编号，最后是资料库里写着的游戏编号。
  * 都没有就是 null，界面上用名字代替。
  */
 import { entryIn } from '../library/listed.js';
@@ -19,19 +19,20 @@ export const faceKey = (kind, id) => `${kind} ${entryIn(id) ?? id}`;
  * @param {ReturnType<typeof import('./own.js').belongingsOf>|null} [parts.own]
  * @param {ReturnType<typeof import('../library/library.js').createLibrary>|null} [parts.library]
  * @param {Record<string, import('../pages/encounters.js').SeenBoss>} [parts.bosses] 打过的 Boss
+ * @param {(kind: keyof typeof IMAGE_KINDS, id: string) => {image?: string, skills?: {image?: string}[]}|null|undefined} [parts.written] 资料包里的这件东西
  */
-export function createFaces({ index, chosen, own = null, library = null, bosses = {} }) {
+export function createFaces({ index, chosen, own = null, library = null, bosses = {}, written = () => null }) {
   const seen = new Map();
   for (const kind of ['characters', 'summons']) {
     // 同一个资料库角色对上好几个自己的（不同立绘）时，用最近见过的。
     for (const item of own?.[kind] ?? []) if (!seen.has(faceKey(kind, item.id))) seen.set(faceKey(kind, item.id), item);
   }
 
+  /** 可能用的编号，前面的优先。 */
   const namesOf = (kind, id) => {
-    if (kind === 'bosses') return bosses[id]?.images ?? [];
     const entry = entryIn(id);
-    const gameId = entry && library?.find(kind, entry)?.gameId;
-    return [...(seen.get(faceKey(kind, id))?.images ?? []), ...(gameId ? [gameId] : [])];
+    const met = kind === 'bosses' ? bosses[id] : seen.get(faceKey(kind, id));
+    return [written(kind, id)?.image, ...(met?.images ?? []), entry && library?.find(kind, entry)?.gameId].filter(Boolean);
   };
 
   return {
@@ -47,7 +48,7 @@ export function createFaces({ index, chosen, own = null, library = null, bosses 
     },
     /** 技能图标。 @param {string} id 角色 @param {number} skill 第几个技能 */
     skill(id, skill) {
-      const icon = seen.get(faceKey('characters', id))?.icons[skill];
+      const icon = written('characters', id)?.skills?.[skill]?.image ?? seen.get(faceKey('characters', id))?.icons[skill];
       return icon ? index.find('ability', [icon]) : null;
     },
     /** 打这个 Boss 时的背景。 */

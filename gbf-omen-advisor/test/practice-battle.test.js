@@ -272,7 +272,7 @@ describe('练习场：预兆', () => {
     const battle = arena({ boss: { ct: 1, normal: null, omens: [hitsOmen(99, { effect: '灼热' })] } }).attack(2);
     isAbout(10_000 - battle.hp(0) - battle.pops('ally').find(({ note }) => note === '灼热').value, 5_000);
     assert.deepEqual(battle.statuses(0), ['burn']);
-    assert.deepEqual(battle.foe.history, [{ turn: 2, move: 0, isCancelled: false }]);
+    assert.deepEqual(battle.foe.history, [{ turn: 2, move: 0, isCancelled: false, progress: [4] }]);
   });
 
   it('解掉之后不发动，改成普攻', () => {
@@ -281,7 +281,7 @@ describe('练习场：预兆', () => {
     battle.attack();
     assert.ok(!battle.kinds().includes('special'));
     assert.ok(battle.kinds().includes('foeAttack'));
-    assert.deepEqual(battle.foe.history, [{ turn: 2, move: 0, isCancelled: true }]);
+    assert.deepEqual(battle.foe.history, [{ turn: 2, move: 0, isCancelled: true, progress: [4] }]);
   });
 
   it('进度随行动增加，几条要求要全部满足', () => {

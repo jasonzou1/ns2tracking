@@ -162,6 +162,15 @@ describe('按名字查', () => {
     assert.deepEqual(search('', { element: 'dark' }), ['Vaseraga']);
     assert.deepEqual(search('没有这个'), []);
   });
+  it('可以只看擅长某种武器的角色、某一种武器', () => {
+    const armed = createLibrary({
+      characters: [character('Zeta', 'fire', [], { kinds: ['spear'] }), character('Vaseraga', 'dark', [], { kinds: ['axe', 'spear'] })],
+      weapons: [{ id: 'a', name: 'Axe', element: 'fire', kind: 'axe', skills: [] }, { id: 'b', name: 'Bow', element: 'fire', kind: 'bow', skills: [] }],
+      summons: [],
+    });
+    const found = (kind, weapon) => armed.search(kind, '', { weapon }).entries.map(({ id }) => id);
+    assert.deepEqual([found('characters', 'axe'), found('characters', 'spear'), found('weapons', 'bow')], [['Vaseraga'], ['Zeta', 'Vaseraga'], ['b']]);
+  });
   it('太多时只给前面的，但说明一共有几个', () => {
     const { total, entries } = library.search('characters', '', { limit: 2 });
     assert.deepEqual([total, entries.length], [3, 2]);

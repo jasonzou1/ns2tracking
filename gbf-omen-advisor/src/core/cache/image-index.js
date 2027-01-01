@@ -46,6 +46,11 @@ export function createImageIndex(keys = []) {
       if (!book.has(base)) book.set(base, new Map());
       book.get(base).set(key, image);
     },
+    /** @param {string} key */
+    has(key) {
+      const { kind, name } = splitKey(key);
+      return books.get(kind)?.get(baseOf(name))?.has(key) ?? false;
+    },
     /**
      * @param {string} kind
      * @param {string[]} names 可能的编号，前面的优先

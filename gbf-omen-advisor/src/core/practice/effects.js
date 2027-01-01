@@ -26,12 +26,10 @@ export const TARGETS = {
   foes: '敌方全体',
 };
 
+export const WEAPON_KINDS = { sword: '剑', dagger: '短剑', spear: '枪', axe: '斧', staff: '杖', gun: '铳', melee: '格斗', bow: '弓', harp: '琴', katana: '刀' };
+export const RACES = { human: '人族', erune: '兽耳族', draph: '角族', harvin: '小人族', primal: '星晶兽', unknown: '种族不明' };
 /** 只对一部分队员有效时，写属性、擅长的武器或者种族。 */
-const AMONG = {
-  sword: '擅长剑', dagger: '擅长短剑', spear: '擅长枪', axe: '擅长斧', staff: '擅长杖', gun: '擅长铳', melee: '擅长格斗', bow: '擅长弓', harp: '擅长琴', katana: '擅长刀',
-  human: '人族', erune: '兽耳族', draph: '角族', harvin: '小人族', primal: '星晶兽', unknown: '种族不明',
-  leader: '主角',
-};
+const AMONG = { ...Object.fromEntries(Object.entries(WEAPON_KINDS).map(([kind, label]) => [kind, `擅长${label}`])), ...RACES, leader: '主角' };
 export const amongLabel = (among) => (ELEMENTS[among] ? `${ELEMENTS[among].label}属性` : (AMONG[among] ?? among));
 
 /** 只对一部分队员有效时，这个人算不算。 @param {{element: string, kinds?: string[], race?: string, leader?: boolean}} unit @param {string} [among] */

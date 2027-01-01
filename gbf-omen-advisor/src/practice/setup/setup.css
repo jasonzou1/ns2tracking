@@ -1,0 +1,454 @@
+/* 编队页 */
+.setup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 420px;
+  align-items: start;
+  gap: 0 16px;
+}
+
+.browser {
+  position: sticky;
+  top: 12px;
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.go {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.big {
+  min-height: 46px;
+  padding: 6px 40px;
+  border-radius: 999px;
+  font-size: 18px;
+  letter-spacing: 0.1em;
+}
+
+/* 换一套编队：标题在左，按钮在右 */
+.group {
+  display: grid;
+  grid-template-columns: 5.5em 1fr;
+  align-items: baseline;
+  margin-top: 4px;
+}
+
+.group h3 {
+  margin: 0;
+}
+
+.group .saved li {
+  display: inline-flex;
+  margin-right: 8px;
+}
+
+/* ---------- 对手 ---------- */
+
+.foe {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  overflow: hidden;
+  background: linear-gradient(100deg, color-mix(in srgb, var(--own) 22%, var(--panel)), var(--panel) 70%);
+}
+
+.foe.picked {
+  border-color: var(--gold);
+}
+
+.backdrop {
+  position: absolute;
+  inset: 0;
+  opacity: 0.35;
+}
+
+.backdrop img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.foe > :not(.backdrop) {
+  position: relative;
+}
+
+.foe .face {
+  width: 76px;
+  height: 76px;
+  font-size: 34px;
+}
+
+.about {
+  flex: 1;
+  min-width: 200px;
+}
+
+.foe h2 {
+  color: var(--text);
+  font-size: 19px;
+}
+
+/* ---------- 格子 ---------- */
+
+.slot {
+  position: relative;
+  flex-direction: column;
+  justify-content: flex-start;
+  width: 100%;
+  padding: 4px 4px 6px;
+  border-radius: 8px;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.slot .face {
+  width: 100%;
+  pointer-events: none;
+}
+
+.slot-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.slot-name {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 12px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.slot[aria-pressed='true'] {
+  color: inherit;
+  box-shadow: 0 0 0 2px var(--gold);
+}
+
+.slot.empty {
+  border-style: dashed;
+  background: none;
+}
+
+.slot.over {
+  background: color-mix(in srgb, var(--gold) 30%, var(--raised));
+}
+
+.plus {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  color: var(--muted);
+  font-size: 22px;
+}
+
+.front {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.front .face,
+.front .plus {
+  height: 120px;
+  font-size: 46px;
+  /* 立绘是竖的，脸在上面 */
+  object-position: 50% 15%;
+}
+
+.bench,
+.extra {
+  display: grid;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.bench {
+  grid-template-columns: 2.5em repeat(2, 1fr);
+}
+
+.bench .slot {
+  display: grid;
+  grid-template-columns: 54px 1fr;
+  text-align: left;
+}
+
+.bench .face,
+.bench .plus {
+  grid-row: span 2;
+  height: 54px;
+  font-size: 24px;
+}
+
+.bench .slot-label {
+  justify-content: flex-start;
+}
+
+/* 主手占两行，其余三个一排 */
+.weapons {
+  display: grid;
+  grid-template-columns: 1.25fr repeat(3, 1fr);
+  grid-auto-flow: dense;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.weapons .slot:first-child {
+  grid-row: span 3;
+}
+
+.weapons .slot:first-child .face,
+.weapons .slot:first-child .plus {
+  flex: 1;
+  min-height: 190px;
+  font-size: 56px;
+}
+
+.weapons .face,
+.weapons .plus,
+.extra .face,
+.extra .plus {
+  height: 62px;
+  font-size: 26px;
+}
+
+.extra {
+  grid-template-columns: 2.5em repeat(3, 1fr);
+}
+
+.summons {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.summons .face,
+.summons .plus {
+  height: 62px;
+  font-size: 26px;
+}
+
+/* ---------- 合计 ---------- */
+
+.strength {
+  max-width: 460px;
+  margin-top: 6px;
+}
+
+.bonuses {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 2px 24px;
+  margin-top: 4px;
+}
+
+.bonuses > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+}
+
+.bonuses dt {
+  color: var(--muted);
+}
+
+.bonuses dd {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bonuses small[title] {
+  color: var(--warn);
+}
+
+/* ---------- 挑东西 ---------- */
+
+.tabs {
+  margin-top: 8px;
+}
+
+.tabs .segments {
+  display: flex;
+}
+
+.tabs button {
+  flex: 1;
+  padding: 3px 4px;
+}
+
+.who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.who .face {
+  width: 84px;
+  height: 84px;
+  font-size: 36px;
+}
+
+.who .element {
+  margin-left: 6px;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.option span {
+  flex: none;
+  width: 4em;
+  color: var(--muted);
+}
+
+.option select {
+  flex: 1;
+  min-width: 0;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.filters input {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.filters select {
+  flex: 1;
+}
+
+.items {
+  margin-top: 8px;
+}
+
+.item {
+  justify-content: flex-start;
+  gap: 10px;
+  width: 100%;
+  margin-top: 4px;
+  padding: 4px 8px 4px 4px;
+  text-align: left;
+}
+
+.item .face {
+  flex: none;
+  width: 64px;
+  height: 40px;
+  font-size: 20px;
+}
+
+.item .text {
+  flex: 1;
+  min-width: 0;
+}
+
+.item strong,
+.item small {
+  display: block;
+}
+
+.item small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tag {
+  flex: none;
+  color: var(--gold);
+  font-size: 12px;
+}
+
+.pictures {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.pictures button {
+  padding: 2px;
+}
+
+.pictures img {
+  width: 100%;
+  height: 56px;
+  object-fit: contain;
+}
+
+/* ---------- 窄的时候 ---------- */
+
+@media (max-width: 960px) {
+  .setup {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .browser {
+    position: static;
+    max-height: none;
+  }
+}
+
+@media (max-width: 560px) {
+  main {
+    padding: 10px 8px 30px;
+  }
+
+  .front {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .bench,
+  .extra {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .bench > .muted,
+  .extra > .muted {
+    grid-column: 1 / -1;
+  }
+
+  .weapons {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .weapons .slot:first-child {
+    grid-row: auto;
+    grid-column: 1 / -1;
+  }
+
+  .weapons .slot:first-child .face,
+  .weapons .slot:first-child .plus {
+    min-height: 90px;
+  }
+
+  .summons {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}

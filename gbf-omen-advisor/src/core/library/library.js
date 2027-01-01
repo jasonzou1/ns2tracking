@@ -169,16 +169,16 @@ export function createLibrary(data) {
      * 按名字查。角色也能用日文名查，按对照表和读音比。
      * @param {'characters'|'weapons'|'summons'} kind
      * @param {string} text
-     * @param {{element?: string, limit?: number}} [filter]
+     * @param {{element?: string, weapon?: string, limit?: number}} [filter] weapon 是武器的种类，查角色时是擅长的武器
      */
-    search(kind, text, { element, limit = 60 } = {}) {
+    search(kind, text, { element, weapon, limit = 60 } = {}) {
       const words = text.toLowerCase().split(/\s+/).filter(Boolean);
       const scoreOf = ({ name }) => {
         if (JAPANESE.test(text)) return kind === 'characters' ? nameScore(text.trim(), name) : 0;
         return hasWords(name, words) ? 1 : 0;
       };
       const found = data[kind]
-        .filter((entry) => !element || entry.element === element || entry.element === 'any')
+        .filter((entry) => (!element || entry.element === element || entry.element === 'any') && (!weapon || entry.kind === weapon || entry.kinds?.includes(weapon)))
         .map((entry) => ({ entry, score: scoreOf(entry) }))
         .filter(({ score }) => score >= 0.6)
         .sort((a, b) => b.score - a.score);

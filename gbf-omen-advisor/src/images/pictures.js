@@ -1,0 +1,98 @@
+/**
+ * 从玩家的浏览器缓存里导入的游戏图片：存进本机的数据库，要显示时再取出来。不会从网上下载任何图片。
+ */
+import { createImageIndex } from '../core/cache/image-index.js';
+import { imageTypeOf } from '../core/cache/image-key.js';
+import { findImages } from '../core/cache/read-cache.js';
+import { CUSTOM } from '../core/practice/faces.js';
+import { openDatabase } from './database.js';
+
+/** 一次写进去这么多张，太多会卡住页面。 */
+const BATCH = 50;
+/** 至少隔这么久才报告一次进度。 */
+const REPORT_EVERY_MS = 150;
+
+/** @typedef {{blob: Blob, quality: number}} Stored */
+
+export async function openPictures() {
+  const { images: table } = await openDatabase();
+  let index = createImageIndex(await table.keys());
+  /** 图片的键 → 显示用的地址 */
+  const urls = new Map();
+
+  async function load(key) {
+    const stored = await table.get(key);
+    if (!stored) return null;
+    if (!urls.has(key)) urls.set(key, URL.createObjectURL(stored.blob));
+    return urls.get(key);
+  }
+
+  /** 同一张图留画质最高的。 @param {import('../core/cache/read-cache.js').FoundImage[]} batch @returns {Promise<number>} 新存了几张 */
+  async function keep(batch) {
+    const better = new Map();
+    for (const { image, blob } of batch) {
+      const known = better.get(image.key) ?? (index.has(image.key) ? await table.get(image.key) : null);
+      if (!known || known.quality < image.quality) better.set(image.key, { blob, quality: image.quality });
+    }
+    await table.put([...better]);
+    for (const key of better.keys()) {
+      index.add(key);
+      URL.revokeObjectURL(urls.get(key));
+      urls.delete(key);
+    }
+    return better.size;
+  }
+
+  return {
+    get index() {
+      return index;
+    },
+    /** 已经取出来过的马上就有地址，不会闪一下。 @param {string} key @param {HTMLImageElement} image */
+    show(key, image) {
+      const known = urls.get(key);
+      if (known) image.src = known;
+      else load(key).then((url) => url && (image.src = url));
+      return image;
+    },
+    /**
+     * 从选中的文件里找出游戏的图片存起来。
+     * @param {import('../core/cache/read-cache.js').CacheFile[]} files
+     * @param {(progress: {seen: number, found: number, broken: number, saved: number}) => void} onProgress
+     */
+    async importFrom(files, onProgress) {
+      let progress = { seen: 0, found: 0, broken: 0 };
+      let [saved, reported] = [0, 0];
+      const report = () => onProgress({ ...progress, saved });
+      let batch = [];
+      const images = findImages(files, (latest) => {
+        progress = latest;
+        if (performance.now() - reported < REPORT_EVERY_MS) return;
+        reported = performance.now();
+        report();
+      });
+      for await (const image of images) {
+        batch.push(image);
+        if (batch.length < BATCH) continue;
+        saved += await keep(batch);
+        batch = [];
+      }
+      saved += await keep(batch);
+      report();
+    },
+    /** 玩家自己的一张图片。 @param {File} file @returns {Promise<string|null>} 图片的键，不是图片就是 null */
+    async addOwn(file) {
+      const type = imageTypeOf(new Uint8Array(await file.slice(0, 12).arrayBuffer()));
+      if (!type) return null;
+      const key = `${CUSTOM}//${crypto.randomUUID()}`;
+      await table.put([[key, { blob: new Blob([file], { type }), quality: 0 }]]);
+      index.add(key);
+      return key;
+    },
+    async clear() {
+      await table.clear();
+      for (const url of urls.values()) URL.revokeObjectURL(url);
+      urls.clear();
+      index = createImageIndex();
+    },
+  };
+}

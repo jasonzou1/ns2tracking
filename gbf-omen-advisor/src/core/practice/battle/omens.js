@@ -66,9 +66,9 @@ export function credit(fight) {
 /** 预兆解掉了，或者已经发动：CT 清零，持续中的状态消失。 */
 export function resolveOmen(fight, index, isCancelled) {
   const [spec, body] = [specOf(fight, foe(index)), bodyOf(fight, foe(index))];
-  const { move, isCt } = body.omen;
+  const { move, isCt, progress } = body.omen;
   body.last = { move, isCancelled };
-  body.history.push({ turn: fight.state.turn, move, isCancelled });
+  body.history.push({ turn: fight.state.turn, move, isCancelled, progress: progress.map(amountOf) });
   if (!body.resolved.includes(move)) body.resolved.push(move);
   if (isCancelled && spec.moves[move].once) body.cleared.push(move);
   if (isCt || !spec.keepsCt) body.ct = 0;

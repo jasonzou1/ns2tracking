@@ -120,7 +120,7 @@ describe('练习场：提示', () => {
 
   it('算出每个技能能推进多少、现在攻击能不能解掉', () => {
     const { setup, state } = ready();
-    assert.deepEqual(previewSkills(setup, state), [{ command: { type: 'skill', unit: 0, skill: 0 }, gains: [5], cancels: 0 }]);
+    assert.deepEqual(previewSkills(setup, state), [{ command: { type: 'skill', unit: 0, skill: 0 }, gains: [5], cancels: 0, text: '命中 +5', short: '+5', share: 5 / 12 }]);
     const { cancel, dealt, wins, units } = previewAttack(setup, state);
     assert.deepEqual([cancel, wins], [0, 0]);
     assert.ok(dealt > 5_500 && dealt < 6_500, String(dealt));

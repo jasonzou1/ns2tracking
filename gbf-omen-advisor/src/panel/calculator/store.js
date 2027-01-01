@@ -79,13 +79,19 @@ export function putPotency(book, key, field, value) {
   put(book, key, Object.keys(typed).length > 0 ? typed : undefined);
 }
 
+/** 拼一支队伍时要知道的东西，见 setup.js 的 Known。 */
+export function knownFrom({ roster, learned, evidence, infer, library, settings: { icons, traits, potencies, matches } }) {
+  return { icons, traits, potencies, roster, learned, inferred: infer(evidence, icons), library: library?.source ?? null, matches };
+}
+
 /** 由数据算出界面要用的东西。 */
-export function derive({ parties, roster, learned, evidence, infer, library, settings }) {
-  const { selected, edits, icons, traits, potencies, matches, enemy, buffs, turns, hpPercent, skillLevel } = settings;
+export function derive(model) {
+  const { parties, library, settings } = model;
+  const { selected, edits, enemy, buffs, turns, hpPercent, skillLevel } = settings;
   const choices = choicesOf(parties);
   const party = choices.find(({ id }) => id === selected) ?? choices[0];
-  const inferred = infer(evidence, icons);
-  const known = { icons, traits, potencies, roster, learned, inferred, library: library?.source ?? null, matches };
+  const known = knownFrom(model);
+  const { inferred } = known;
   const setupsOf = (choice) => composeSetups(choice, editsFor(choice, edits[choice.id]), known);
   const setups = setupsOf(party);
   const boss = LIBRARY.find(({ id }) => id === enemy.id) ?? null;

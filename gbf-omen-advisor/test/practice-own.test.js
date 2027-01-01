@@ -154,6 +154,14 @@ describe('练习场：把自己的东西搬进来', () => {
     assert.equal(picked.of('weapons', 'sample-water-axe', TALL), 'summon/ls/2040001000_02');
   });
 
+  it('资料包里写了图片的，优先用它', () => {
+    const items = { characters: { hero: { image: '3040900000_02', skills: [{ image: '5_1' }, {}] } }, bosses: { 'my-boss': { image: '7300001' } } };
+    const faces = createFaces({ index: createImageIndex(['npc/s/3040900000_02', 'ability/m/5_1', 'enemy/s/7300001']), chosen: {}, written: (kind, id) => items[kind]?.[id] });
+    assert.equal(faces.of('characters', 'hero'), 'npc/s/3040900000_02');
+    assert.equal(faces.of('bosses', 'my-boss'), 'enemy/s/7300001');
+    assert.deepEqual([faces.skill('hero', 0), faces.skill('hero', 1)], ['ability/m/5_1', null]);
+  });
+
   it('资料库里写着游戏编号的，不用见过也能找到图片', () => {
     const numbered = createLibrary({ ...ENTRIES, characters: [{ ...ENTRIES.characters[0], gameId: '3040111000' }] });
     const faces = createFaces({ index: createImageIndex(['npc/m/3040111000_01']), chosen: {}, library: numbered });
@@ -176,6 +184,7 @@ describe('在导入的图片里找', () => {
   it('列出来时同一张立绘只有一份', () => {
     assert.deepEqual(index.list('npc'), ['npc/m/3040036000_01', 'npc/raid_normal/3040036000_02', 'npc/zoom/3040036000_02_1']);
     assert.deepEqual([index.list('enemy'), index.counts()], [[], { npc: 4, weapon: 1 }]);
+    assert.deepEqual([index.has('npc/s/3040036000_02'), index.has('npc/m/3040036000_02'), index.has('enemy/m/1')], [true, false, false]);
   });
 });
 

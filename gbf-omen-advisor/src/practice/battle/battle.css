@@ -1,0 +1,766 @@
+/* 战斗页：左边是画面，右边是提示和记录 */
+.battle {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 410px;
+  align-items: start;
+  gap: 0 16px;
+  padding-top: 10px;
+}
+
+.side {
+  position: sticky;
+  top: 12px;
+}
+
+.side-card {
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.good { color: var(--good); }
+.warn { color: var(--warn); }
+.bad { color: var(--bad); }
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.turn {
+  margin-right: 8px;
+  color: var(--gold);
+  font-size: 17px;
+}
+
+.speed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  color: var(--muted);
+}
+
+/* ---------- 长条 ---------- */
+
+progress {
+  display: block;
+  width: 100%;
+  height: 8px;
+  appearance: none;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #0006;
+}
+
+progress::-webkit-progress-bar {
+  background: #0a1020;
+}
+
+progress::-webkit-progress-value {
+  border-radius: 4px;
+  background: var(--bar, var(--water));
+  transition: width 0.25s ease-out;
+}
+
+.gauge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.track {
+  position: relative;
+  flex: 1;
+}
+
+.gauge .number {
+  flex: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* HP 条上的刻度，停在上面能看到会发生什么；两边留宽一点好停 */
+.tick {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 10px;
+  translate: -5px;
+}
+
+.tick::before {
+  position: absolute;
+  inset: 2px 4px;
+  background: #ffe6b0;
+  content: '';
+}
+
+.gauge.hp { --bar: linear-gradient(#7be29e, #35a865); }
+.gauge.hp[data-level='low'] { --bar: linear-gradient(#ff9a8c, #d8483a); }
+.gauge.charge { --bar: linear-gradient(#ffd98a, #d99a2b); }
+.gauge.charge[data-level='high'] { --bar: linear-gradient(#fff3c4, #ffc83d); }
+
+.gauge.charge[data-level='high'] .number {
+  color: #ffd45e;
+  font-weight: 700;
+}
+
+/* ---------- 画面 ---------- */
+
+.stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 400px;
+  overflow: hidden;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: radial-gradient(70% 60% at 50% 45%, color-mix(in srgb, var(--own) 30%, #16233a), #0b1220);
+}
+
+.scenery {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.55;
+}
+
+.stage > :not(.scenery) {
+  position: relative;
+}
+
+.info,
+.omen,
+.forced {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #0b1322d9;
+}
+
+.info h2 {
+  color: var(--text);
+  font-size: 16px;
+}
+
+.stage .hp {
+  margin-top: 4px;
+}
+
+.stage .hp progress {
+  height: 12px;
+}
+
+.stage .hp .number {
+  min-width: 215px;
+  text-align: right;
+}
+
+.stage .gauge.hp { --bar: linear-gradient(#ff9d7a, #dc4a35); }
+
+.ct {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.ct i {
+  width: 11px;
+  height: 11px;
+  border: 1px solid var(--gold);
+  rotate: 45deg;
+}
+
+.ct .on {
+  background: var(--gold);
+  box-shadow: 0 0 6px var(--gold);
+}
+
+/* ---------- 状态 ---------- */
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-top: 5px;
+}
+
+.chips li {
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+  border-radius: 4px;
+  background: #0b1322b3;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.chips b {
+  margin-left: 4px;
+  color: var(--text);
+}
+
+/* 强化、弱体的颜色照游戏里的习惯 */
+[data-side='good'] { color: #ffc98a; }
+[data-side='bad'] { color: #9ecbff; }
+.marks li { color: var(--gold); }
+
+/* ---------- 中间：Boss 和伤害数字 ---------- */
+
+.arena {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-height: 150px;
+}
+
+.boss {
+  grid-area: 1 / 1;
+  max-width: 100%;
+  max-height: 240px;
+  background: none;
+  object-fit: contain;
+  transition: scale 0.15s;
+}
+
+.boss.blank {
+  width: 130px;
+  height: 130px;
+  border: 2px solid color-mix(in srgb, var(--own) 55%, transparent);
+  border-radius: 50%;
+  font-size: 56px;
+}
+
+.stage.acting .boss { scale: 1.08; }
+.stage.down .boss { filter: grayscale(1); opacity: 0.4; }
+
+.pops {
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  align-items: center;
+  justify-content: center;
+  gap: 0 10px;
+  pointer-events: none;
+  text-shadow: 0 0 4px #000, 0 1px 2px #000, 0 0 10px #000;
+}
+
+.arena .pops {
+  grid-area: 1 / 1;
+  max-width: 440px;
+}
+
+.pops > * {
+  animation: pop 0.22s ease-out both;
+  animation-delay: calc(var(--i, 0) * 18ms);
+  font-weight: 800;
+}
+
+@keyframes pop {
+  from { opacity: 0; transform: translateY(12px) scale(1.5); }
+}
+
+.damage {
+  color: var(--own, #fff);
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+
+.damage.crit { font-size: 27px; }
+.total { flex: 1 0 100%; font-size: 17px; text-align: center; }
+.word { font-size: 14px; }
+.word.charge { color: #ffc98a; }
+.word.level { color: var(--gold); }
+.word.blocked { color: #b8c2d0; }
+
+.caption {
+  min-height: 1.5em;
+  color: #fff;
+  font-weight: 700;
+  text-align: center;
+  text-shadow: 0 0 6px #000, 0 1px 2px #000;
+}
+
+/* ---------- 预兆 ---------- */
+
+.omen {
+  border: 1px solid var(--bad);
+  font-size: 13px;
+}
+
+.omen.cancelled {
+  border-color: var(--good);
+}
+
+.omen .title {
+  justify-content: flex-start;
+}
+
+.omen .title strong {
+  font-size: 15px;
+}
+
+.deadline {
+  margin-left: auto;
+  color: var(--warn);
+}
+
+.cancelled .deadline {
+  color: var(--good);
+}
+
+.need {
+  display: grid;
+  grid-template-columns: minmax(8em, auto) 1fr auto;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.need { --bar: linear-gradient(#ffd98a, #d99a2b); }
+.need.met { --bar: linear-gradient(#7be29e, #35a865); color: var(--good); }
+
+.need .number {
+  font-variant-numeric: tabular-nums;
+}
+
+.omen > p {
+  margin-top: 4px;
+}
+
+.forced {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--gold);
+}
+
+.result {
+  position: absolute !important;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 6px;
+  background: #060a13cc;
+}
+
+.result strong {
+  color: var(--gold);
+  font-size: 46px;
+  letter-spacing: 0.2em;
+}
+
+.result.lost strong {
+  color: var(--bad);
+}
+
+/* ---------- 攻击那一排 ---------- */
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.actions .big {
+  margin-left: auto;
+}
+
+.chain b {
+  margin-left: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 队员 ---------- */
+
+.members-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.member {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  transition: border-color 0.15s, translate 0.15s;
+}
+
+.member.vacant { opacity: 0.3; }
+.member.down { opacity: 0.45; }
+.member.dimmed { opacity: 0.4; }
+.member.guarding { border-color: var(--water); }
+.member.acting { border-color: var(--gold); translate: 0 -4px; }
+.member.hurt { border-color: var(--bad); }
+
+.portrait {
+  position: relative;
+  display: grid;
+  grid-template-columns: 62px 1fr;
+  gap: 8px;
+}
+
+.figure .face {
+  width: 62px;
+  height: 74px;
+  font-size: 30px;
+  object-position: 50% 12%;
+}
+
+.portrait .pops {
+  position: absolute;
+  inset: 0;
+}
+
+.portrait .damage { color: #ff9c8f; font-size: 17px; }
+.portrait .total { font-size: 14px; }
+.portrait .word { font-size: 13px; }
+
+.member-name {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vitals .gauge {
+  margin-top: 3px;
+}
+
+.vitals .number {
+  min-width: 3.6em;
+  text-align: right;
+}
+
+.states {
+  min-height: 42px;
+}
+
+.states .chips {
+  margin: 0;
+}
+
+.skills {
+  display: grid;
+  gap: 4px;
+}
+
+.skill {
+  position: relative;
+  justify-content: flex-start;
+  gap: 6px;
+  width: 100%;
+  min-height: 38px;
+  padding: 2px 8px 2px 10px;
+  border-left: 4px solid var(--type);
+  line-height: 1.25;
+  text-align: left;
+}
+
+.skill img {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 4px;
+}
+
+.skill-name {
+  display: -webkit-box;
+  flex: 1;
+  overflow: hidden;
+  font-size: 12.5px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.recast {
+  color: var(--gold);
+  font-size: 17px;
+}
+
+/* 用不了的只把名字变暗，还要等几回合照样看得清 */
+.skill[aria-disabled='true'],
+.call[aria-disabled='true'] {
+  opacity: 1;
+}
+
+.skill[aria-disabled='true'] :is(.skill-name, img) {
+  opacity: 0.45;
+}
+
+.call[aria-disabled='true'] :is(.face, .slot-name) {
+  opacity: 0.35;
+}
+
+/* 用了能推进预兆的，在角上写能推进多少 */
+.gain {
+  position: absolute;
+  top: -5px;
+  right: -3px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #3a2c10;
+  box-shadow: 0 0 0 1px var(--gold);
+  color: #ffdf9e;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.gain.sure {
+  background: var(--gold);
+  color: #221806;
+}
+
+.guard {
+  min-height: 26px;
+  font-size: 12px;
+}
+
+.picking {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+  color: var(--gold);
+}
+
+/* 盖住整个人，点哪里都是选他 */
+.pick {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border: 2px solid var(--gold);
+  border-radius: 10px;
+  background: #e3c07b26;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+  text-shadow: 0 0 6px #000, 0 0 2px #000;
+}
+
+.chain,
+.potion,
+.call {
+  position: relative;
+}
+
+/* ---------- 召唤石、后备 ---------- */
+
+.below {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+}
+
+.calls,
+.reserves {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.call,
+.reserve {
+  flex-direction: column;
+  width: 92px;
+  padding: 4px;
+  font-size: 12px;
+  text-align: center;
+}
+
+.call .face,
+.reserve .face {
+  width: 100%;
+  height: 48px;
+  font-size: 20px;
+}
+
+.call .recast {
+  position: absolute;
+  top: 12px;
+  left: 0;
+  width: 100%;
+  font-size: 20px;
+  text-shadow: 0 0 4px #000, 0 0 8px #000;
+}
+
+.call .slot-name,
+.reserve .slot-name {
+  -webkit-line-clamp: 1;
+}
+
+.reserve {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.reserve.down {
+  opacity: 0.45;
+}
+
+/* ---------- 选一种效果 ---------- */
+
+.choices {
+  width: min(460px, calc(100vw - 32px));
+  margin: auto;
+  padding: 16px;
+  border: 1px solid var(--gold);
+  border-radius: 12px;
+  background: var(--panel);
+  color: inherit;
+}
+
+.choices::backdrop {
+  background: #000a;
+}
+
+.choices > button {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px 12px;
+  text-align: left;
+}
+
+/* ---------- 提示、记录 ---------- */
+
+.plan {
+  margin-top: 4px;
+  counter-reset: step;
+}
+
+.plan li {
+  counter-increment: step;
+}
+
+.plan li::before {
+  display: inline-block;
+  width: 1.6em;
+  color: var(--gold);
+  content: counter(step) '.';
+}
+
+.risks {
+  margin-top: 6px;
+  font-size: 13px;
+}
+
+.risks tr + tr > * {
+  border-top: 1px solid color-mix(in srgb, var(--line) 50%, transparent);
+}
+
+.helpers li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  margin-top: 5px;
+  font-size: 13px;
+}
+
+.helpers button {
+  padding: 2px 8px;
+  text-align: left;
+}
+
+.helpers b {
+  color: var(--gold);
+}
+
+.log > li {
+  margin-top: 6px;
+  padding-left: 8px;
+  border-left: 3px solid var(--water);
+  font-size: 13px;
+}
+
+.log > [data-kind='foe'] { border-color: var(--bad); }
+.log > :is([data-kind='turnEnd'], [data-kind='rule'], [data-kind='passive']) { border-color: var(--line); }
+.log > [data-kind='result'] { border-color: var(--gold); }
+
+.line {
+  padding-left: 10px;
+}
+
+.script {
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #0b1322;
+  font: inherit;
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+
+.meters {
+  margin-top: 6px;
+  font-size: 13px;
+}
+
+.meters .bar {
+  width: 32%;
+}
+
+.meters th small {
+  display: block;
+}
+
+/* ---------- 窄的时候 ---------- */
+
+@media (max-width: 1020px) {
+  .battle {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .side {
+    position: static;
+    margin-top: 12px;
+  }
+
+  .side-card {
+    max-height: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .members-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .stage .hp {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+
+  .stage .track {
+    flex: none;
+  }
+
+  .actions .big {
+    width: 100%;
+    margin: 4px 0 0;
+  }
+}
