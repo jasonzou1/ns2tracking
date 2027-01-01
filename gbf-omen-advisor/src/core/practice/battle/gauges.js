@@ -8,13 +8,14 @@ import { chainGaugeMax, changeOf, hasFlag } from './values.js';
 /**
  * 奥义槽增减。上升的时候，「奥义槽上升量」的增减都算上。
  * @param {number} amount 平常涨多少，负数是减少
+ * @param {{exact?: boolean}} [how] exact：正好涨这么多，「上升量」没有影响
  * @returns {number} 实际增减了多少，不看有没有满
  */
-export function gainCharge(fight, unit, amount) {
+export function gainCharge(fight, unit, amount, { exact = false } = {}) {
   const who = ally(unit);
   if (amount > 0 && hasFlag(fight, who, 'noCharge')) return 0;
   const body = bodyOf(fight, who);
-  const change = amount > 0 ? scaleCharge(amount, Math.max(0, 1 + changeOf(fight, who, 'chargeGain') / 100)) : amount;
+  const change = amount > 0 && !exact ? scaleCharge(amount, Math.max(0, 1 + changeOf(fight, who, 'chargeGain') / 100)) : amount;
   body.charge = Math.min(specOf(fight, who).chargeMax, Math.max(0, body.charge + change));
   return change;
 }

@@ -7,7 +7,7 @@ import { drainFoe } from './deal.js';
 import { notify, notifyFoe, resetTurnLimits } from './events.js';
 import { actFoe } from './foe-turn.js';
 import { ally, backline, bodyOf, foe, frontline, livingFoes, openFrame, pop, specOf } from './fight.js';
-import { gainCharge } from './gauges.js';
+import { fillCharge, gainCharge } from './gauges.js';
 import { chooseOmens, isHolding, raiseCt } from './omens.js';
 import { heal, runEffects } from './run-effects.js';
 import { settle } from './settle.js';
@@ -62,6 +62,7 @@ function perTurn(fight, who) {
     // 写明了最大 HP 的百分之几时，数值是上限。
     else if (kind === 'heal') heal(fight, who, status.percent ? Math.min(value, (hpMaxOf(fight, who) * status.percent) / 100) : value);
     else if (kind === 'charge') gainCharge(fight, who.index, value);
+    else if (kind === 'fill') fillCharge(fight, who.index, value);
     else if (bodyOf(fight, who).hp < hpMaxOf(fight, who) && !hasFlag(fight, who, 'noHeal')) heal(fight, who, value);
     else gainCharge(fight, who.index, VIGOR_CHARGE);
   }

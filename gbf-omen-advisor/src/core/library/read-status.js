@@ -5,7 +5,7 @@
 import { STATUS_BOOK } from '../practice/status-book.js';
 import { compact, knownStatus, ownStatusId, readName } from './names.js';
 import { ownStatus } from './own-status.js';
-import { fold, groupsIn, unfold, withoutGroups } from './tokens.js';
+import { groupsIn } from './tokens.js';
 
 /** 写着「10000% 基础命中」的，只要没有完全免疫就一定中。 */
 const SURE_RATE = 10_000;
@@ -46,26 +46,6 @@ const laneIn = (text) => {
   return words && SIDES.find(([pattern]) => pattern.test(words))?.[1];
 };
 
-/** 括号里的各种数值，都不是说明。 */
-const KEYS = /\b(?:Strength|Base Accuracy|Duration|Multiplier|Stacking|Max(?: lvl| hype lvl)?|Healing cap|Recovery cap|DMG cap|Local status effect|Field effect|Can't be (?:removed|extended)|Stackable|Damage Cut|Verification needed|varies)\b/i;
-
-/** 括号里除了数值以外的说明，拆成一句一句。「ATK, DEF, and multiattack rate are boosted」是一句，不能拆。 */
-const phrasesIn = (texts) =>
-  texts.flatMap((text) =>
-    withoutGroups(fold(text).line)
-      .split(/\s*[;.]\s+|\s+\/\s+|,\s+(?=[A-Z][a-z'])/)
-      .map((phrase) => phrase.replace(/[.,;]$/, '').trim())
-      .filter((phrase) => /^[A-Z]/.test(phrase) && phrase.includes(' ') && !KEYS.test(phrase)),
-  );
-
-/** 「Strength: 30% ATK Up / 50% DA Up, and 10% TA Up」里依次写的几项。 */
-const strengthsIn = (texts) =>
-  texts.flatMap((text) => {
-    const { line, groups } = fold(text);
-    const [, words] = /Strength: ?(.+?)(?=[,;/] ?(?:Base Accuracy|Duration|Multiplier|Stacking|Can't|Max\b|Local|DMG cap|Healing cap|Recovery cap|Verification|Unaffected|Only takes|Base\b|Field)|$)/i.exec(line) ?? [];
-    return words ? words.split(/\s*[,/;]\s+(?:and )?|\s+and\s+/).map((each) => unfold(each, groups).trim()).filter(Boolean) : [];
-  });
-
 /**
  * @param {string[]} texts 这一项后面的几个括号
  */
@@ -95,8 +75,6 @@ export function readDetails(texts) {
     ofFoeHp: /\d% of (?:a |the )?foe's max HP/i.test(text) || undefined,
     fixed: /can't be removed/i.test(text) || undefined,
     fragile: /\bends? upon taking DMG/i.test(text) ? (numberIn(/\bends? upon taking DMG (\d+) times/i, text) ?? 1) : undefined,
-    phrases: phrasesIn(texts),
-    strengths: strengthsIn(texts),
   });
 }
 
@@ -131,6 +109,9 @@ const AS_COUNT = new Set(['crest', 'singed', 'toxicosis', 'tune', 'glaciate', 't
 const ON_FOE = { supplement: 'takenSupplement', skillSupplement: 'skillTakenSupplement' };
 /** 「Undying effect (1 time)」说的是其中一种作用的次数，只有单独写在括号里的才是这个状态的。 */
 const countedIn = (notes) => Number(notes.map((note) => /^(\d+) times?\b/i.exec(note)?.[1]).find(Boolean)) || undefined;
+/** 角色自己的状态触发几次就消失：写明了次数的，和一直持续、挡一下就没有的回避和免死。 */
+const usesOf = (notes, { flags = [] }, { turns }) =>
+  countedIn(notes) ?? ((flags.includes('dodge') && /\bends upon dodging/i.test(notes.join(' '))) || (flags.includes('endure') && !flags.includes('paysLevel') && turns === null) ? 1 : undefined);
 /** 名字一样、但只管一部分的，不能当成那个状态：「Instant Recast (DMG Skills)」只管伤害技能。 */
 const PARTIAL = { recasts: /^DMG Skills$/i };
 
@@ -143,18 +124,18 @@ const PARTIAL = { recasts: /^DMG Skills$/i };
 export function readStatus(item, groups, side) {
   const named = readName(item);
   const notes = groupsIn(item, groups);
-  const details = readDetails([...notes, ...(named.about ? [named.about] : [])]);
+  const texts = [...notes, ...(named.about ? [named.about] : [])];
+  const details = readDetails(texts);
   if (!/^[A-Z"'☆★(]/.test(named.name) || named.name.length > 60 || /\bcurrent HP\b/.test(named.name)) return null;
   const match = knownStatus(named.name);
   const known = notes.some((note) => PARTIAL[match?.status]?.test(note)) ? null : match;
   const value = named.value ?? details.value;
   const common = { turns: details.turns, seconds: details.seconds, uses: details.uses, rate: side === 'bad' ? details.rate : undefined, fixed: details.fixed, fragile: details.fragile };
   if (!known) {
-    const own = ownStatus(named.name, { ...details, value }, side);
+    const own = ownStatus(named.name, texts, { ...details, value }, side);
     const { max, isMaxPercent } = details;
     const stack = isMaxPercent ? stackOf(own.value, max) : max > 1 && !/hype lvl/i.test(notes.join(' ')) ? max : undefined;
-    const uses = countedIn(notes) ?? (own.flags?.includes('dodge') && /\bends upon dodging/i.test(notes.join(' ')) ? 1 : undefined);
-    return { effect: compact({ status: ownStatusId(named.name), value: own.value, percent: own.perTurn === 'heal' ? details.percent : undefined, levels: named.count || undefined, stack, ...common, uses }), own };
+    return { effect: compact({ status: ownStatusId(named.name), value: own.value, percent: own.perTurn === 'heal' ? details.percent : undefined, levels: named.count || undefined, stack, ...common, uses: usesOf(notes, own, details) }), own };
   }
 
   const status = known.status === 'atkUp' ? (FRAMES[details.multiplier] ?? 'atkUp') : ((side === 'bad' && ON_FOE[known.status]) || known.status);

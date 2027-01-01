@@ -166,8 +166,8 @@ const RUN = {
     const most = cap * (1 + changeOf(fight, by, 'healingCap') / 100);
     heal(fight, target, amount ?? Math.min(most, ofDealt === undefined ? (hpMaxOf(fight, target) * percent) / 100 : (dealt * ofDealt) / 100));
   },
-  charge(fight, by, { amount, fixed }, { index }) {
-    pop(fight, ally(index), { kind: 'charge', value: (fixed ? fillCharge : gainCharge)(fight, index, amount) });
+  charge(fight, by, { amount, fixed, exact }, { index }) {
+    pop(fight, ally(index), { kind: 'charge', value: fixed ? fillCharge(fight, index, amount) : gainCharge(fight, index, amount, { exact }) });
   },
   /** skill 是只管第几个技能，kind 是只管哪一类。 */
   recast(fight, by, { amount, skill, kind }, target) {

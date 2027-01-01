@@ -9,6 +9,7 @@
 export const FLAGS = {
   stunned: '不能行动',
   noAttack: '不能攻击',
+  noNormal: '不能普攻，奥义槽满了还能放奥义',
   noSkill: '不能用技能',
   recasts: '每个技能这回合能多用一次',
   noCa: '不能放奥义',
@@ -39,8 +40,10 @@ export const FLAGS = {
   dodge: '回避全部攻击',
   mirror: '回避单体攻击',
   shield: '护盾，挡掉一定的伤害',
+  withShield: '护盾破了就结束',
   endure: '受到致命伤害时剩 1 HP',
   lingers: '触发之后持续到回合结束',
+  paysLevel: '每触发一次少一级',
   revive: '倒下后自动复活',
   armored: '有几率少受伤害',
   mitigates: '每下伤害固定减少',
@@ -84,8 +87,8 @@ export const FLAGS = {
  * @property {string[]} [flags]              见 FLAGS
  * @property {string[]} [foeFlags]           附加在敌人身上时，作用换成这些
  * @property {'kind'|'self'|'side'|'reach'|'source'|'single'} [lanes] 同名的分成哪几边，不同边的加在一起，见 battle/statuses.js 的 LANES
- * @property {'damage'|'loss'|'heal'|'charge'|'vigor'} [perTurn] 每回合结束时：
- *   按最大 HP 的百分比掉血、掉固定的 HP、回复固定的 HP、增减奥义槽、回复 HP（已经满了就涨奥义槽）
+ * @property {'damage'|'loss'|'heal'|'charge'|'fill'|'vigor'} [perTurn] 每回合结束时：
+ *   按最大 HP 的百分比掉血、掉固定的 HP、回复固定的 HP、增减奥义槽、奥义槽直接涨到这么多、回复 HP（已经满了就涨奥义槽）
  * @property {number} [max]    会累加的计数：每次附加都加级，最多这么多级
  * @property {number[]} [steps] 每一级的数值不成比例时，依次写出来
  * @property {number[]} [odds]  没写加几级时，各级的机会（%）

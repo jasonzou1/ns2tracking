@@ -110,7 +110,9 @@ describe('练习场：资料库的东西都能上场', () => {
   it('只写了名字的状态也登记，会累加的写上最多几级', () => {
     const { statuses } = find('characters', 'Cidala');
     assert.equal(statuses['w:Tiger Tape'].max, 10);
-    assert.deepEqual(statuses['w:Twin Tiger Feng Shui'].flags, ['noAttack', 'sureTa']);
+    // 「On next turn: … / Deal triple attacks」说的是下回合，现在还没有三连击。
+    assert.deepEqual(statuses['w:Twin Tiger Feng Shui'].flags, ['noAttack']);
+    assert.match(statuses['w:Twin Tiger Feng Shui'].unknown, /^下回合：攻击大幅提升、必定三连击/);
   });
 
   it('没写召唤间隔的按 9 回合，一场一次的写成 null', () => {

@@ -269,9 +269,9 @@ export const EFFECT_TYPES = {
   charge: {
     label: '奥义槽',
     target: 'party',
-    /** fixed：直接涨到这么多，「奥义槽上升量」没有影响。 */
-    fields: { amount, fixed: optional(flag, false) },
-    describe: ({ amount: value, fixed }) => (fixed ? `奥义槽直接到 ${value}%` : `奥义槽 ${signed(value, '%')}`),
+    /** 「奥义槽上升量」没有影响的两种：fixed 是直接涨到这么多，exact 是正好涨这么多。 */
+    fields: { amount, fixed: optional(flag, false), exact: optional(flag, false) },
+    describe: ({ amount: value, fixed, exact }) => (fixed ? `奥义槽直接到 ${value}%` : `奥义槽 ${signed(value, '%')}${exact ? '（不受上升量影响）' : ''}`),
   },
   recast: {
     label: '技能间隔',

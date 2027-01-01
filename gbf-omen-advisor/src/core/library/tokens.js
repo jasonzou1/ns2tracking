@@ -30,6 +30,7 @@ const SPELLINGS = [
   [/\[/g, '('],
   [/\]/g, ')'],
   // 同一样东西的几种叫法。
+  [/\b(?:the )?main character\b/gi, 'MC'],
   [/\bcharge attack\b/gi, 'CA'],
   [/\bdamage\b/gi, 'DMG'],
   [/\bnormal attack DMG\b/gi, 'NA DMG'],
@@ -38,8 +39,11 @@ const SPELLINGS = [
   // 上限写在句子最后的，挪到它说的那一项后面：「300% DMG to a foe upon normal attacks (DMG cap: 290000)」。
   [/(\bDMG to (?:a|all|random) foes?)((?: (?:and|upon|when|at|if|after)\b)[^().;:/]*) (\(DMG cap: [^()]*\))/gi, '$1 $3$2'],
   [/(\brestore HP)( [^().;:/]*) (\(Healing cap: [^()]*\))/gi, '$1 $3$2'],
-  // 漏了句号的，强化说明会和前一句粘在一起。
-  [/(?<=[^\s.:;,/(]) (?=Additional effects? at \d★:|At (?:\d★|level \d+|lvl \d+):|Reset [A-Z][\w' -]*? lvl\b)/g, '. '],
+  // 护盾的量写在名字后面的：「Shield worth 70% of caster's max HP (Max: 4000)」；括号里写过的不再写一遍。
+  [/(\)) worth \d+% of [\w' ]+? max HP(?: \(Max: \d+\))?/gi, '$1'],
+  [/\b(?:an? )?shield(?: effect)? worth (\d+(?:% of [\w' ]+? max HP)?)(?: \((Max: \d+)\))?/gi, (_, amount, most) => `Shield (Strength: ${amount}${most ? `, ${most}` : ''})`],
+  // 说明写在破折号后面的：「Erwachen — ATK is boosted; Strength: 50%; Duration: 1 turn」。
+  [/ — ([A-Z][^.—()]*\bDuration: [^.—()]*)/g, ' ($1)'],
 ];
 /** wiki 自己加的注解，和效果无关。 */
 const REMARKS = [
@@ -49,11 +53,14 @@ const REMARKS = [
   /\s*[;.,]?\s*on (?:the|your|his|her) next turn, (?:it|they)'?(?:ll| will) have [\w./ -]+ turns? remaining\s*\.?/gi,
 ];
 
+/** 漏了句号的，强化说明会和前一句粘在一起。去掉注解之后再看。 */
+const UNFINISHED = /(?<=[^\s.:;,/(]) (?=Additional effects? at \d★:|At (?:\d★|level \d+|lvl \d+):|Reset [A-Z][\w' -]*? lvl\b)/g;
+
 export function tidy(text) {
   let result = text;
   for (const [pattern, better] of SPELLINGS) result = result.replace(pattern, better);
   for (const pattern of REMARKS) result = result.replace(pattern, '');
-  return result.replace(/\s+/g, ' ').trim();
+  return result.replace(/\s+/g, ' ').replace(UNFINISHED, '. ').trim();
 }
 
 /** @returns {{line: string, groups: string[]}} groups 是最外层括号里的文字，里面可能还有括号 */
@@ -98,6 +105,8 @@ export const withoutGroups = (line) => line.replace(GROUP, ' ').replace(/\s+/g, 
  */
 export const sentences = (line) =>
   line
+    // 「Inflict Blinded ⟦0⟧ Gain 10% Uplifted ⟦1⟧」：漏了句号。
+    .replace(/(?<=[^\s.!?:;,/] ?⟦\d+⟧) (?=(?:(?:Also )?(?:gain|inflict|restore|remove|deal)|All (?:\w+ )?allies (?:gain|restore)) )/gi, (gap, at, all) => (/^[A-Z]/.test(all.slice(at + 1)) ? '. ' : gap))
     // 句号后面的括号自成一句，和下一句之间也要断开。
     .replace(/(^|[.!?])\s*((?:⟦\d+⟧[.\s]*)+)(?=[A-Z"+\d~]|$)/g, (all, before, marks) => `${before} ${marks.replace(/⟦\d+⟧/g, '$&.').replace(/\.[.\s]*\./g, '.')} `)
     .split(/(?<=[.!?])\s+|\s+\|\s+/)

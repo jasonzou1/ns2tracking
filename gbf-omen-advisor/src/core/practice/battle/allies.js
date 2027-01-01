@@ -154,6 +154,10 @@ function swingsOf(fight, who, bonuses) {
 /** 普攻一轮：单次、二连或三连。 */
 export function attackRound(fight, unit) {
   const who = ally(unit);
+  if (hasFlag(fight, who, 'noNormal')) {
+    openFrame(fight, 'attack', '不能普攻', who);
+    return;
+  }
   const index = targetFoe(fight);
   const others = hasFlag(fight, who, 'attackAll') ? livingFoes(fight).filter((other) => other !== index) : [];
   useBoosts(fight, who, 'attack');

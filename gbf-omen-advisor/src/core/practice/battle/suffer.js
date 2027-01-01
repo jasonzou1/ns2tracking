@@ -11,7 +11,7 @@ import { phaseAt } from '../foes.js';
 import { notify } from './events.js';
 import { ally, bodyOf, foe, frontline, isLucky, pop, specOf } from './fight.js';
 import { gainCharge } from './gauges.js';
-import { drop, useAfter, useUp, wear } from './statuses.js';
+import { drop, lower, useAfter, useUp, wear } from './statuses.js';
 import { changeOf, cutOf, findFlag, hasFlag, hpMaxOf, hpPercentOf, strengthOf } from './values.js';
 
 /** 防御时只受一成伤害。 */
@@ -78,8 +78,10 @@ export function loseHp(fight, unit, amount, { noRevive = false, note } = {}) {
   const endure = noRevive ? undefined : findFlag(fight, who, 'endure');
   if (endure) {
     body.hp = 1;
-    // 「不死」触发之后，这回合剩下的伤害也打不倒；「免死」只挡一下。
-    if (fight.setup.statuses[endure.id]?.flags?.includes('lingers')) endure.turns = 1;
+    // 「不死」触发之后，这回合剩下的伤害也打不倒；「免死」只挡一下；有几级的，挡一下少一级。
+    const { flags = [] } = fight.setup.statuses[endure.id] ?? {};
+    if (flags.includes('lingers')) endure.turns = 1;
+    else if (flags.includes('paysLevel')) lower(fight, who, { status: endure.id, element: endure.element, count: 1 });
     else useUp(fight, who, endure);
     pop(fight, who, { kind: 'text', text: '免死', tone: 'good' });
   } else knockDown(fight, unit, { noRevive });
@@ -143,7 +145,7 @@ export function absorb(fight, unit, amount) {
   if (!shield || amount <= 0) return amount;
   const left = strengthOf(shield) - amount;
   if (left > 0) Object.assign(shield, { value: Math.floor(left), level: 1 });
-  else drop(fight, who, (status) => status === shield);
+  else drop(fight, who, (status) => status === shield || fight.setup.statuses[status.id].flags?.includes('withShield'));
   pop(fight, who, { kind: 'text', text: left > 0 ? '护盾挡下' : '护盾破碎', tone: left > 0 ? 'good' : 'bad' });
   return Math.max(0, -left);
 }

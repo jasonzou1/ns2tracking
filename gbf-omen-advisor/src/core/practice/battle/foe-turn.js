@@ -80,6 +80,10 @@ function normalAttack(fight, index) {
   const who = foe(index);
   const { normal } = phaseAt(specOf(fight, who), hpPercentOf(fight, who));
   if (!normal) return;
+  if (hasFlag(fight, who, 'noNormal')) {
+    openFrame(fight, 'foeAttack', '不能普攻', who);
+    return;
+  }
   const { target, hits, da, ta } = normal;
   const swings = countSwings(fight.random(), comboOdds(Math.max(0, da + changeOf(fight, who, 'da')), Math.max(0, ta + changeOf(fight, who, 'ta'))));
   openFrame(fight, 'foeAttack', ['普攻', '二连击', '三连击'][swings - 1], who);
@@ -124,7 +128,7 @@ export function strike(fight, index, move) {
 /** 敌人这回合的行动。预兆解掉之后改成普攻，这一点是假设，攻略没有写明。 */
 export function actFoe(fight, index) {
   const who = foe(index);
-  const stun = findFlag(fight, who, 'stunned');
+  const stun = findFlag(fight, who, 'stunned') ?? findFlag(fight, who, 'noAttack');
   if (stun) {
     openFrame(fight, 'foeAttack', `${fight.setup.statuses[stun.id].label}，不能行动`, who);
     return;

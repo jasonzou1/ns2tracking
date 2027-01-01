@@ -468,7 +468,7 @@ const pack = object({
         amount: optional(number()),
         byHp: optional(oneOf(['high', 'low'])),
         least: optional(number()),
-        perTurn: optional(oneOf(['damage', 'loss', 'heal', 'charge', 'vigor'])),
+        perTurn: optional(oneOf(['damage', 'loss', 'heal', 'charge', 'fill', 'vigor'])),
         foeValue: optional(number()),
         byDebuffs: optional(number({ min: 1 })),
       }),

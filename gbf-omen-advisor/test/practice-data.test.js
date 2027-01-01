@@ -43,8 +43,8 @@ describe('状态表', () => {
 
   it('每种特殊作用都有状态会带来', () => {
     const used = new Set(Object.values(STATUS_BOOK).flatMap(({ flags = [] }) => flags));
-    // 第一个和最后一个只有常驻的被动会带来，「打不出伤害」只有角色自己的弱体会带来。
-    assert.deepEqual(Object.keys(FLAGS).filter((flag) => !used.has(flag)), ['noAttackCharge', 'harmless', 'fatalEndless']);
+    // 「FC 的弱体不限次数」只有常驻的被动会带来，其余几种只有角色自己的状态会带来。
+    assert.deepEqual(Object.keys(FLAGS).filter((flag) => !used.has(flag)), ['noNormal', 'noAttackCharge', 'harmless', 'withShield', 'paysLevel', 'fatalEndless']);
   });
 
   it('随机状态都是对应的那一类', () => {
