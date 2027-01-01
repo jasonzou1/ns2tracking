@@ -7,10 +7,11 @@
 import { columnOf, skillOf, ultimaGains } from '../damage/skill-kinds.js';
 import { REAL_ELEMENTS } from '../elements.js';
 import { readBoosts } from './read-boosts.js';
-import { KIND_WORDS, readEffects } from './read-effects.js';
+import { readEffects } from './read-effects.js';
 import { readPassive } from './read-passives.js';
 import { compact } from './names.js';
 import { fold, groupsIn, listItems, sentences, tidy, unfold, withoutGroups } from './tokens.js';
+import { KIND_WORDS } from './who-when.js';
 
 /**
  * @typedef {import('../damage/weapon-skills.js').WeaponSkill & {among?: string[], element?: string, isMainOnly?: true, isGuess?: true}} Part

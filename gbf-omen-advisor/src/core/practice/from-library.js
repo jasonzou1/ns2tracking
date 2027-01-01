@@ -11,6 +11,7 @@ import { richer } from '../library/own-status.js';
 import { isSure, middle, usualPotency } from '../library/potencies.js';
 import { versionLabel } from '../library/source.js';
 import { slotsOf } from '../library/weapon-slots.js';
+import { describeNeeds } from './conditions.js';
 import { ALL } from './effects.js';
 import { completeCa, completeCharacter, completePassive, completeSummon } from './pack.js';
 import { STATUS_BOOK } from './status-book.js';
@@ -72,8 +73,10 @@ function* mentions(node) {
   if (typeof node !== 'object' || node === null) return;
   if (!Array.isArray(node)) {
     const { status, foeStatus, stack, levels, level, foeLevel, count, type } = node;
-    if (typeof status === 'string') yield { id: status, stack, isCounted: levels !== undefined || type === 'spend' || count > 1 || level !== undefined };
-    if (typeof foeStatus === 'string') yield { id: foeStatus, isCounted: foeLevel !== undefined };
+    // 「没有某个状态时」不说明它有等级。
+    const isLeveled = (range) => range !== undefined && range.max !== 0;
+    if (typeof status === 'string') yield { id: status, stack, isCounted: levels !== undefined || type === 'spend' || count > 1 || isLeveled(level) };
+    if (typeof foeStatus === 'string') yield { id: foeStatus, isCounted: isLeveled(foeLevel) };
   }
   for (const child of Object.values(node)) yield* mentions(child);
 }
@@ -145,24 +148,47 @@ function kindOf(effects) {
   return all.some(({ type, target = '' }) => ['status', 'dispel', 'ct', 'randomStatus'].includes(type) && target.startsWith('foe')) ? 'debuff' : 'buff';
 }
 
-const contentFrom = ({ name, text, effects, when }) => compact({ name, text, when, effects: toEffects(effects) });
+const contentFrom = ({ name, text, effects, when, needs, reuse }) => compact({ name, text, when, needs, reuse, effects: toEffects(effects) });
 
 /** @param {import('../library/library.js').SkillReading} reading */
-function toSkill({ name, text, effects, cooldown, marks, states, choices = [] }) {
+function toSkill({ name, text, effects, cooldown, marks, states, choices = [], needs, reuse, kind }) {
   // 「不能再次使用」和「某某时可以再用」都写了的，按能用算。
   const isOnce = marks.has('once') && !marks.has('again');
   return compact({
     name,
     text,
-    type: kindOf([...effects, ...choices.flatMap((choice) => choice.effects)]),
+    type: kind ?? kindOf([...effects, ...choices.flatMap((choice) => choice.effects)]),
     recast: cooldown.recast ?? 0,
     opening: cooldown.opening,
     uses: isOnce ? 1 : undefined,
     linked: marks.has('linked') || undefined,
+    needs,
+    reuse,
     effects: toEffects(effects),
     states: states?.map(contentFrom),
     choices: choices.length > 0 ? choices.map(contentFrom) : undefined,
   });
+}
+
+/** 这些效果和被动会附加哪些状态。 */
+function* givenBy(node) {
+  if (typeof node !== 'object' || node === null) return;
+  if (node.type === 'status') yield node.status;
+  for (const child of Object.values(node)) yield* givenBy(child);
+}
+
+/**
+ * 使用条件里写的状态，没有哪里会附加的，在练习场里永远满足不了：不拦着，只写出来。
+ * @returns {(content: {needs?: object[], effects: object[]}) => object}
+ */
+function easer(body, statuses) {
+  const given = new Set(givenBy(body));
+  const canHold = (status, level) => status === undefined || level?.max === 0 || Boolean(STATUS_BOOK[status]) || given.has(status);
+  const isPossible = ({ status, level, foeStatus, foeLevel }) => canHold(status, level) && canHold(foeStatus, foeLevel);
+  return ({ needs = [], effects, ...content }) => {
+    const [kept, dropped] = [needs.filter(isPossible), needs.filter((need) => !isPossible(need))];
+    return compact({ ...content, needs: kept.length > 0 ? kept : undefined, effects: dropped.length > 0 ? [...effects, { type: 'note', text: describeNeeds(dropped, statuses) }] : effects });
+  };
 }
 
 /** 会自己发动的技能，换成发动它的被动。每回合最多一次，是假设。 */
@@ -196,12 +222,15 @@ export function characterFrom(entry, reading, id, [form = 0, version = 0] = []) 
   const chosen = versions[version] ?? versions[0];
   const { events, traits, unread } = splitPassives(reading.passives);
   const body = {
-    ca: toCa(reading.ca, chosen, undefined),
+    ca: chosen && { ...toCa(reading.ca, chosen, undefined), needs: chosen.needs },
     skills: skills.map(toSkill),
     passives: [...autoPassives(skills), ...events],
     traits,
   };
   const books = [chosen?.own ?? {}, ...skills.flatMap(({ own, states = [], choices = [] }) => [own, ...[...states, ...choices].map((each) => each.own)]), ...reading.passives.map(({ own }) => own)];
+  const statuses = ownStatuses(books, body);
+  const ease = easer(body, statuses);
+  const { needs: caNeeds, ...ca } = body.ca ? ease(body.ca) : {};
   return completeCharacter({
     id,
     name: japaneseName(entry.name),
@@ -215,9 +244,14 @@ export function characterFrom(entry, reading, id, [form = 0, version = 0] = []) 
     ta: entry.ta ?? 3,
     chargeMax: Math.max(100, ...reading.passives.map(({ chargeMax = 0 }) => chargeMax)),
     caCost: caCostOf(chosen, reading.passives),
+    ...(chosen?.cost && { caBy: chosen.cost }),
+    ...((chosen?.marks.has('forced') || reading.passives.some(({ caForced }) => caForced)) && { caForced: true }),
+    ...(caNeeds && { caNeeds }),
     ...body,
+    ca: body.ca && ca,
+    skills: body.skills.map(({ states, ...skill }) => ({ ...ease(skill), ...(states && { states: states.map(ease) }) })),
     unread,
-    statuses: ownStatuses(books, body),
+    statuses,
   });
 }
 

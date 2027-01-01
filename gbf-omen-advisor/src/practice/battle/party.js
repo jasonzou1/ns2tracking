@@ -55,10 +55,10 @@ export function actions(ui, view) {
 /* ---------- 队员 ---------- */
 
 function skillButton(app, ui, faces, unit, skill, index) {
-  const { name, type, recast, recastMax, usesLeft, choices } = skill;
+  const { name, type, recast, recastMax, usesLeft, usage, choices } = skill;
   const icon = faces.skill(unit.id, index);
   const tip = () => [
-    h('p', { className: 'muted' }, [recastMax > 0 ? `间隔 ${recastMax} 回合` : '没有间隔', usesLeft !== null && `还能用 ${usesLeft} 次`].filter(Boolean).join('，')),
+    h('p', { className: 'muted' }, [recastMax > 0 ? `间隔 ${recastMax} 回合` : '没有间隔', usesLeft !== null && `还能用 ${usesLeft} 次`, ...usage].filter(Boolean).join('，')),
     contentLines(skill),
     choices.length > 0 && [h('p', { className: 'muted' }, '用的时候选一种：'), sectionList(choices.map((choice, i) => ({ ...choice, label: String(i + 1) })))],
   ];

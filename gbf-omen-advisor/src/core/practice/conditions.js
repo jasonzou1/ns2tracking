@@ -29,6 +29,7 @@ import { STATUS_BOOK } from './status-book.js';
  * @property {number} [every]          每几回合一次
  * @property {number} [from]           从第几回合起
  * @property {number} [chance]
+ * @property {'last'|'dispel'} [success] 前面的效果成功了：last 是上一个会失败的效果，dispel 是真的消除了强化
  * @property {boolean} [unhurt]        使用者这回合没受过伤，敌人的机制不能用
  * @property {boolean} [idle]          使用者这回合没攻击过，敌人的机制不能用
  * @property {string} [text]           没法判断的条件，永远不满足，照原文显示
@@ -70,6 +71,7 @@ const WHEN_FIELDS = {
   every: optional(whole),
   from: optional(whole),
   chance: optional(percentRule),
+  success: optional(oneOf(['last', 'dispel'])),
   text: optional(text),
 };
 export const whenRule = object({ ...WHEN_FIELDS, unhurt: optional(flag), idle: optional(flag) });
@@ -96,7 +98,7 @@ function describeOwned(name, level, who = '') {
 
 /** @param {When} when @returns {string[]} */
 export function describeWhen(when = {}, statuses = STATUS_BOOK) {
-  const { hpBelow, hpAbove, targetHpBelow, status, element, foeStatus, foeLevel, foeDebuffs, foeMode, buffs, chargeAbove, chains, cast, spend, level, unless, every, from, chance, unhurt, idle, text: words } = when;
+  const { hpBelow, hpAbove, targetHpBelow, status, element, foeStatus, foeLevel, foeDebuffs, foeMode, buffs, chargeAbove, chains, cast, spend, level, unless, every, from, chance, success, unhurt, idle, text: words } = when;
   return [
     hpBelow !== undefined && `HP ${hpBelow}% 以下`,
     hpAbove !== undefined && `HP ${hpAbove}% 以上`,
@@ -117,6 +119,15 @@ export function describeWhen(when = {}, statuses = STATUS_BOOK) {
     from && `第 ${from} 回合起`,
     every && `每 ${every} 回合`,
     chance !== undefined && `${chance}% 几率`,
+    success && { last: '成功时', dispel: '成功消除强化时' }[success],
     words && `没法判断的条件（${words}）`,
   ].filter(Boolean);
 }
+
+/** 满足这些条件才能用：「要有「X」、「Y」3 级以上才能用」。 @param {When[]} needs */
+export const describeNeeds = (needs, statuses = STATUS_BOOK) =>
+  `要${needs
+    .flatMap((when) => describeWhen(when, statuses))
+    .map((words) => words.replace(/时$/, ''))
+    .join('、')
+    .replace(/^(?=\w)/, ' ')}才能用`;

@@ -31,7 +31,19 @@ export const WEAPON_KINDS = { sword: '剑', dagger: '短剑', spear: '枪', axe:
 export const RACES = { human: '人族', erune: '兽耳族', draph: '角族', harvin: '小人族', primal: '星晶兽', unknown: '种族不明' };
 /** 只对一部分队员有效时，写属性、擅长的武器或者种族。 */
 const AMONG = { ...Object.fromEntries(Object.entries(WEAPON_KINDS).map(([kind, label]) => [kind, `擅长${label}`])), ...RACES, leader: '主角' };
-export const amongLabel = (among) => (ELEMENTS[among] ? `${ELEMENTS[among].label}属性` : (AMONG[among] ?? among));
+export function amongLabel(among) {
+  const held = heldBy(among);
+  if (held) return `有「${STATUS_BOOK[held.status]?.label ?? held.status.replace(/^w:/, '')}」的`;
+  return ELEMENTS[among] ? `${ELEMENTS[among].label}属性` : (AMONG[among] ?? among);
+}
+
+/** 「身上有某种状态的人」写进 among：has: 加上状态的编号，纹章再加 @ 和属性。 @param {{status: string, element?: string}} wanted */
+export const holding = ({ status, element }) => `has:${status}${element ? `@${element}` : ''}`;
+/** among 说的是哪种状态；不是看状态的就是 null。 */
+export function heldBy(among = '') {
+  const [, status, element] = /^has:(.+?)(?:@(\w+))?$/.exec(among) ?? [];
+  return status ? { status, element } : null;
+}
 
 /** 只对一部分队员有效时，这个人算不算。 @param {{element: string, kinds?: string[], race?: string, leader?: boolean}} unit @param {string} [among] */
 export const belongs = ({ element, kinds = [], race = '', leader }, among) => !among || [element, ...kinds, ...race.toLowerCase().split(/[\s/]+/), leader && 'leader'].includes(among);
@@ -81,8 +93,10 @@ const VARIED = {
 const describeVariant = ({ when, ...change }, statuses) =>
   `${describeWhen(when, statuses).join('、')}${Object.entries(change).flatMap(([key, value]) => (VARIED[key] ? VARIED[key](value) : [])).join('、')}`;
 
+/** 威力按什么增加。 */
+const COUNTED = { debuffs: '敌人的弱体个数', buffs: '自己的强化个数', casts: '用过的次数' };
 const describeGrowth = ({ status, element, count: counted, hits, times }, statuses) =>
-  `按${counted === 'debuffs' ? '敌人的弱体个数' : counted === 'buffs' ? '自己的强化个数' : `${nameIn(statuses, status, element)}的级数`}增加，最多 ${hits ? `${hits} 次` : `${times} 倍`}`;
+  `按${COUNTED[counted] ?? `${nameIn(statuses, status, element)}的级数`}增加，最多 ${hits ? `${hits} 次` : `${times} 倍`}`;
 
 function describePower({ multiplier, most, cap, hits, element, plain, amount, maxHp, currentHp, isGuess }) {
   const times = hits > 1 ? `造成 ${hits} 次` : '造成';
@@ -126,7 +140,7 @@ export const aboutStatus = ({ flat = {}, text: words, unknown }) => [describeMod
 
 /** @param {Record<string, import('./status-book.js').StatusKind>} statuses */
 function describeStatus(effect, statuses) {
-  const { status, target, uses, levels, element, stack, rate, fragile } = effect;
+  const { status, target, uses, levels, element, stack, rate, fragile, gain } = effect;
   const kind = statuses[status];
   if (!kind) return `附加「${status}」`;
   const isFixed = kind.perTurn === 'damage' && (target === 'foe' || target === 'foes');
@@ -137,6 +151,7 @@ function describeStatus(effect, statuses) {
     `${statusName(kind, element)}${isLeveled ? describeLevels(effect, kind) : describeStrength(effect, kind, isFixed)}`,
     !isLeveled && levels > 1 && ` +${levels} 级`,
     aboutStatus(kind).map((words) => `（${words}）`).join(''),
+    gain && `（每打中一下奥义槽 +${gain}%）`,
     !isLeveled && stack && `（可叠加 ${stack} 次）`,
     isCounted && limit < ALL && `，${limit} 次`,
     durationOf(effect, kind),
@@ -148,8 +163,8 @@ function describeStatus(effect, statuses) {
 }
 
 const SKILL_KIND_LABELS = { damage: '伤害', heal: '回复', buff: '强化', debuff: '弱体' };
-function describeRecast({ amount: value, skill, kind }) {
-  const which = skill !== undefined ? `第 ${skill} 个技能` : kind ? `${SKILL_KIND_LABELS[kind]}技能` : '技能';
+function describeRecast({ amount: value, skill, kind, others, random }) {
+  const which = skill !== undefined ? `第 ${skill} 个技能` : `${random ? '随机 1 个' : ''}${others ? '其他' : ''}${kind ? SKILL_KIND_LABELS[kind] : ''}技能`;
   return value <= -ALL ? `${which}立刻可用` : `${which}间隔 ${signed(value, ' 回合')}`;
 }
 
@@ -159,9 +174,9 @@ function describeHeal({ percent, cap, amount: fixed, ofDealt }) {
   return ofDealt === undefined ? `回复最大 HP 的 ${percent ?? 0}%${limit}` : `回复造成伤害的 ${ofDealt}%${limit}`;
 }
 
-function describeExtend({ turns: n, side, status }, statuses) {
+function describeExtend({ turns: n, side, status, longOnly }, statuses) {
   const what = status ? nameIn(statuses, status) : side === 'bad' ? '弱体' : side === 'good' ? '强化' : '状态';
-  return `${what}${n < 0 ? '缩短' : '延长'} ${Math.abs(n)} 回合`;
+  return `${what}${n < 0 ? '缩短' : '延长'} ${Math.abs(n)} 回合${longOnly ? '（只剩 1 回合的除外）' : ''}`;
 }
 
 /* ---------- 效果种类 ---------- */
@@ -187,8 +202,8 @@ export const POWER_FIELDS = {
   variants: optional(
     list(object({ when: whenRule, multiplier: optional(number({ min: 0 })), most: optional(number()), cap: optional(number({ min: 1 })), amount: optional(number({ min: 0 })), hits: optional(whole), element: optional(elementRule), plain: optional(flag) })),
   ),
-  /** 按状态的级数，或者强化、弱体的个数增加：最多打几次，或者倍率最多乘几。 */
-  grow: optional(object({ status: optional(text), element: optional(elementRule), foe: optional(flag), count: optional(oneOf(['debuffs', 'buffs'])), hits: optional(whole), times: optional(whole) })),
+  /** 按状态的级数，或者强化、弱体的个数增加：最多打几次，或者倍率最多乘几。casts 是这个技能每用一次多打一下。 */
+  grow: optional(object({ status: optional(text), element: optional(elementRule), foe: optional(flag), count: optional(oneOf(Object.keys(COUNTED))), hits: optional(whole), times: optional(whole) })),
   /** 说明写的是一个范围时，最高是多少；multiplier 填中间的数。 */
   most: optional(number({ min: 0 })),
   /** 倍率是猜的。 */
@@ -226,8 +241,9 @@ export const EFFECT_TYPES = {
       least: optional(amount),
       /** 按最大 HP 的百分之几回复，护盾也可以这样写，value 是最多多少。 */
       percent: optional(percentRule),
-      /** 反击几下。 */
+      /** 反击几下，每打中一下自己涨多少奥义槽。 */
       hits: optional(whole),
+      gain: optional(number({ min: 0 })),
       turns,
       /** 说明按秒写的持续时间，换成几回合由练习场的设定决定。 */
       seconds: optional(number({ min: 1 })),
@@ -276,8 +292,8 @@ export const EFFECT_TYPES = {
   recast: {
     label: '技能间隔',
     target: 'self',
-    /** skill：只管第几个技能；kind：只管哪一类技能。 */
-    fields: { amount, skill: optional(whole), kind: optional(oneOf(Object.keys(SKILL_KIND_LABELS))) },
+    /** skill：只管第几个技能；kind：只管哪一类技能；others：不算正在用的这一个；random：随机挑一个。 */
+    fields: { amount, skill: optional(whole), kind: optional(oneOf(Object.keys(SKILL_KIND_LABELS))), others: optional(flag), random: optional(flag) },
     describe: describeRecast,
   },
   dispel: { label: '驱散强化', target: 'foe', fields: { count: count(1) }, describe: ({ count: n }) => `消除${n >= ALL ? '' : ' '}${amountOf(n)}强化` },
@@ -289,8 +305,8 @@ export const EFFECT_TYPES = {
     fields: { turns: number({ min: 1, integer: true }), perHit: optional(flag, false) },
     describe: ({ turns: n, perHit }) => `${perHit ? '每被打中一次，' : ''}强化缩短 ${n} 回合`,
   },
-  /** 剩下的回合增加（负数是减少），写明是哪个状态，或者全部强化、全部弱体。 */
-  extend: { label: '延长', target: 'self', fields: { turns: number({ integer: true }), status: optional(text), side: optional(oneOf(['good', 'bad'])) }, describe: describeExtend },
+  /** 剩下的回合增加（负数是减少），写明是哪个状态，或者全部强化、全部弱体。longOnly：只剩 1 回合的不算。 */
+  extend: { label: '延长', target: 'self', fields: { turns: number({ integer: true }), status: optional(text), side: optional(oneOf(['good', 'bad'])), longOnly: optional(flag) }, describe: describeExtend },
   spend: {
     label: '消耗状态',
     target: 'self',
@@ -307,6 +323,19 @@ export const EFFECT_TYPES = {
     target: null,
     fields: { title: optional(text), effects: inner },
     describe: ({ title, effects }, statuses) => `${title ? `「${title}」：` : ''}${describeEffects(effects, statuses).join('；')}`,
+  },
+  /** 只发生其中一种，随机挑；count 是挑几种。 */
+  oneOf: {
+    label: '随机一种',
+    target: null,
+    fields: { count: count(1), effects: inner },
+    describe: ({ count: n = 1, effects }, statuses) => `随机${n > 1 ? ` ${n} 种` : '一种'}：${effects.map((effect) => describeEffect(effect, statuses)).join(' / ')}`,
+  },
+  potion: {
+    label: '药水',
+    target: null,
+    fields: { kind: oneOf(['green', 'blue']), count: count(1) },
+    describe: ({ kind, count: n }) => `${kind === 'green' ? '绿' : '蓝'}药水 +${n}`,
   },
   gauge: { label: 'FC 槽', target: null, fields: { amount }, describe: ({ amount: value }) => `FC 槽 ${signed(value, '%')}` },
   ct: {
@@ -337,12 +366,12 @@ export const EFFECT_TYPES = {
     fields: { status: text },
     describe: ({ status }, statuses) => `去掉「${statuses[status]?.label ?? status}」`,
   },
-  /** 从这回合起，每回合结束时都发生一次。 */
+  /** 从这回合起，每回合结束时都发生一次；turns 是 1 时，只在这回合结束时。 */
   repeat: {
     label: '每回合',
     target: null,
     fields: { turns: orNull(whole), effects: inner },
-    describe: ({ turns: n, effects }, statuses) => `${n === null ? '之后' : `接下来 ${n} 回合`}每回合结束时，${describeEffects(effects, statuses).join('；')}`,
+    describe: ({ turns: n, effects }, statuses) => `${n === 1 ? '这回合结束时' : `${n === null ? '之后' : `接下来 ${n} 回合`}每回合结束时`}，${describeEffects(effects, statuses).join('；')}`,
   },
   cancelOmen: { label: '解除预兆', target: null, fields: {}, describe: () => '直接解除预兆' },
   modeCut: { label: '削减 OD 槽', target: 'foe', fields: { amount: optional(amount) }, describe: ({ amount: value }) => `削减 OD 槽${value ? ` ${value}%` : ''}（没模拟）` },

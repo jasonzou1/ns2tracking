@@ -4,8 +4,9 @@
  */
 import { REAL_ELEMENTS } from '../elements.js';
 import { readBoosts, targetOf } from './read-boosts.js';
-import { readCondition, readLine } from './read-effects.js';
+import { createReader, readLine } from './read-effects.js';
 import { fold, groupsIn, listItems, sentences, tidy, unfold, withoutGroups } from './tokens.js';
+import { readCondition } from './who-when.js';
 
 /**
  * @typedef {object} Trait 有 on 的在那个时刻发动 effects，没有的是常驻的 mods 和 flags
@@ -72,6 +73,9 @@ function takeTail(sentence) {
   const moments = ending && chainMoments(ending);
   return moments ? { moments, body, isTail: true } : undefined;
 }
+/** 时刻以后还写着「回合结束时」的，只记一次。 */
+const AT_LAST = / at (?:the )?end of (?:the )?turn$/i;
+
 /** 没写几率的按这个算，是估计。 */
 const CHANCES = [
   [/^slight chance (?:to|of|for) /i, 10],
@@ -233,13 +237,13 @@ const isOnlyWords = ({ type, text, effects }) => (type === 'remark' ? /[a-z]{3}/
 /**
  * @param {{text: string}} passive
  * @param {{name?: string, skills?: string[]}} [context]
- * @returns {{traits: Trait[], own: object, unread: string[], chargeMax?: number, caCost?: number}}
+ * @returns {{traits: Trait[], own: object, unread: string[], chargeMax?: number, caCost?: number, caForced?: boolean}}
  */
 export function readPassive({ text }, context = {}) {
-  const reader = { ...context, own: {}, marks: new Set(), placed: new Map() };
+  const reader = createReader(context);
   const traits = [];
   const unread = [];
-  /** 奥义槽的上限，和放一次奥义要多少。 @type {{chargeMax?: number, caCost?: number}} */
+  /** 奥义槽的上限，放一次奥义要多少，设成不放时是不是也会放。 @type {{chargeMax?: number, caCost?: number, caForced?: boolean}} */
   const bar = {};
   /** 正在读的「每一级多一项」按什么算：状态的编号，或者回合数。 */
   let ladder = null;
@@ -326,6 +330,10 @@ export function readPassive({ text }, context = {}) {
       bar.caCost = Number(cost);
       return check(!more);
     }
+    if (/^uses CA even when CAs? (?:are|is) set to Hold$/i.test(sentence)) {
+      bar.caForced = true;
+      return;
+    }
     const later = /^at level \d+: (.+)$/i.exec(sentence)?.[1];
     if (later) {
       // 「When HP is below 25%: …. At level 150: 30% boost to max HP」：说不准还归不归前面的条件管。
@@ -350,8 +358,9 @@ export function readPassive({ text }, context = {}) {
     if (heads?.[0].on) {
       scope = { ...place };
       const times = /^(?:max: )?(\d+) times?$/i.exec(groupsIn(head ?? '', groups).at(-1) ?? '')?.[1];
-      const limit = times && { limit: { total: Number(times) } };
-      return check(begin(heads.map(({ on, when }) => ({ ...place, on, ...joined(step, when), ...limit })), plain(words)));
+      const limit = { ...(times && { total: Number(times) }), ...(AT_LAST.test(words) && { perTurn: 1 }) };
+      const moments = heads.map(({ on, when }) => ({ ...place, on, ...joined(step, when), ...(Object.keys(limit).length > 0 && { limit }) }));
+      return check(begin(moments, plain(words.replace(AT_LAST, ''))));
     }
     if (heads) {
       const [{ when }] = heads;
@@ -362,8 +371,10 @@ export function readPassive({ text }, context = {}) {
     const event = heads === null && !EVENTS.some(([pattern]) => pattern.exec(sentence)?.index === 0) ? null : (takeTail(sentence) ?? takeEvent(sentence, reader));
     if (event) {
       if (!event.isTail) scope = { ...place };
-      const moments = (event.moments ?? [event]).map(({ on, when }) => ({ ...place, on, ...joined(step, scope.when, when) }));
-      return check(!scope.isUnclear && begin(moments, plain(event.body), event.isTail));
+      // 「Upon dodging: Activate … at end of turn」：不管闪避了几下，回合结束时只来一次。
+      const limit = AT_LAST.test(event.body) && { limit: { perTurn: 1 } };
+      const moments = (event.moments ?? [event]).map(({ on, when }) => ({ ...place, on, ...joined(step, scope.when, when), ...limit }));
+      return check(!scope.isUnclear && begin(moments, plain(event.body.replace(AT_LAST, '')), event.isTail));
     }
     if (event === null || heads === null) {
       // 没读懂的开头，后面的句子也说不准算不算数。句尾的时刻只影响这一句。

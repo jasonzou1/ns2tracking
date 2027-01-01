@@ -5,6 +5,7 @@ import { act, attackRound, castSkill } from './allies.js';
 import { aimAt, hurtFoe, landCounter } from './deal.js';
 import { takeLimit } from './events.js';
 import { ally, bodyOf, foe, livingFoes, openFrame, pop, specOf } from './fight.js';
+import { gainCharge } from './gauges.js';
 import { credit, hasFailed } from './omens.js';
 import { runEffects } from './run-effects.js';
 import { dropShields } from './statuses.js';
@@ -44,10 +45,11 @@ const TASKS = {
   cast(fight, { unit, skill }) {
     if (isUp(fight, ally(unit))) castSkill(fight, unit, skill);
   },
-  counter(fight, { unit, foe: enemy, multiplier, hits }) {
+  counter(fight, { unit, foe: enemy, multiplier, hits, gain }) {
     if (!isUp(fight, ally(unit)) || !isUp(fight, foe(enemy))) return;
     openFrame(fight, 'passive', '反击', ally(unit));
     landCounter(fight, aimAt(fight, unit, enemy), { multiplier, hits });
+    if (gain > 0) gainCharge(fight, unit, gain * hits);
   },
   reflect(fight, { unit, foe: enemy, amount }) {
     if (!isUp(fight, foe(enemy))) return;

@@ -2,7 +2,7 @@
  * 技能、奥义、被动里写的效果换成文字：会发生什么、补充说明、哪些没有模拟。战斗画面和选队员时都用。
  */
 import { elementLabel } from '../elements.js';
-import { describeWhen } from './conditions.js';
+import { describeNeeds, describeWhen, nameIn } from './conditions.js';
 import { describeMods } from './mods.js';
 import { amongLabel, describeEffects, TARGETS, UNIT_EVENTS } from './effects.js';
 import { FLAGS } from './status-book.js';
@@ -39,10 +39,20 @@ export function viewCa({ name, text = '', multiplier, cap, effects, ...power }, 
   return { name, ...viewEffects([...main, ...effects], statuses), original: text };
 }
 
-/** 奥义槽的上限、放一次要多少，和一般人不一样时写出来。 */
-export function chargeNote({ chargeMax, caCost }) {
-  if (caCost > 100) return `奥义槽攒到 ${caCost}% 才能放`;
-  return chargeMax >= 2 * caCost ? `奥义槽最多 ${chargeMax}%，攒到 ${2 * caCost}% 时一次出手连放两次` : '';
+/** 什么时候才能用、用过的回合里能不能再用，和一般的技能不一样时写出来。 @returns {string[]} */
+export const usageNotes = ({ needs = [], reuse = [] }, statuses) => [
+  ...(needs.length > 0 ? [describeNeeds(needs, statuses)] : []),
+  ...reuse.map(({ when, times }) => `${describeWhen(when, statuses).map((words) => `${words}，`).join('')}用过的回合可以再用 ${times} 次`),
+];
+
+/** 奥义槽的上限、放一次要多少、靠什么放，和一般人不一样时写出来。 */
+export function chargeNote({ chargeMax, caCost, caBy, caForced, caNeeds = [] }, statuses) {
+  const how = caBy
+    ? `不用奥义槽，靠消耗${caBy.count > 1 ? ` ${caBy.count} 级` : ''}${nameIn(statuses, caBy.status, caBy.element)}发动`
+    : caCost > 100
+      ? `奥义槽攒到 ${caCost}% 才能放`
+      : chargeMax >= 2 * caCost && `奥义槽最多 ${chargeMax}%，攒到 ${2 * caCost}% 时一次出手连放两次`;
+  return [how, ...usageNotes({ needs: caNeeds }, statuses), caForced && '设成不放奥义时也会放'].filter(Boolean).join('；');
 }
 
 /** 常驻的作用有多强，没写的用 FLAGS 里的说法。 */

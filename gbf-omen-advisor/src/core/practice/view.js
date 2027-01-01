@@ -4,8 +4,8 @@
 import { describeNeed, formatCount, formatValue } from '../labels.js';
 import { describeCancel, describeMark, describeMoment, describeOutcome, describeRule } from './describe.js';
 import { statusName } from './conditions.js';
-import { chargeNote, viewCa, viewEffects, viewPassives } from './contents.js';
-import { aboutStatus, belongs } from './effects.js';
+import { chargeNote, usageNotes, viewCa, viewEffects, viewPassives } from './contents.js';
+import { aboutStatus } from './effects.js';
 import { changesIn, GRID_NAME } from './grid.js';
 import { inRange } from '../guide.js';
 import { contentOf } from './battle/allies.js';
@@ -13,7 +13,7 @@ import { ally, foe, openFight } from './battle/fight.js';
 import { refusal } from './battle/index.js';
 import { levelText } from './battle/levels.js';
 import { amountOf, conditionsOf, ctMaxOf } from './battle/omens.js';
-import { chainGaugeMax, gridOn, hpMaxOf, hpPercentOf, strengthOf } from './battle/values.js';
+import { chainGaugeMax, gridOn, hpMaxOf, hpPercentOf, isAmong, strengthOf } from './battle/values.js';
 
 /** 只查数值，不推进战斗。 */
 const lookAt = (setup, state) => openFight(setup, state, { record: false, stage: 'command' });
@@ -136,10 +136,11 @@ function viewFoe(fight, index) {
 const flat = (effects) => effects.flatMap((effect) => (effect.effects ? flat(effect.effects) : effect));
 
 /** 要先选一名队员的，能选前排的哪几个；不用选就是 null。 */
-function targetsFor({ setup, state }, effects) {
+function targetsFor(fight, effects) {
+  const { state } = fight;
   const picked = flat(effects).filter(({ target }) => target === 'ally');
   if (picked.length === 0) return null;
-  return state.front.filter((index) => index !== null && state.units[index].hp > 0 && picked.some(({ among }) => belongs(setup.units[index], among)));
+  return state.front.filter((index) => index !== null && state.units[index].hp > 0 && picked.some(({ among }) => isAmong(fight, ally(index), among)));
 }
 
 function viewSkill(fight, unit, index) {
@@ -147,7 +148,8 @@ function viewSkill(fight, unit, index) {
   const skill = setup.units[unit].skills[index];
   const { recasts, used } = state.units[unit];
   const command = { type: 'skill', unit, skill: index };
-  const { name, effects, text } = contentOf(fight, unit, index, null);
+  const content = contentOf(fight, unit, index, null);
+  const { name, effects, text } = content;
   return {
     command,
     name,
@@ -156,6 +158,7 @@ function viewSkill(fight, unit, index) {
     recast: recasts[index],
     recastMax: skill.recast,
     usesLeft: skill.uses === undefined ? null : skill.uses - used[index],
+    usage: usageNotes(content, setup.statuses),
     reason: refusal(setup, state, command),
     targets: targetsFor(fight, effects),
     ...viewEffects(effects, setup.statuses),
@@ -163,6 +166,7 @@ function viewSkill(fight, unit, index) {
     choices: (skill.choices ?? []).map((choice, i) => ({
       command: { ...command, choice: i },
       name: choice.name,
+      reason: refusal(setup, state, { ...command, choice: i }),
       targets: targetsFor(fight, [...effects, ...choice.effects]),
       ...viewEffects(choice.effects, setup.statuses),
     })),
@@ -195,7 +199,7 @@ function viewUnit(fight, index) {
     guardReason: refusal(setup, state, { type: 'guard', unit: index, on: true }),
     statuses: statusesOf(fight, body),
     skills: spec.skills.map((_, skill) => viewSkill(fight, index, skill)),
-    ca: { ...viewCa(spec.ca, setup.statuses), note: chargeNote(spec) },
+    ca: { ...viewCa(spec.ca, setup.statuses), note: chargeNote(spec, setup.statuses) },
     passives: viewPassives(withGrid(fight, index, spec), setup.statuses),
   };
 }

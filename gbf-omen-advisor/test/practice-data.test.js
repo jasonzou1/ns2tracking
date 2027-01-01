@@ -95,8 +95,10 @@ describe('效果的写法', () => {
       encore: { times: 1 },
       group: { title: '某技能', when: { status: 'crest', level: { min: 3 } }, effects: [{ type: 'heal', percent: 5 }] },
       auto: { on: 'ca' },
+      potion: { kind: 'green', count: 1 },
       remark: { text: '补充说明' },
       repeat: { turns: 3, effects: [{ type: 'heal', percent: 5 }] },
+      oneOf: { effects: [{ type: 'status', status: 'atkDown', target: 'foe', value: 25 }, { type: 'status', status: 'defDown', target: 'foe', value: 25 }] },
       note: { text: '某种机制' },
     };
     for (const type of Object.keys(EFFECT_TYPES)) {

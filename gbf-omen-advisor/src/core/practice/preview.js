@@ -2,7 +2,7 @@
  * 编队时看的介绍：一个角色、一把武器、一个召唤石能做什么，以及整支队伍加起来是多少。
  */
 import { BONUSES } from '../damage/bonuses.js';
-import { chargeNote, viewCa, viewEffects, viewPassives } from './contents.js';
+import { chargeNote, usageNotes, viewCa, viewEffects, viewPassives } from './contents.js';
 import { AURAS, describeAura, describeGridSkill, describeSum } from './grid-text.js';
 import { AUTO_LEVEL, levelOf } from './grid.js';
 import { composeTeam } from './setup.js';
@@ -17,21 +17,21 @@ const section = (label, name, content, { note = '', ...rest } = {}) => ({ label,
 
 /* ---------- 角色 ---------- */
 
-const recastNote = ({ recast, opening = 0, uses }) =>
-  [recast > 0 ? `间隔 ${recast} 回合` : uses === undefined && '没有间隔', opening > 0 && `开场要等 ${opening} 回合`, uses !== undefined && `整场 ${uses} 次`].filter(Boolean).join('，');
+const recastNote = ({ recast, opening = 0, uses }, usage = []) =>
+  [recast > 0 ? `间隔 ${recast} 回合` : uses === undefined && '没有间隔', opening > 0 && `开场要等 ${opening} 回合`, uses !== undefined && `整场 ${uses} 次`, ...usage].filter(Boolean).join('，');
 
 function viewSkill(skill, index, statuses) {
   const { name, type, effects, states = [], choices = [], text = '' } = skill;
   const more = [...states.slice(1).map((state) => [`会变成`, state]), ...choices.map((choice) => ['可以选', choice])];
   return [
-    section(`技能 ${index + 1}`, name, viewEffects(effects, statuses), { note: recastNote(skill), type, original: text }),
-    ...more.map(([label, content]) => section(label, content.name, viewEffects(content.effects, statuses), { type, original: content.text })),
+    section(`技能 ${index + 1}`, name, viewEffects(effects, statuses), { note: recastNote(skill, usageNotes(states[0] ?? skill, statuses)), type, original: text }),
+    ...more.map(([label, content]) => section(label, content.name, viewEffects(content.effects, statuses), { note: usageNotes(content, statuses).join('，'), type, original: content.text })),
   ];
 }
 
 const viewCharacter = ({ ca, skills, ...rest }, statuses) => [
   ...skills.flatMap((skill, index) => viewSkill(skill, index, statuses)),
-  section('奥义', ca.name, viewCa(ca, statuses), { note: chargeNote(rest) }),
+  section('奥义', ca.name, viewCa(ca, statuses), { note: chargeNote(rest, statuses) }),
   ...viewPassives(rest, statuses).map(({ name, ...content }) => section('被动', name ?? '', content)),
 ];
 

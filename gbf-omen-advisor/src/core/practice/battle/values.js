@@ -3,7 +3,7 @@
  * 这里只查询；附加、消耗状态在 statuses.js。
  */
 import { BONUSES } from '../../damage/bonuses.js';
-import { belongs } from '../effects.js';
+import { belongs, heldBy } from '../effects.js';
 import { ally, bodyOf, foe, frontline, FULL_GAUGE, isLucky, specOf, targetFoe } from './fight.js';
 import { isInLevel } from './levels.js';
 
@@ -41,7 +41,7 @@ function traitsOn(fight, who, isWanted) {
         state.units[owner].hp > 0 &&
         isInPlace(fight, trait, owner) &&
         REACHES[trait.target](owner, who.index) &&
-        belongs(setup.units[who.index], trait.among) &&
+        isAmong(fight, who, trait.among) &&
         holds(fight, ally(owner), trait.when),
     ),
   );
@@ -63,6 +63,12 @@ export const statusesOn = (fight, who, side) => bodyOf(fight, who).statuses.filt
 /** 某个状态有几级，没有就是 0。 @param {{status: string, element?: string}} wanted */
 export const levelIn = (fight, who, { status, element }) =>
   Math.max(0, ...bodyOf(fight, who).statuses.filter(({ id, element: own }) => id === status && (!element || own === element)).map(({ level }) => level));
+
+/** 只对一部分人有效时，这个人现在算不算：看属性、武器、种族，或者身上有没有某种状态。 @param {string} [among] */
+export function isAmong(fight, who, among) {
+  const held = heldBy(among);
+  return held ? levelIn(fight, who, held) > 0 : belongs(specOf(fight, who), among);
+}
 
 /** 敌人的计数带来的变化：有的作用在它自己身上，有的作用在我方全队。 */
 function levelChange({ setup, state }, { side, index }, key) {
@@ -165,7 +171,7 @@ const isWithin = (value, { min = 1, max = Infinity } = {}) => value >= min && va
  * @param {Who} by 谁的效果
  * @param {{cast?: number, charge?: number}} [moment] cast 是第几次用这个技能，charge 是放奥义之前的奥义槽
  */
-export function holds(fight, by, when = {}, { cast = 1, charge = bodyOf(fight, by).charge } = {}) {
+export function holds(fight, by, when = {}, { cast = 1, charge = bodyOf(fight, by).charge, outcome } = {}) {
   const { hpBelow = 100, hpAbove = 0, status, foeStatus, foeLevel, foeMode, foeDebuffs = 0, buffs = 0, chargeAbove = 0, chains = 0, level, spend, every = 1, from = 1, chance = 100 } = when;
   const enemy = by.side === 'foe' ? by.index : targetFoe(fight);
   const { turn } = fight.state;
@@ -183,6 +189,7 @@ export function holds(fight, by, when = {}, { cast = 1, charge = bodyOf(fight, b
     fight.charges.length >= chains &&
     !(when.unhurt && bodyOf(fight, by).isHurt) &&
     !(when.idle && bodyOf(fight, by).hasActed) &&
+    (!when.success || Boolean(outcome?.[when.success])) &&
     cast >= (when.cast ?? 1) &&
     (!spend || levelIn(fight, by, spend) >= spend.count) &&
     turn >= from &&

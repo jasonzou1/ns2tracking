@@ -116,13 +116,14 @@ function amountOf(fight, who, { value, percent }, kind) {
 }
 
 /** 数值以外还要记着的：几率的幅度、随 HP 变化的另一头、每一级的数值、按最大 HP 回复多少、反击几下。 */
-function detailsOf({ amount, least, percent, hits }, kind, value) {
+function detailsOf({ amount, least, percent, hits, gain }, kind, value) {
   return {
     ...((amount ?? kind.amount) !== undefined && { amount: amount ?? kind.amount }),
     ...(kind.byHp && { least: least ?? (value * kind.least) / kind.value }),
     ...(kind.steps && { steps: kind.steps }),
     ...(percent !== undefined && { percent }),
     ...(hits !== undefined && { hits }),
+    ...(gain !== undefined && { gain }),
   };
 }
 
@@ -181,7 +182,7 @@ function pileUp(current, added, most) {
  * @param {object} effect 见 effects.js 的 status
  * @param {Who} by
  * @param {Origin} [from]
- * @returns {boolean} 有没有附加上
+ * @returns {boolean} 有没有附加上；「减速」是 CT 有没有真的减少
  */
 export function attach(fight, who, effect, by, from = SOMEWHERE) {
   const { status: id, element, fixed, tied, fragile } = effect;
@@ -199,8 +200,9 @@ export function attach(fight, who, effect, by, from = SOMEWHERE) {
   }
   const body = bodyOf(fight, who);
   if (kind.flags?.includes('slows')) {
-    body.ct = Math.max(0, body.ct - (effect.value ?? kind.value));
-    return true;
+    const before = body.ct;
+    body.ct = Math.max(0, before - (effect.value ?? kind.value));
+    return body.ct < before;
   }
 
   const value = amountOf(fight, who, effect, kind);

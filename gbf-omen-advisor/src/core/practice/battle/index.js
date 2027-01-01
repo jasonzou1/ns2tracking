@@ -4,14 +4,15 @@
  * 战况是一份 JSON，每次执行指令都给出新的一份，原来的不变。所以界面上的「撤销」就是换回上一份，
  * 「重掷运气」就是换一个种子再来一遍，提示也可以先偷偷试一下结果。
  */
-import { callSummon, drinkPotion, fatalChain, useSkill } from './allies.js';
+import { describeNeeds } from '../conditions.js';
+import { callSummon, contentOf, drinkPotion, fatalChain, useSkill } from './allies.js';
 import { notify, notifyFoe } from './events.js';
 import { ally, bodyOf, foe, FRONT_SIZE, frontline, FULL_GAUGE, livingFoes, openFight, openFrame, sealFrame, specOf } from './fight.js';
 import { strike } from './foe-turn.js';
 import { chooseOmens } from './omens.js';
 import { settle } from './settle.js';
 import { attackTurn, fillFront, judge } from './turn.js';
-import { findFlag, hpMaxOf } from './values.js';
+import { findFlag, holds, hpMaxOf } from './values.js';
 
 /**
  * @typedef {object} Command 玩家的一个操作
@@ -193,14 +194,15 @@ function guardRefusal(fight, unit) {
 const waiting = (turns) => `还要等 ${turns} 回合`;
 
 const REFUSALS = {
-  skill(fight, { unit, skill: index }) {
+  skill(fight, { unit, skill: index, choice = null }) {
     const who = ally(unit);
     const body = bodyOf(fight, who);
     if (body.hp <= 0) return '已经倒下';
     if (!fight.state.front.includes(unit)) return '不在前排';
     if (body.recasts[index] > 0) return waiting(body.recasts[index]);
     if (body.used[index] >= (specOf(fight, who).skills[index].uses ?? Infinity)) return '次数用完了';
-    return blockedBy(fight, who, 'stunned', 'noSkill');
+    const missing = (contentOf(fight, unit, index, choice).needs ?? []).filter((need) => !holds(fight, who, need));
+    return missing.length > 0 ? describeNeeds(missing, fight.setup.statuses) : blockedBy(fight, who, 'stunned', 'noSkill');
   },
   summon(fight, { index }) {
     const { state } = fight;

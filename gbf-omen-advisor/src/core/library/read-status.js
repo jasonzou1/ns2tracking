@@ -20,7 +20,7 @@ const numberIn = (pattern, text) => {
 /** 「3.5 turns」是在攻击阶段附加的：这回合结束时先减掉半回合。 */
 function lastingOf(text) {
   if (/Duration: ?(?:Indefinite|Permanent|Until)/i.test(text)) return { turns: null };
-  const [, low, high = low, unit] = /(?:Duration: ?|^|for )(\d+(?:\.\d+)?)(?:\s*[-–~]\s*(\d+(?:\.\d+)?))? ?(turns?|sec(?:ond)?s?)\b/i.exec(text) ?? [];
+  const [, low, high = low, unit] = /(?:Duration: ?|^|for |^all )(\d+(?:\.\d+)?)(?:\s*[-–~]\s*(\d+(?:\.\d+)?))? ?(turns?|sec(?:ond)?s?)\b/i.exec(text) ?? [];
   if (!unit) return {};
   return /^t/i.test(unit) ? { turns: Math.max(1, Math.ceil(high)) } : { seconds: Number(high) };
 }
@@ -65,6 +65,8 @@ export function readDetails(texts) {
     lane: laneIn(text),
     uses: numberIn(/(?:^|[;/(] ?)(\d+) times?\b/i, text),
     hits: numberIn(/(\d+)-hits?\b/i, text),
+    /** 反击每打一下涨多少奥义槽。 */
+    gain: numberIn(/\bcounter attacks grant (\d+)% charge bar per hit/i, text),
     rate: /Guaranteed to land/i.test(text) ? SURE_RATE : numberIn(/Base Accuracy: ?(\d+)%/i, text),
     multiplier: /Multiplier: ?([A-Z][a-z]+)/.exec(text)?.[1],
     percent: numberIn(/(\d+)% of (?:[\w']+ )?(?:max )?HP/i, text),
@@ -98,7 +100,7 @@ const SPECIAL = {
   drainUp: ({ healCap }) => ({ value: healCap }),
   /** 「敌人最大 HP 的 1%，最多 75000」：Boss 的 HP 都很高，总是打满。 */
   ...Object.fromEntries(['supplement', 'attackSupplement', 'skillSupplement', 'caSupplement', 'keen', 'takenSupplement', 'skillTakenSupplement'].map((status) => [status, ({ cap, value }) => ({ value: cap ?? value })])),
-  counter: ({ value, hits }) => ({ value, hits }),
+  counter: ({ value, hits, gain }) => ({ value, hits, gain }),
   flurry: ({ hits }) => ({ value: hits }),
   /** 没写数值的暗闇等等照默认。 */
   slow: ({ value }) => ({ value: value && value < 10 ? value : undefined }),

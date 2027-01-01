@@ -50,8 +50,18 @@ const chargeAttack = object({
   effects: optional(list(effectRule)),
 });
 
+const usableWhen = optional(list(whenRule));
+const reuse = optional(list(object({ when: optional(whenRule), times: optional(number({ min: 1, integer: true }), 1) })));
+
 /** 技能的一种内容；when 是满足什么条件时变成它，只有 states 用。 */
-const content = object({ name: text, text: optional(text), when: optional(whenRule), effects: optional(list(effectRule)) });
+const content = object({
+  name: text,
+  text: optional(text),
+  when: optional(whenRule),
+  effects: optional(list(effectRule)),
+  needs: usableWhen,
+  reuse,
+});
 
 const skill = object({
   name: text,
@@ -70,6 +80,10 @@ const skill = object({
   states: optional(list(content)),
   /** 按下去之后从里面选一种，和 effects 一起发动。 */
   choices: optional(list(content)),
+  /** 都满足才能用。会变的技能写在 states 里。 */
+  needs: usableWhen,
+  /** 用过之后，这回合里还能马上再用几次。会变的技能写在 states 里。 */
+  reuse,
   image,
 });
 
@@ -122,6 +136,12 @@ const character = object({
   chargeMax: optional(number({ min: 100 }), 100),
   /** 奥义槽要有多少才能放奥义，放一次用掉这么多。 */
   caCost: optional(number({ min: 1 }), 100),
+  /** 奥义不看奥义槽，靠消耗自己的状态发动：身上有几级就放，攒到两倍连放两次。 */
+  caBy: optional(object({ status: text, element: optional(oneOf(REAL_ELEMENTS)), count: optional(whole, 1) })),
+  /** 设成不放奥义时也会放。 */
+  caForced: optional(flag),
+  /** 都满足才能放奥义。 */
+  caNeeds: usableWhen,
   ca: optional(chargeAttack, {}),
   skills: optional(list(skill), []),
   passives: optional(list(passive), []),

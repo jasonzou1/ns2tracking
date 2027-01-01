@@ -2,7 +2,7 @@
  * 按下「攻击」之后的一整个回合：我方从左到右出手 → 奥义连锁 → 敌人行动 → 回合结束 → 决定下一个预兆。
  */
 import { ALL } from '../effects.js';
-import { chainBurst, takeTurn } from './allies.js';
+import { chainBurst, startRecast, takeTurn } from './allies.js';
 import { drainFoe } from './deal.js';
 import { notify, notifyFoe, resetTurnLimits } from './events.js';
 import { actFoe } from './foe-turn.js';
@@ -134,10 +134,12 @@ function endTurn(fight) {
   helpFromOthers(fight);
   settle(fight);
 
-  for (const unit of state.units) {
-    unit.recasts = unit.recasts.map((turns) => Math.max(0, turns - 1));
-    unit.guarding = false;
-  }
+  state.units.forEach((body, unit) => {
+    // 能再用一次却没有再用的技能，这时才进入间隔。
+    for (const index of body.reused) if (body.recasts[index] === 0) startRecast(fight, unit, index);
+    body.recasts = body.recasts.map((turns) => Math.max(0, turns - 1));
+    body.guarding = false;
+  });
   for (const summon of state.summons) summon.recast = Math.max(0, summon.recast - 1);
   state.hasSummoned = false;
   fillFront(fight);

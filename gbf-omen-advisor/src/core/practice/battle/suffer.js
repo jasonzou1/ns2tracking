@@ -125,7 +125,7 @@ function strikeBack(fight, unit, from) {
   const counter = findFlag(fight, ally(unit), 'counters');
   if (!counter) return;
   useUp(fight, ally(unit), counter);
-  fight.queue.push({ do: 'counter', unit, foe: from, multiplier: strengthOf(counter), hits: counter.hits ?? 1 });
+  fight.queue.push({ do: 'counter', unit, foe: from, multiplier: strengthOf(counter), hits: counter.hits ?? 1, gain: counter.gain ?? 0 });
 }
 
 /** 受到的伤害变成 HP。被这一下打倒了就来不及。 */

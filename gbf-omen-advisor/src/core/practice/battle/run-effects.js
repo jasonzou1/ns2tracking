@@ -1,7 +1,7 @@
 /**
  * 执行效果：技能、奥义、召唤、被动、敌人的特殊技和机制都从这里走。有哪些效果见 ../effects.js。
  */
-import { ALL, belongs } from '../effects.js';
+import { ALL } from '../effects.js';
 import { RANDOM_BAD, RANDOM_GOOD } from '../status-book.js';
 import { aimAt, hurtFoe, landSkill } from './deal.js';
 import { ally, backline, bodyOf, foe, frontline, livingFoes, pop, specOf, targetFoe } from './fight.js';
@@ -10,7 +10,7 @@ import { changeLevel } from './levels.js';
 import { cancelOmen, ctMaxOf } from './omens.js';
 import { attach, clear, drop, extend, lower, shorten, useBoosts } from './statuses.js';
 import { attackPower, hurtAlly, knockDown, loseHp } from './suffer.js';
-import { changeOf, hasFlag, holds, hpMaxOf, hpPercentOf, levelIn, statusesOn } from './values.js';
+import { changeOf, hasFlag, holds, hpMaxOf, hpPercentOf, isAmong, levelIn, statusesOn } from './values.js';
 
 /** @typedef {import('./fight.js').Who} Who */
 
@@ -19,10 +19,13 @@ import { changeOf, hasFlag, holds, hpMaxOf, hpPercentOf, levelIn, statusesOn } f
  * @property {number} [to]     玩家选择的队员
  * @property {Map<number, number>} [struck] 这次被打中的队员 → 挨了几下
  * @property {'skill'|'summon'|'ca'|'other'} [source] 伤害算哪一种来源
+ * @property {number} [skill]  正在用的是第几个技能，从 0 数
  * @property {number} [cast]   第几次用这个技能
  * @property {number} [charge] 放奥义之前的奥义槽
  * @property {number} [dealt]  到这里为止打了多少伤害，执行的时候累加
  * @property {import('./statuses.js').Origin} [from] 从哪里来的，同名的状态按这个分开算
+ * @property {{last?: boolean, dispel?: boolean}} [outcome] 对敌人做的事成功没有，执行的时候记下来，见 conditions.js 的 success
+ * @property {Set<string>} [paid] 已经付过的代价，执行的时候记下来
  */
 
 /* ---------- 对象 ---------- */
@@ -43,7 +46,7 @@ function neighbours(front, self, steps) {
 
 /** 队员里的对象。 */
 function alliesFor(fight, by, { target, people = 1, among }, { to, struck }) {
-  const front = frontline(fight).filter((index) => belongs(fight.setup.units[index], among));
+  const front = frontline(fight).filter((index) => isAmong(fight, ally(index), among));
   const self = by.side === 'ally' ? [by.index] : [];
   switch (target) {
     case 'self':
@@ -78,29 +81,39 @@ function alliesFor(fight, by, { target, people = 1, among }, { to, struck }) {
 /** @returns {Who[]} */
 function targetsOf(fight, by, effect, context) {
   const { target, among, when } = effect;
-  if (target === 'foes') return livingFoes(fight).map(foe);
-  if (target === 'foe' || (target === 'self' && by.side === 'foe')) return [foe(by.side === 'foe' ? by.index : targetFoe(fight))].filter((who) => bodyOf(fight, who).hp > 0);
+  const isMeant = (who) => bodyOf(fight, who).hp > 0 && isAmong(fight, who, among);
+  if (target === 'foes') return livingFoes(fight).map(foe).filter(isMeant);
+  if (target === 'foe' || (target === 'self' && by.side === 'foe')) return [foe(by.side === 'foe' ? by.index : targetFoe(fight))].filter(isMeant);
   return alliesFor(fight, by, effect, context)
     .map(ally)
-    .filter((who) => bodyOf(fight, who).hp > 0 && belongs(specOf(fight, who), among) && (when?.targetHpBelow === undefined || hpPercentOf(fight, who) <= when.targetHpBelow));
+    .filter((who) => isMeant(who) && (when?.targetHpBelow === undefined || hpPercentOf(fight, who) <= when.targetHpBelow));
 }
 
 /* ---------- 伤害 ---------- */
 
-/** 条件里写了要消耗状态的，满足时消耗掉。 */
-function pay(fight, by, when) {
-  if (when?.spend) lower(fight, by, when.spend);
+/** 满不满足条件。条件里写了要消耗状态的，满足时消耗掉；同一次行动里几处写着同样的代价，只付一次。 */
+function settled(fight, by, when, context) {
+  const { spend, ...rest } = when ?? {};
+  const cost = spend && JSON.stringify(spend);
+  const paid = (context.paid ??= new Set());
+  if (cost && paid.has(cost)) return holds(fight, by, rest, context);
+  if (!holds(fight, by, when, context)) return false;
+  if (spend) {
+    lower(fight, by, spend);
+    paid.add(cost);
+  }
+  return true;
 }
 
 /** 有条件变强的伤害，后面的条件优先；再按级数、弱体个数增加。 */
 export function poweredUp(fight, by, { variants = [], grow, ...effect }, context) {
   const power = { ...effect };
-  for (const { when, ...change } of variants) {
-    if (!holds(fight, by, when, context)) continue;
-    pay(fight, by, when);
-    Object.assign(power, change);
-  }
+  for (const { when, ...change } of variants) if (settled(fight, by, when, context)) Object.assign(power, change);
   if (!grow) return power;
+  if (grow.count === 'casts') {
+    power.hits = Math.max(power.hits, Math.min(grow.hits, power.hits + Math.max(1, context.cast ?? 1) - 1));
+    return power;
+  }
   const enemy = foe(targetFoe(fight));
   const count = grow.count === 'debuffs' ? statusesOn(fight, enemy, 'bad').length : grow.count === 'buffs' ? statusesOn(fight, by, 'good').length : levelIn(fight, grow.foe ? enemy : by, grow);
   if (grow.hits) power.hits = Math.max(1, Math.min(grow.hits, count));
@@ -169,34 +182,40 @@ const RUN = {
   charge(fight, by, { amount, fixed, exact }, { index }) {
     pop(fight, ally(index), { kind: 'charge', value: fixed ? fillCharge(fight, index, amount) : gainCharge(fight, index, amount, { exact }) });
   },
-  /** skill 是只管第几个技能，kind 是只管哪一类。 */
-  recast(fight, by, { amount, skill, kind }, target) {
+  /** skill 是只管第几个技能，kind 是只管哪一类，others 是不算正在用的这一个，random 是随机挑一个。 */
+  recast(fight, by, { amount, skill, kind, others, random }, target, context) {
     const body = bodyOf(fight, target);
     const { skills } = specOf(fight, target);
-    const isMeant = (i) => (skill === undefined || i === skill - 1) && (kind === undefined || skills[i].type === kind);
-    body.recasts = body.recasts.map((turns, i) => (isMeant(i) ? (amount <= -ALL ? 0 : Math.max(0, turns + amount)) : turns));
-    const name = skill === undefined ? '技能' : `「${skills[skill - 1]?.name}」`;
+    const inUse = others && target.index === by.index ? context.skill : undefined;
+    const meant = skills.flatMap(({ type }, i) => ((skill === undefined || i === skill - 1) && (kind === undefined || type === kind) && i !== inUse ? [i] : []));
+    const chosen = random ? pickSeveral(fight, meant, 1) : meant;
+    body.recasts = body.recasts.map((turns, i) => (chosen.includes(i) ? (amount <= -ALL ? 0 : Math.max(0, turns + amount)) : turns));
+    const name = skill === undefined && !random ? '技能' : `「${skills[chosen[0]]?.name}」`;
     pop(fight, target, { kind: 'text', text: `${name}间隔 ${amount <= -ALL ? '清零' : amount > 0 ? `+${amount}` : amount}` });
   },
+  /** @returns {boolean} 有没有真的消除强化 */
   dispel(fight, by, { count }, target) {
     const removed = clear(fight, target, 'good', count);
-    if (removed === null || target.side !== 'foe' || by.side !== 'ally') return;
     // 预兆的「驱散」按能消除几个算，敌人身上没有强化也算数。
-    fight.books[target.index].dispels += count >= ALL ? Math.max(1, removed) : count;
+    if (removed !== null && target.side === 'foe' && by.side === 'ally') fight.books[target.index].dispels += count >= ALL ? Math.max(1, removed) : count;
+    return removed > 0;
   },
   cleanse: (fight, by, { count }, target) => clear(fight, target, 'bad', count),
   shorten: (fight, by, { turns, perHit }, target, { struck }) => shorten(fight, target, turns * (perHit ? (struck?.get(target.index) ?? 1) : 1)),
-  extend(fight, by, { turns, status, side }, target) {
-    extend(fight, target, turns, ({ id }) => (status ? id === status : !side || fight.setup.statuses[id].side === side));
+  extend(fight, by, { turns, status, side, longOnly }, target) {
+    extend(fight, target, turns, (own) => (status ? own.id === status : !side || fight.setup.statuses[own.id].side === side) && !(longOnly && own.turns === 1));
   },
   spend: (fight, by, effect, target) => lower(fight, target, effect),
   attack: (fight, by, effect, { index }) => fight.queue.push({ do: 'attack', unit: index }),
   cast: (fight, by, { skill }, { index }) => fight.queue.push({ do: 'cast', unit: index, skill: skill - 1 }),
+  /** @returns {boolean} CT 有没有变 */
   ct(fight, by, { amount }, target) {
-    if (target.side !== 'foe') return;
+    if (target.side !== 'foe') return false;
     const body = bodyOf(fight, target);
-    body.ct = Math.min(ctMaxOf(fight, target.index) ?? 0, Math.max(0, body.ct + amount));
+    const before = body.ct;
+    body.ct = Math.min(ctMaxOf(fight, target.index) ?? 0, Math.max(0, before + amount));
     pop(fight, target, { kind: 'text', text: `CT ${amount > 0 ? '+' : ''}${amount >= ALL ? '满' : amount}` });
+    return body.ct !== before;
   },
   down: (fight, by, effect, { index }) => knockDown(fight, index),
   retreat(fight, by, effect, { index }) {
@@ -223,6 +242,9 @@ const RUN_ONCE = {
   },
   repeat: ({ state }, by, { turns, effects }, { from }) => state.repeats.push({ by, turns, effects, ...(from && { from }) }),
   cancelOmen: (fight) => cancelOmen(fight, targetFoe(fight)),
+  potion({ state }, by, { kind, count }) {
+    state.potions[kind] += count;
+  },
   note: (fight, by, { text }) => pop(fight, by, { kind: 'note', text }),
   modeCut: (fight, by) => pop(fight, by, { kind: 'note', text: '削减敌人的 OD 槽' }),
   revive,
@@ -240,18 +262,24 @@ function revive(fight, by, { percent, people = 1 }) {
   }
 }
 
+/** 对敌人做、可能不成功的事，成功没有要记下来：后面也许写着「成功时……」。 */
+const CAN_FAIL = new Set(['status', 'ct', 'dispel']);
+
 /** @returns {boolean} 有没有回复 HP */
 function runAll(fight, by, effects, context) {
   let healed = false;
   effects.forEach((effect, i) => {
     const { type, when } = effect;
     if (when?.text !== undefined) pop(fight, by, { kind: 'note', text: `没法判断的条件：${when.text}` });
-    if (!holds(fight, by, when, context)) return;
-    pay(fight, by, when);
+    if (!settled(fight, by, when, context)) return;
     if (type === 'group') healed = runAll(fight, by, effect.effects, context) || healed;
+    else if (type === 'oneOf') healed = runAll(fight, by, pickSeveral(fight, effect.effects, effect.count ?? 1), context) || healed;
     else if (type === 'encore') for (let n = 0; n < effect.times; n += 1) healed = runAll(fight, by, effects.slice(0, i), context) || healed;
     else if (RUN_ONCE[type]) RUN_ONCE[type](fight, by, effect, context);
-    else for (const target of targetsOf(fight, by, effect, context)) RUN[type](fight, by, effect, target, context);
+    else {
+      const results = targetsOf(fight, by, effect, context).map((target) => RUN[type](fight, by, effect, target, context));
+      if (CAN_FAIL.has(type) && effect.target.startsWith('foe')) Object.assign(context.outcome, { last: results.includes(true), ...(type === 'dispel' && { dispel: results.includes(true) }) });
+    }
     healed ||= type === 'heal';
   });
   return healed;
@@ -264,7 +292,7 @@ function runAll(fight, by, effects, context) {
  * @returns {number} 对敌人打了多少伤害
  */
 export function runEffects(fight, by, effects, context = {}) {
-  const moment = { dealt: 0, ...context };
+  const moment = { dealt: 0, outcome: {}, ...context };
   const healed = runAll(fight, by, effects, moment);
   if (healed && by.side === 'ally') for (const index of livingFoes(fight)) fight.books[index].heal += 1;
   return moment.dealt;
