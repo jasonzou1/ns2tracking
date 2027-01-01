@@ -35,6 +35,7 @@ async function load() {
   if (data) return;
   const saved = await chrome.storage.local.get(null);
   data = { ...createKnowledge(), ...structuredClone(SETTINGS), ...saved, ...completePages(saved), ...(await chrome.storage.session.get(SESSION_DEFAULTS)) };
+  showBadge();
 }
 
 function put(changes) {
@@ -156,6 +157,9 @@ async function handle(message) {
   isViewStale = false;
   await save();
 }
+
+/** 打开浏览器时图标上的数字是空的，重新写上。 */
+chrome.runtime.onStartup.addListener(load);
 
 let queue = Promise.resolve();
 chrome.runtime.onMessage.addListener((message) => {

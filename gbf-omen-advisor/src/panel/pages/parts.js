@@ -4,6 +4,7 @@
 import { formatAgo, formatDuration } from '../../core/clock.js';
 import { formatCount, formatLarge } from '../../core/labels.js';
 import { card, h } from '../dom.js';
+import { canvasToBlob, drawCards } from '../picture.js';
 
 /** 带标题的卡片，右边写着资料是什么时候读到的。 */
 export const titled = (title, at, now, ...children) =>
@@ -35,25 +36,46 @@ export function riskyButton(label, focusKey, onclick) {
   return element;
 }
 
-/** 复制文字，按钮上说明有没有成功。 */
-export function copyButton(label, focusKey, read) {
+/** 复制，按钮上说明有没有成功。 @param {() => Promise<void>} copy */
+function copying(label, focusKey, copy) {
   const element = button(label, focusKey, async () => {
-    const isCopied = await navigator.clipboard.writeText(read()).then(() => true, () => false);
+    const isCopied = await copy().then(() => true, () => false);
     element.textContent = isCopied ? '已复制' : '复制失败，请再试一次';
   });
   element.addEventListener('blur', () => (element.textContent = label));
   return element;
 }
 
-/** 把文字存成文件。 */
-export function downloadLink(label, focusKey, fileName, read, type = 'application/json') {
+/** 复制文字。 */
+export const copyButton = (label, focusKey, read) => copying(label, focusKey, () => navigator.clipboard.writeText(read()));
+
+/** 点下去的时候才生成内容，这样总是最新的。 @param {() => Blob} make */
+function fileLink(label, focusKey, fileName, make) {
   const link = h('a', { className: 'button', download: fileName, href: '#', dataset: { focusKey } }, label);
-  // 点下去的时候才生成内容，这样总是最新的。
   link.addEventListener('click', () => {
     URL.revokeObjectURL(link.href);
-    link.href = URL.createObjectURL(new Blob([read()], { type }));
+    link.href = URL.createObjectURL(make());
   });
   return link;
+}
+
+/** 把文字存成文件。 */
+export const downloadLink = (label, focusKey, fileName, read, type = 'application/json') => fileLink(label, focusKey, fileName, () => new Blob([read()], { type }));
+
+/** 正在看的这一页的卡片，不算最上面切换用的。 */
+const cardsOnPage = () => [...document.querySelectorAll('#page > .card:not(.switch)')];
+
+/**
+ * 把这一页画成图片：复制，或者存成文件。
+ * @param {string} name 文件名
+ * @param {{columns?: number, pick?: () => Element[]}} [options] pick 是要画哪些卡片
+ */
+export function pictureButtons(name, { columns, pick = cardsOnPage } = {}) {
+  const make = () => canvasToBlob(drawCards(pick(), { columns }));
+  return [
+    copying('复制成图片', `copy-picture:${name}`, async () => navigator.clipboard.write([new ClipboardItem({ 'image/png': make() })])),
+    fileLink('存成图片', `save-picture:${name}`, `${name}.png`, make),
+  ];
 }
 
 /** 选一个文件，读出里面的文字。 */

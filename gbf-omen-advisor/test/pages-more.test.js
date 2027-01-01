@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import { dungeon, stepsFrom, viewDungeon } from '../src/core/pages/dungeon.js';
 import { canSimulate, chanceOf, countPrizes, gacha, simulate, sumRecords } from '../src/core/pages/gacha.js';
 import { supportsAsText, viewSupports } from '../src/core/pages/profile.js';
-import { viewWar } from '../src/core/pages/war.js';
+import { describeOutlook, viewWar } from '../src/core/pages/war.js';
 import { browse, contentPage, DAY, gachaList, missingIn, NOON } from './page-fixtures.js';
 
 /* ---------- 抽卡 ---------- */
@@ -115,6 +115,26 @@ describe('接战', () => {
     assert.equal(viewAfter(start, visit('110,000,000', '201,000,000', NOON + HOUR)).outlook.crossesAt, NOON + HOUR + (91 / 9) * HOUR);
     assert.equal(viewAfter(start, visit('102,000,000', '201,000,000', NOON + HOUR)).outlook.crossesAt, null);
     assert.equal(viewAfter(start, visit('300,000,000', '300,000,000', NOON + HOUR)).outlook.now, 'even');
+  });
+
+  it('一句话说清楚形势', () => {
+    const start = visit('100,000,000', '200,000,000');
+    const says = (own, rival, now = NOON + HOUR) => {
+      const { tone, text, advice } = describeOutlook(viewAfter(start, visit(own, rival, NOON + HOUR)), now);
+      return [tone, text, advice];
+    };
+    assert.deepEqual(says('200,000,000', '250,000,000'), ['good', '落后 5000 万', '我方更快，照现在的速度约 1 小时后追上。']);
+    assert.deepEqual(says('300,000,000', '250,000,000'), ['good', '领先 5000 万', '照现在的速度能保持到结束。']);
+    assert.deepEqual(says('330,000,000', '320,000,000')[0], 'good');
+    assert.deepEqual(says('100,000,000', '300,000,000'), ['bad', '落后 2 亿', '照现在的速度追不上。要在结束前追平，每小时得打 1.2 亿。']);
+    assert.deepEqual(says('300,000,000', '300,000,000'), ['warn', '打平', '我方更快。']);
+    // 领先，但是对方更快。
+    const behind = describeOutlook(viewAfter(visit('200,000,000', '100,000,000'), visit('210,000,000', '200,000,000', NOON + HOUR)), NOON + HOUR);
+    assert.deepEqual([behind.tone, behind.text, behind.advice], ['warn', '领先 1000 万', '对方更快，照现在的速度约 7 分后被追上。']);
+    // 结束以后，还有只看过一次的时候。
+    assert.deepEqual(says('300,000,000', '250,000,000', NOON + 13 * HOUR).slice(0, 2), ['', '最后看到的时候领先 5000 万']);
+    assert.equal(describeOutlook(viewWar(browse([]).war), NOON), null);
+    assert.match(describeOutlook(viewAfter(visit('1,000', '900', NOON - 5 * HOUR + MINUTE)), NOON).advice, /再打开一次/);
   });
 
   it('连着刷新时只留最新的一条；第二天、下一回都重新开始', () => {

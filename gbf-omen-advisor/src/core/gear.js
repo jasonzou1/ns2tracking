@@ -24,6 +24,7 @@ export const AWAKENINGS = { 1: '平衡', 2: '攻击', 3: '防御', 4: '连击' }
  * @property {number|null} level
  * @property {string} key    自己选的那个技能，写成几个字；没有的是空的
  * @property {number} awakening 觉醒的种类，0 是没有
+ * @property {string} awakeningName 不一定有
  * @property {string} odiant 禁祸武器的技能图标
  * @property {{name: string, text: string, icon: string}[]} skills
  *
@@ -51,6 +52,7 @@ function readWeapon({ master, param, ...raw }) {
     level: toNumber(param?.level),
     key: skills.map(({ name }) => KEY_SKILLS[name]).find(Boolean) ?? '',
     awakening: toNumber(param?.arousal?.form) ?? 0,
+    awakeningName: nameOf(param?.arousal?.form_name),
     odiant: isOn(param?.odiant?.is_odiant_weapon) ? String(listOf(param.augment_skill_icon_image)[0] ?? '') : '',
     skills,
   };

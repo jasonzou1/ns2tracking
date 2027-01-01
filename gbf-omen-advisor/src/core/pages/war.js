@@ -2,6 +2,8 @@
  * 古战场的接战：每次打开活动首页，记下两边骑空团的贡献，算出谁快、什么时候会追上。
  */
 import { find, findAll, hasClass, textOf } from './html.js';
+import { formatLeft } from '../clock.js';
+import { formatDamage } from '../labels.js';
 import { japanClock, japanTime, pageOf, toNumber } from './read.js';
 
 const MINUTE = 60_000;
@@ -109,11 +111,12 @@ function speedAt(scores, i) {
  * @property {{own: number, rival: number}|null} final 照现在的速度，结束时的贡献
  */
 
-/** @param {typeof war.initial} state @returns 还没读到接战时 scores 是空的 */
+/** @param {typeof war.initial} state @returns 还没读到接战时 scores 是空的；startsAt、endsAt 是当天开打和结束的时间 */
 export function viewWar(state) {
   const scores = state.scores.map((score, i) => ({ ...score, speed: speedAt(state.scores, i) }));
   const last = scores.at(-1);
-  if (!last) return { ...state, scores, endsAt: null, speed: null, outlook: null };
+  if (!last) return { ...state, scores, startsAt: null, endsAt: null, speed: null, outlook: null };
+  const startsAt = japanClock(state.day, OPENS);
   const endsAt = japanClock(state.day, CLOSES);
   const lead = last.own - last.rival;
   const hoursLeft = Math.max(0, endsAt - last.at) / HOUR;
@@ -123,6 +126,7 @@ export function viewWar(state) {
   return {
     ...state,
     scores,
+    startsAt,
     endsAt,
     speed: last.speed,
     outlook: {
@@ -132,4 +136,28 @@ export function viewWar(state) {
       final: last.speed && { own: last.own + last.speed.own * hoursLeft, rival: last.rival + last.speed.rival * hoursLeft },
     },
   };
+}
+
+const large = (value) => (Math.abs(value) < 1 ? '0' : formatDamage(Math.abs(value)));
+
+/**
+ * 一句话说清楚形势。
+ * @param {ReturnType<typeof viewWar>} view
+ * @returns {{tone: 'good'|'warn'|'bad'|'', text: string, advice: string}|null}
+ */
+export function describeOutlook({ outlook, scores, speed, endsAt }, now) {
+  if (!outlook) return null;
+  const { lead, crossesAt, now: side } = outlook;
+  const isOver = now >= endsAt;
+  const gap = { ahead: `领先 ${large(lead)}`, behind: `落后 ${large(lead)}`, even: '打平' }[side];
+  if (isOver) return { tone: '', text: `最后看到的时候${gap}`, advice: '这一天的接战已经结束，最后的结果看「以前几天」。' };
+  if (!speed) return { tone: '', text: gap, advice: '过几分钟再打开一次活动首页，就能算出两边的速度。' };
+  const left = `${formatLeft(Math.max(0, (crossesAt ?? endsAt) - now))}后`;
+  if (side === 'even') return { tone: 'warn', text: gap, advice: speed.own === speed.rival ? '两边一样快。' : `${speed.own > speed.rival ? '我方' : '对方'}更快。` };
+  if (side === 'ahead') return crossesAt ? { tone: 'warn', text: gap, advice: `对方更快，照现在的速度约 ${left}被追上。` } : { tone: 'good', text: gap, advice: '照现在的速度能保持到结束。' };
+  if (crossesAt) return { tone: 'good', text: gap, advice: `我方更快，照现在的速度约 ${left}追上。` };
+  // 对方按现在的速度打下去，我方每小时要打多少才能在结束时追平。
+  const hoursLeft = (endsAt - scores.at(-1).at) / HOUR;
+  const needed = speed.rival - lead / hoursLeft;
+  return { tone: 'bad', text: gap, advice: `照现在的速度追不上。要在结束前追平，每小时得打 ${large(needed)}。` };
 }

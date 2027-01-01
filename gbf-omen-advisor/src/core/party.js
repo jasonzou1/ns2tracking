@@ -26,12 +26,13 @@ export const LEADER_NAME = '主角';
  * @property {string} place   第几组第几队，伤害试算和选召唤石的页面用它指明是哪支队伍
  * @property {number} at      什么时候读到的
  * @property {{strong: number, even: number}} estimate 预测伤害：对有利属性、对普通属性
- * @property {{icon: string, value: number, isMax: boolean}[]} effects 武器技能的合计，游戏只给了图标和数值
+ * @property {{icon: string, value: number, text: string, isMax: boolean}[]} effects 武器技能的合计，游戏只给了图标和数值；text 是带单位的写法
  * @property {{normal: number, magna: number}} aura   加护合计，300 表示 +300%
  * @property {(PartyMember|Partner)[]} members 前排，第一个是主角
  * @property {Partner[]} bench                 后备
  * @property {import('./gear.js').Gear} gear
  * @property {{id: string, image: string}|null} support 伤害试算里选的好友召唤石
+ * @property {Party|null} [before] 上一次改动之前的样子
  *
  * @typedef {object} Character 见过的角色
  * @property {string} name
@@ -61,7 +62,7 @@ export function readParty(response, at) {
     place: String(deck.priority ?? ''),
     at,
     estimate: { strong: number(info.assumed_advantage_damage), even: number(info.assumed_normal_damage) },
-    effects: (info.effect_value_info ?? []).map(({ icon_img: icon, value, is_max: isMax }) => ({ icon: String(icon), value: number(value), isMax: isOn(isMax) })),
+    effects: (info.effect_value_info ?? []).map(({ icon_img: icon, value, is_max: isMax }) => ({ icon: String(icon), value: number(value), text: normalizeText(value), isMax: isOn(isMax) })),
     aura: { normal: number(normal), magna: number(magna) },
     members: [{ id: LEADER, name: LEADER_NAME }, ...partners.slice(0, FRONT_PARTNERS).filter(Boolean)],
     bench: partners.slice(FRONT_PARTNERS).filter(Boolean),
@@ -87,6 +88,10 @@ export const findParty = (parties, { members }) => findPartyOf(parties, members.
 
 /** 武器盘有没有变过，看这一串就知道。 @param {Party} party */
 export const fingerprint = ({ estimate, effects }) => [estimate.strong, estimate.even, ...effects.map(({ value }) => value)].join();
+
+/** 队员、武器、召唤石都一样的，算同一套。 @param {Party} party */
+export const lineupOf = ({ members, bench, gear, support }) =>
+  [...members, ...bench, ...gear.weapons, ...gear.summons, ...gear.subSummons, support].map((item) => item?.id ?? '').join();
 
 /** 主角的奥义倍率、攻击力随主手武器变，所以每支队伍分开记；其他角色在哪支队伍里都一样。 */
 export const traitsKey = (memberId, party) => (memberId === LEADER ? `${LEADER}:${party.id}` : memberId);

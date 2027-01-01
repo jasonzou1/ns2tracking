@@ -9,7 +9,7 @@ import { summarizeBattle } from '../../core/record/battles.js';
 import { battleAsText, describeDeed, describeStrike, describeTurn, RESULT_LABELS } from '../../core/record/describe.js';
 import { card, foldable, h, table } from '../dom.js';
 import { damageChart } from './battle-parts.js';
-import { button, choose, controls, copyButton, detail, downloadLink, facts, note, riskyButton, segments, titled, toggle, waiting } from './parts.js';
+import { button, choose, controls, copyButton, detail, downloadLink, facts, note, pictureButtons, riskyButton, segments, titled, toggle, waiting } from './parts.js';
 
 /* ---------- 一场战斗 ---------- */
 
@@ -64,7 +64,7 @@ function battleDetail(record, ui) {
       facts([['时间', formatMoment(record.at, ui.now)], ...factsOf(record, summary), record.result && ['结果', RESULT_LABELS[record.result]]].filter(Boolean)),
       record.rewards?.length > 0 && foldable(ui, 'rewards', `掉落 ${record.rewards.length} 种`, facts(record.rewards.map(({ name, count }) => [name, count]))),
       record.isReloaded && note('打的时候刷新过页面。刷新时还没返回的行动读不到，数字可能比实际少一点。'),
-      controls(copyButton('复制成文字', 'copy-battle', text), downloadLink('下载数据', 'download-battle', `battle-${record.raidId}.json`, () => JSON.stringify(record, null, 1)), riskyButton('删掉这场', 'remove-battle', () => {
+      controls(copyButton('复制成文字', 'copy-battle', text), pictureButtons(record.name), downloadLink('下载数据', 'download-battle', `battle-${record.raidId}.json`, () => JSON.stringify(record, null, 1)), riskyButton('删掉这场', 'remove-battle', () => {
         ui.edit('battles', 'remove', record.raidId);
         ui.set({ raidId: null });
       })),

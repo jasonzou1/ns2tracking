@@ -9,10 +9,12 @@ import { describe, it } from 'node:test';
 const ROOT = new URL('../', import.meta.url);
 const read = (path) => readFileSync(new URL(path, ROOT), 'utf8');
 const manifest = JSON.parse(read('manifest.json'));
+/** 画 SVG 一定要写的命名空间，只是个名字，浏览器不会去访问。 */
+const SVG_NAMESPACE = "'http://www.w3.org/2000/svg'";
 const sources = readdirSync(new URL('src/', ROOT), { recursive: true, withFileTypes: true })
   .filter((entry) => entry.isFile() && /\.(?:js|html)$/.test(entry.name))
   .map((entry) => `${entry.parentPath}/${entry.name}`)
-  .map((path) => ({ path: path.slice(path.lastIndexOf('/src/') + 1), code: readFileSync(path, 'utf8') }));
+  .map((path) => ({ path: path.slice(path.lastIndexOf('/src/') + 1), code: readFileSync(path, 'utf8').replace(SVG_NAMESPACE, '') }));
 
 const FORBIDDEN = {
   发起网络请求: /\bfetch\s*\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon|\bimportScripts\b|\$\.(?:ajax|get|post|getJSON)\b/,

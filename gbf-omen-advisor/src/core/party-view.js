@@ -1,0 +1,171 @@
+/**
+ * 把读到的队伍整理成看得懂的样子：每个人的养成、武器盘、加成的合计，还有两支队伍差在哪里。
+ */
+import { formatMoment } from './clock.js';
+import { effectLabel } from './damage/icons.js';
+import { formatCount } from './labels.js';
+import { lookupName } from './pages/names.js';
+
+/** 主手 1 把、其他 9 把，后面是追加的。 */
+const GRID_SIZE = 10;
+const weaponLabel = (slot) => (slot === 0 ? '主手' : slot < GRID_SIZE ? String(slot + 1) : `追加 ${slot - GRID_SIZE + 1}`);
+const summonLabel = (slot) => (slot === 0 ? '主召唤' : `副 ${slot}`);
+
+/** `12` → 第 1 组第 2 队 */
+export const placeLabel = (place) => (/^\d{2,}$/.test(place) ? `第 ${place.slice(0, -1)} 组第 ${place.slice(-1)} 队` : '');
+
+const awakeningOf = ({ awakening, awakeningName }) => awakeningName || (awakening > 0 ? `种类 ${awakening}` : '');
+
+/**
+ * @typedef {object} MemberView
+ * @property {string} id
+ * @property {string} name
+ * @property {'leader'|'front'|'bench'} role
+ * @property {string[]} tags
+ * @property {boolean[]} autos 每个技能全自动时放不放，没点开过详细页时是空的
+ * @property {{title: string, items: {name: string, value: string}[]}[]} details EX 强化、耳环、神器；主角是带的技能
+ * @property {number|null} at 详细页是什么时候看的
+ */
+
+const viewLeader = ({ id, name }, { leader }) => ({
+  id,
+  name,
+  role: 'leader',
+  tags: [leader.job].filter(Boolean),
+  autos: [],
+  details: leader.skills.length > 0 ? [{ title: '带的技能', items: leader.skills.map((skill) => ({ name: skill.name, value: '' })) }] : [],
+  at: null,
+});
+
+/** 觉醒和指环在编队页上就有，详细页看得更早的以编队页为准。 */
+function viewPartner(partner, role, characters) {
+  const own = characters[partner.own];
+  const artifact = own?.artifact.map(({ name, level, value }) => ({ name: `${name} Lv${level}`, value })) ?? [];
+  return {
+    id: partner.id,
+    name: partner.name,
+    role,
+    tags: [partner.element, partner.awakening && `${partner.awakening}觉醒`, partner.hasRing && '久远的指环'].filter(Boolean),
+    autos: own?.skills.map(({ isAuto }) => isAuto) ?? [],
+    details: [...(own?.bonuses ?? []), ...(artifact.length > 0 ? [{ title: '神器', items: artifact }] : [])],
+    at: own?.at ?? null,
+  };
+}
+
+const viewWeapon = (weapon, slot) =>
+  weapon && {
+    label: weaponLabel(slot),
+    name: weapon.name,
+    element: weapon.element,
+    level: weapon.level,
+    notes: [weapon.key, awakeningOf(weapon) && `觉醒：${awakeningOf(weapon)}`, weapon.odiant && '禁祸'].filter(Boolean),
+    skills: weapon.skills.map(({ name, text }) => ({ name, text })),
+  };
+
+/** @param {import('./party.js').Party} party @param {Record<string, string>} icons 见 readEffects */
+export const viewTotals = ({ effects }, icons) => effects.map(({ icon, value, text, isMax }) => ({ icon, label: effectLabel(icon, icons), value, text: text || String(value), isMax }));
+
+/**
+ * @param {import('./party.js').Party} party
+ * @param {{characters?: Record<string, import('./pages/characters.js').OwnCharacter>, names: typeof import('./pages/names.js').names.initial, icons?: Record<string, string>}} known
+ */
+export function viewParty(party, { characters = {}, names, icons = {} }) {
+  const { members, bench, gear, support, estimate, aura } = party;
+  const [leader, ...front] = members;
+  const summon = (item, label) => item && { label, name: item.name || lookupName(names, 'summon', item.id) || `召唤石 ${item.id}`, isQuick: item.isQuick ?? false };
+  return {
+    id: party.id,
+    name: party.name,
+    place: placeLabel(party.place),
+    at: party.at,
+    estimate,
+    aura,
+    members: [viewLeader(leader, gear), ...front.map((partner) => viewPartner(partner, 'front', characters)), ...bench.map((partner) => viewPartner(partner, 'bench', characters))],
+    weapons: gear.weapons.map(viewWeapon).filter(Boolean),
+    summons: [...gear.summons.map((item, i) => summon(item, summonLabel(i))), ...gear.subSummons.map((item, i) => summon(item, `只算数值 ${i + 1}`)), summon(support, '好友')].filter(Boolean),
+    totals: viewTotals(party, icons),
+  };
+}
+
+const weaponText = ({ name, level, notes }) => `${name}${level ? ` Lv${level}` : ''}${notes.length > 0 ? `（${notes.join('，')}）` : ''}`;
+
+/** 写成文字，方便贴到别处。 @param {ReturnType<typeof viewParty>} view */
+export function partyAsText({ name, place, estimate, members, weapons, summons, totals }) {
+  const people = (list) => list.map((member) => `${member.name}${member.tags.length > 0 ? `（${member.tags.join('，')}）` : ''}`).join('、');
+  const lines = [
+    [`${name}${place && `（${place}）`}`],
+    ['预测伤害', estimate.strong > 0 && `对有利属性 ${formatCount(estimate.strong)}，对普通属性 ${formatCount(estimate.even)}`],
+    ['前排', people(members.filter(({ role }) => role !== 'bench'))],
+    ['主角的技能', members[0].details.flatMap(({ items }) => items.map((item) => item.name)).join('、')],
+    ['后备', people(members.filter(({ role }) => role === 'bench'))],
+    ['武器', weapons.map((weapon) => `${weapon.label} ${weaponText(weapon)}`).join('、')],
+    ['召唤石', summons.map((summon) => `${summon.label} ${summon.name}`).join('、')],
+    ['合计', totals.map(({ label, text }) => `${label} ${text}`).join('、')],
+  ];
+  return lines.filter(([, content]) => content !== '' && content !== false).map((line) => line.join('：')).join('\n');
+}
+
+/* ---------- 比较 ---------- */
+
+/**
+ * 能拿来比较的：看过的队伍、每支队伍上一次改动之前的样子、自己存下来的。
+ * @param {import('./party.js').Party[]} parties
+ * @param {typeof import('./pages/snapshots.js').snapshots.initial} snapshots
+ */
+export const comparables = (parties, snapshots, now) =>
+  [
+    ...parties.flatMap((party) => [
+      { key: `now:${party.id}`, label: party.name, party },
+      party.before && { key: `before:${party.id}`, label: `${party.before.name}（改之前）`, party: party.before },
+    ]),
+    ...snapshots.map(({ key, at, party }) => ({ key: `saved:${key}`, label: `${party.name}（${formatMoment(at, now)} 存的）`, party })),
+  ].filter((choice) => choice?.party.gear);
+
+/** 没选过时比哪两个：刚改过的和改之前的，没有改过的就拿最近看过的两支。 @param {ReturnType<typeof comparables>} choices @returns {[string, string]|null} */
+export function usualPair(choices) {
+  if (choices.length < 2) return null;
+  const [latest, ...others] = choices;
+  return [(others.find(({ key }) => key === latest.key.replace('now:', 'before:')) ?? others[0]).key, latest.key];
+}
+
+/** 换下了什么、换上了什么。同样的有好几个时按个数算。 */
+function swaps(before, after) {
+  const countIn = (list) => list.reduce((counts, name) => counts.set(name, (counts.get(name) ?? 0) + 1), new Map());
+  const [had, has] = [countIn(before), countIn(after)];
+  const extra = (from, other) => [...from].map(([name, count]) => ({ name, count: count - (other.get(name) ?? 0) })).filter(({ count }) => count > 0);
+  return { removed: extra(had, has), added: extra(has, had) };
+}
+
+const difference = (label, before, after, more = {}) => ({ label, before, after, diff: Math.round((after - before) * 100) / 100, ...more });
+
+/** 两边都写成同一种单位；只有一边有的，另一边是 0。 */
+function compareTotals(before, after) {
+  const labels = [...new Set([...before, ...after].map(({ icon }) => icon))];
+  return labels
+    .map((icon) => {
+      const [old, now] = [before, after].map((list) => list.find((item) => item.icon === icon));
+      const { label, text } = now ?? old;
+      return { ...difference(label, old?.value ?? 0, now?.value ?? 0), unit: text.endsWith('%') ? '%' : '', isMax: now?.isMax ?? false };
+    })
+    .sort((a, b) => Number(b.diff !== 0) - Number(a.diff !== 0));
+}
+
+/**
+ * @param {import('./party.js').Party} before
+ * @param {import('./party.js').Party} after
+ * @param {Parameters<typeof viewParty>[1]} known
+ */
+export function compareParties(before, after, known) {
+  const [old, now] = [viewParty(before, known), viewParty(after, known)];
+  const changesOf = (pick) => swaps(pick(old), pick(now));
+  return {
+    estimate: [difference('对有利属性', before.estimate.strong, after.estimate.strong), difference('对普通属性', before.estimate.even, after.estimate.even)],
+    totals: compareTotals(old.totals, now.totals),
+    swaps: [
+      { label: '武器', ...changesOf(({ weapons }) => weapons.map(weaponText)) },
+      { label: '召唤石', ...changesOf(({ summons }) => summons.map(({ name }) => name)) },
+      { label: '队员', ...changesOf(({ members }) => members.map(({ name }) => name)) },
+      { label: '主角的技能', ...changesOf(({ members: [leader] }) => leader.details.flatMap(({ items }) => items.map(({ name }) => name))) },
+    ].filter(({ removed, added }) => removed.length + added.length > 0),
+  };
+}

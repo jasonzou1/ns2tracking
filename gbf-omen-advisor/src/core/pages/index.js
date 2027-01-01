@@ -26,6 +26,7 @@ import { profile } from './profile.js';
 import { quests } from './quests.js';
 import { raids, skips } from './raids.js';
 import { outline } from './shape.js';
+import { snapshots } from './snapshots.js';
 import { wallet } from './wallet.js';
 import { war } from './war.js';
 import { weapons } from './weapons.js';
@@ -54,7 +55,7 @@ export const STORES = {
   // 主页、抽卡、活动
   wallet, points, goals, daily, raids, skips, expedition, elixirs, events, war, gacha, profile,
   // 编队、神器、武器、肉鸽
-  parties, characters, loadouts, artifacts, weapons, dungeon,
+  parties, snapshots, characters, loadouts, artifacts, weapons, dungeon,
   // 战斗
   room, battles, drops, players, pins,
   // 别的页面要用来对上号的

@@ -3,13 +3,27 @@
  */
 import { LEVELS } from '../core/levels.js';
 
+/** SVG 的命名空间，只是一个名字，不会去访问。 */
+const SVG = 'http://www.w3.org/2000/svg';
+
+function put(element, children) {
+  element.append(...children.flat(Infinity).filter((child) => child !== null && child !== undefined && child !== false && child !== ''));
+  return element;
+}
+
 /** 创建元素。文字都作为文本节点插入，游戏文本里的标签不会被当成 HTML。 */
 export function h(tag, props, ...children) {
   const { dataset, ...rest } = props;
   const element = Object.assign(document.createElement(tag), rest);
   Object.assign(element.dataset, dataset);
-  element.append(...children.flat().filter((child) => child !== null && child !== undefined && child !== false && child !== ''));
-  return element;
+  return put(element, children);
+}
+
+/** 创建 SVG 里的元素，第二个参数是属性。 */
+export function svg(tag, attributes, ...children) {
+  const element = document.createElementNS(SVG, tag);
+  for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+  return put(element, children);
 }
 
 export const card = (className, ...children) => h('section', { className: `card ${className}` }, ...children);

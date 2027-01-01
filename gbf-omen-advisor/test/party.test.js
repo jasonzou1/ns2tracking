@@ -14,7 +14,7 @@ describe('读编队页', () => {
       place: '3',
       at: 5,
       estimate: { strong: 224_717, even: 165_581 },
-      effects: [{ icon: 'a.png', value: 300, isMax: false }, { icon: 'b.png', value: 10, isMax: false }],
+      effects: [{ icon: 'a.png', value: 300, text: '300%', isMax: false }, { icon: 'b.png', value: 10, text: '10%', isMax: false }],
       aura: { normal: 0, magna: 280 },
       members: [{ id: 'leader', name: '主角' }, partner('3040000001', '剣士'), partner('3040000002', '魔法使い'), partner('3040000003', '射手')],
       bench: [partner('3040000004', '控え')],
@@ -27,7 +27,7 @@ describe('读编队页', () => {
     const edited = { ...deckResponse().deck.pc.damage_info, assumed_normal_damage: 1, effect_value_info: [{ icon_img: 'c.png', value: '100,000' }] };
     const party = readParty(deckResponse({ edited }), 1);
     assert.equal(party.estimate.even, 1);
-    assert.deepEqual(party.effects, [{ icon: 'c.png', value: 100_000, isMax: false }]);
+    assert.deepEqual(party.effects, [{ icon: 'c.png', value: 100_000, text: '100,000', isMax: false }]);
   });
 
   it('认不出的数据当作没有，不会报错', () => {

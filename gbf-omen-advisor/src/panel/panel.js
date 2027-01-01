@@ -4,12 +4,18 @@
 import { openCalculator } from './calculator/index.js';
 import { h, replaceContent } from './dom.js';
 import { openNoticeBar } from './notice-bar.js';
+import { artifacts } from './pages/artifacts.js';
+import { dungeon } from './pages/dungeon.js';
+import { gacha } from './pages/gacha.js';
 import { history } from './pages/history.js';
 import { home } from './pages/home.js';
 import { createHost } from './pages/host.js';
+import { party } from './pages/party.js';
 import { players } from './pages/players.js';
 import { settings } from './pages/settings.js';
 import { status } from './pages/status.js';
+import { war } from './pages/war.js';
+import { weapons } from './pages/weapons.js';
 import { renderView } from './render.js';
 
 const send = (message) => chrome.runtime.sendMessage(message);
@@ -36,8 +42,14 @@ const TABS = [
   { id: 'status', label: '战况', title: '这一场打得怎么样、敌我身上的状态、房间里的人', page: status },
   { id: 'history', label: '记录', title: '打过的战斗、掉落统计', page: history },
   { id: 'calculator', label: '计算', title: '伤害计算', root: calculator, open: () => openCalculator(calculator) },
+  { id: 'party', label: '编队', title: '看过的队伍、两支队伍比较、打过的配置', page: party },
   { id: 'home', label: '主页', title: '资源、点数、今天打了什么、活动', page: home },
-  { id: 'players', label: '玩家', title: '标记过的玩家', page: players },
+  { id: 'artifacts', label: '神器', title: '哪些神器值得留、哪些可以清理', page: artifacts },
+  { id: 'weapons', label: '武器', title: '武器列表里的禁祸武器', page: weapons },
+  { id: 'dungeon', label: '肉鸽', title: '沙盒迷宫的地图和导本', page: dungeon },
+  { id: 'gacha', label: '抽卡', title: '卡池的概率、抽卡记录、模拟', page: gacha },
+  { id: 'war', label: '团战', title: '古战场接战的比分和预测', page: war },
+  { id: 'players', label: '玩家', title: '自己的友招、标记过的玩家', page: players },
   { id: 'settings', label: '设置', title: '提醒、主页怎么排、数据与诊断', page: settings },
 ];
 

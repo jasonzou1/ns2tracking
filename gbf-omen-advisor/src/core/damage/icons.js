@@ -5,7 +5,7 @@
  * 已经在实际的编队页上见过：might、stamina、e_atk、da_rate、ta_rate、windoptimus、hp、turn_dmg。
  * 其余的写法是按同样的规律推测的。
  */
-import { combine, IRRELEVANT } from './bonuses.js';
+import { BONUSES, combine, IRRELEVANT } from './bonuses.js';
 
 /**
  * 攻刃、浑身、背水后面的数字是技能的种类。哪个数字是哪一类是推测的：全是神石武器的盘里只有 01、03、04，
@@ -42,6 +42,18 @@ const WORDS = [
   ['\\w*optimus|\\w*magna|hp|def|heal|turn_dmg|debuff|resist', IRRELEVANT],
 ].map(([words, key]) => [new RegExp(`^(?:${words})`), key]);
 
+/** 和伤害无关的合计叫什么，只用来显示。从上往下找第一个符合的。 */
+const OTHER_LABELS = [
+  ['\\w*optimus', '神石加护'],
+  ['\\w*magna', '方阵加护'],
+  ['hp', 'HP'],
+  ['def', '防御'],
+  ['heal', '回复性能'],
+  ['turn_dmg', '回合伤害'],
+  ['debuff_res|resist', '弱体耐性'],
+  ['debuff', '弱体成功率'],
+].map(([words, label]) => [new RegExp(`^(?:${words})`), label]);
+
 /** `…/01_icon_might_03.png` → `might_03` */
 export const iconName = (icon) => icon.split('/').at(-1).replace(/\.\w+$/, '').replace(/^\d+_icon_/, '').toLowerCase();
 
@@ -72,4 +84,12 @@ export function readEffects(effects, icons) {
     else if (key !== IRRELEVANT) weapons = combine(weapons, { [key]: value });
   }
   return { weapons, unknown };
+}
+
+/** 这项合计叫什么。认不出来的写图标的文件名，方便和游戏里对照。 @param {string} icon @param {Record<string, string>} icons 见 readEffects */
+export function effectLabel(icon, icons) {
+  const key = icons[icon] ?? recognizeIcon(icon);
+  if (key && key !== IRRELEVANT) return BONUSES[key].label;
+  const name = iconName(icon);
+  return OTHER_LABELS.find(([words]) => words.test(name))?.[1] ?? name;
 }

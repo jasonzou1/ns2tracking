@@ -1,13 +1,20 @@
 /**
  * 编队页上看过的队伍，最近看过的在前。
  */
-import { readParty, rememberParty } from '../party.js';
+import { fingerprint, lineupOf, readParty, rememberParty } from '../party.js';
 import { dig } from './read.js';
 
 /** 记下这支队伍用哪个好友召唤石。 */
 function setSupport(state, place, id, image) {
   const support = id && image ? { id: String(id), image: String(image) } : null;
   return state.some((party) => party.place === place) ? state.map((party) => (party.place === place ? { ...party, support } : party)) : state;
+}
+
+const isSame = (one, other) => fingerprint(one) === fingerprint(other) && lineupOf(one) === lineupOf({ ...other, support: one.support });
+
+/** 改过的话，留着改之前的样子，方便比较。 */
+function beforeOf({ before = null, ...known }, party) {
+  return isSame(known, party) ? before : known;
 }
 
 export const parties = {
@@ -20,7 +27,8 @@ export const parties = {
         miss('编队');
         return state;
       }
-      return rememberParty(state, { ...party, support: state.find(({ id }) => id === party.id)?.support ?? null });
+      const known = state.find(({ id }) => id === party.id);
+      return rememberParty(state, { ...party, support: known?.support ?? null, before: known?.gear ? beforeOf(known, party) : null });
     },
     /** 伤害试算的设置。打开时在返回的数据里，保存时在请求里。 */
     deckSetting(state, { path, request, response }) {

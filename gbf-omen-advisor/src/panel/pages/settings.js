@@ -36,6 +36,12 @@ function reportsCard(reports, { now }) {
   );
 }
 
+/** 和游戏并排放，或者放到另一个屏幕上。 */
+const openWindow = () => chrome.windows.create({ url: chrome.runtime.getURL('src/panel/index.html'), type: 'popup', width: 440, height: 960 });
+
+const windowCard = ({ now }) =>
+  titled('在单独的窗口里打开', null, now, detail('不想用侧边栏，或者想把面板拉宽、放到另一个屏幕上时用。两边可以同时开着。'), controls(button('打开新窗口', 'open-window', openWindow)));
+
 function dataCard({ now, send, set, local }) {
   return titled(
     '数据与诊断',
@@ -55,5 +61,5 @@ export const settings = {
   id: 'settings',
   keys: ['layout', 'notices', 'quests', REPORTS_KEY],
   live: ['state'],
-  render: (data, ui) => [reportsCard(data[REPORTS_KEY], ui), noticeCard(data, ui), homeCard(data, ui), dataCard(ui)],
+  render: (data, ui) => [reportsCard(data[REPORTS_KEY], ui), noticeCard(data, ui), homeCard(data, ui), windowCard(ui), dataCard(ui)],
 };

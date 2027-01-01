@@ -241,3 +241,323 @@ li small,
 .meters + .detail {
   margin-top: 6px;
 }
+
+/* ---------- 编队 ---------- */
+
+.card > table,
+.card > details {
+  margin-top: 8px;
+}
+
+/* 展开的内容占一整行 */
+.rows li > details {
+  flex: 1 0 100%;
+}
+
+/* 格子、属性、等级不用占地方，武器的名字放得下就不换行 */
+.grid-weapons th:first-child,
+.grid-weapons :is(th, td):nth-child(n + 3) {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.grid-weapons td:nth-child(2),
+.grid-weapons thead th:nth-child(2) {
+  text-align: left;
+}
+
+.grid-weapons tbody tr > * {
+  vertical-align: top;
+}
+
+.skills {
+  margin-top: 2px;
+}
+
+.skills dt {
+  margin-top: 4px;
+}
+
+.skills dd {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: 3em 1fr;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.line {
+  display: block;
+}
+
+/* ---------- 神器 ---------- */
+
+.artifacts > li {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.artifact .rows {
+  margin-top: 4px;
+}
+
+.artifact .title > :last-child:not(:first-child) {
+  flex: none;
+}
+
+.artifact .rows li {
+  padding: 3px 0;
+}
+
+textarea {
+  width: 100%;
+  margin-top: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+}
+
+.segments button[aria-pressed='true'] {
+  font-weight: 600;
+}
+
+/* ---------- 禁祸武器 ---------- */
+
+.weapon-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  margin-top: 10px;
+}
+
+.cell {
+  min-height: 44px;
+  padding: 5px 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.cell.found {
+  border-color: var(--accent);
+}
+
+.cell.empty {
+  border-style: dashed;
+  opacity: 0.5;
+}
+
+/* ---------- 肉鸽 ---------- */
+
+.dungeon-map {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+}
+
+.dungeon-map .edges line {
+  stroke: var(--line);
+  stroke-width: 10;
+}
+
+.node circle {
+  fill: var(--bg);
+  stroke: var(--muted);
+  stroke-width: 6;
+}
+
+.node text {
+  fill: var(--text);
+  text-anchor: middle;
+}
+
+.node.fight circle {
+  stroke: var(--accent);
+}
+
+.node.cleared circle {
+  fill: var(--line);
+  stroke: none;
+}
+
+.node.off {
+  opacity: 0.35;
+}
+
+.node.current {
+  opacity: 1;
+}
+
+.node.picked circle {
+  fill: var(--accent);
+  stroke: var(--accent);
+}
+
+.node.picked text {
+  fill: var(--surface);
+}
+
+.dungeon-map .node .here {
+  fill: none;
+  stroke: var(--bad);
+  stroke-width: 12;
+}
+
+.chips + .detail,
+.detail + .segments {
+  margin-top: 8px;
+}
+
+.tag {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  font-size: 12px;
+}
+
+/* ---------- 折线图 ---------- */
+
+.chart {
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  margin: 10px 0 0;
+}
+
+@media (prefers-color-scheme: dark) {
+  .chart {
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
+  }
+}
+
+.series-1 {
+  --series: var(--series-1);
+}
+
+.series-2 {
+  --series: var(--series-2);
+}
+
+.series-3 {
+  --series: var(--series-3);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.key {
+  display: inline-block;
+  width: 14px;
+  height: 0;
+  margin-right: 6px;
+  border-top: 2px solid var(--series);
+  vertical-align: middle;
+}
+
+.legend .key {
+  margin: 0;
+}
+
+.key.forecast {
+  border-top: 2px dashed var(--muted);
+}
+
+.plot {
+  position: relative;
+}
+
+.plot svg {
+  display: block;
+  width: 100%;
+  touch-action: pan-y;
+}
+
+.plot text {
+  fill: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.plot .y-label {
+  text-anchor: end;
+}
+
+.plot .x-label {
+  text-anchor: middle;
+}
+
+.plot .name {
+  fill: var(--text);
+}
+
+.plot .grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.plot .line {
+  fill: none;
+  stroke: var(--series);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.plot .line.forecast {
+  stroke-dasharray: 2 5;
+}
+
+.plot .crosshair {
+  stroke: var(--muted);
+  stroke-width: 1;
+}
+
+/* 圆点外面留一圈底色，叠在线上也看得清 */
+.plot .dot {
+  fill: var(--series);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+
+.tooltip {
+  position: absolute;
+  top: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+/* ---------- 画成图片的时候 ---------- */
+
+.posing :is(button, select, textarea, .controls, .segments, .note, .tooltip, .focus, details:not([open])) {
+  display: none;
+}
