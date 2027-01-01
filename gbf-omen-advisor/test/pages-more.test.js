@@ -170,6 +170,14 @@ describe('自己的资料页', () => {
     assert.deepEqual(viewSupports(profile).map(({ label, items }) => [label, items.length]), [['自由', 1], ['火', 2]]);
     assert.equal(supportsAsText(profile), '自由：Lv250 自由石\n火：Lv200 火石、Lv100 火石二');
   });
+
+  it('友招另外加载的，只看自己的', () => {
+    const shell = { ...page, response: contentPage('<span class="txt-user-name">我</span><script type="text/template" id="tpl-summon"><div class="lis-summon"><%= name %></div></script>') };
+    const list = (path, name) => ({ endpoint: 'supportSummons', path, response: contentPage(summon('00', name)) });
+    const data = browse([shell, list('/profile/summon_list/99999', '别人的石头'), list('/profile/summon_list/12345/1', 'Lv250 自由石')]);
+    assert.deepEqual(data.profile.supports.map(({ name }) => name), ['Lv250 自由石']);
+    assert.deepEqual(data.pageReports.profile.shape.templates['#tpl-summon'], ['div.lis-summon', '<%name%>']);
+  });
 });
 
 /* ---------- 肉鸽 ---------- */

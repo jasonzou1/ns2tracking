@@ -423,6 +423,7 @@ export function buildView(context) {
   const ahead = planAhead(context, upcomingOmens(context, matches, ownLoss));
   const omens = state.omens.map((omen) => assess(context, matches[omen.pos], evaluateOmen(omen, context)));
   const decision = omens.length > 0 ? decide(context, omens, ahead) : null;
+  const plan = decision?.action === 'endure' ? null : decision?.solution.plan;
   return {
     ...view,
     omens: omens.map((omen) => viewOmen(context, omen)),
@@ -430,7 +431,7 @@ export function buildView(context) {
     danger: decision && willFire(decision) ? null : viewDanger(forecastNormalTurn(state, context.statusNames ?? {})),
     outlook: decision && viewPlanOutlook(context, omens, decision, ahead),
     attack: viewAttack(context, attack, ahead),
-    upcoming: viewUpcoming(state, ahead),
+    upcoming: viewUpcoming(state, ahead, new Set(plan?.keys)),
     guides: matches.flatMap((found, pos) => (found && state.bosses[pos].alive ? viewGuide(context, found) : [])),
   };
 }

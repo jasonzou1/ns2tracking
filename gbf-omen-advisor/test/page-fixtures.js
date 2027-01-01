@@ -27,14 +27,20 @@ export const missingIn = ({ pageReports }) => Object.fromEntries(Object.entries(
 const pendant = (daily, weekly, extra, total) => ({ article: { number: String(total), limit: '10000' }, limit_info: { 10100: { data: { daily: { get_number: daily, get_limit: 800 }, weekly: { get_number: weekly, get_limit: 3200 } } }, ...extra } });
 const weekly = (count, limit) => ({ data: { weekly: { get_number: String(count), get_limit: String(limit) } } });
 
-export const mypage = (html = '') => ({
-  ...contentPage(
-    `<div class="prt-arcarum-passport-box">12/12</div><div class="prt-arcarum-point-box">3,400/10,000</div>
-     <div class="prt-artifact-dropcount-info-box"><span>5</span>/<span>10</span></div><div class="prt-follow-point-box">150/999</div>
-     <script type="text/template" id="tpl-pop-arcarum-point-detail"><p class="txt-point-num">1,000/3,000</p></script>
+/** 转世、FP、神器掉落的那几格。 */
+export const POINT_BOXES = `<div class="prt-arcarum-passport-box">12/12</div><div class="prt-arcarum-point-box">3,400/10,000</div>
+  <div class="prt-artifact-dropcount-info-box"><span>5</span>/<span>10</span></div><div class="prt-follow-point-box">150/999</div>`;
+
+/** 首页和资料页都有的点数。 @param {string} boxes 每一格写在哪里 */
+export const pointsPage = (boxes, html = '') =>
+  contentPage(
+    `${boxes}<script type="text/template" id="tpl-pop-arcarum-point-detail"><p class="txt-point-num">1,000/3,000</p></script>
      <script type="text/template" id="tpl-pop-follow-point-detail"><p class="txt-point-num">20/100</p></script>${html}`,
     { mbp_limit_info: { 92001: pendant('100', '1500', { 20100: weekly(30, 50), 20200: weekly(100, 100) }, 9000), 92002: pendant(0, '400', { 20300: weekly(0, 200) }, 2000) } },
-  ),
+  );
+
+export const mypage = (html = '') => ({
+  ...pointsPage(POINT_BOXES, html),
   display_list: { '10_1': { image: 'article/1', name: '青い水晶', number: '40', registration_number: '100' } },
 });
 

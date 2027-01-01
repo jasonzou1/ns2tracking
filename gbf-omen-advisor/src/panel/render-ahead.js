@@ -6,7 +6,7 @@ import { card, foldable, h, levelPicker, levelTag, withOriginal } from './dom.js
 /* ---------- 接下来的预兆 ---------- */
 
 /** 不能解除的没有重要程度，它的伤害一定会受到。 */
-function renderUpcomingOmen({ names, level, needs, hurt, readiness, keep, record }) {
+function renderUpcomingOmen({ names, level, needs, hurt, readiness, keep, spent, record }) {
   return h(
     'li',
     {},
@@ -19,6 +19,7 @@ function renderUpcomingOmen({ names, level, needs, hurt, readiness, keep, record
     h('p', { className: 'needs' }, needs),
     hurt.length > 0 && h('p', { className: 'muted' }, `${level ? '不解除' : '伤害'}：${hurt.join(' + ')}`),
     keep.length > 0 && h('p', { className: 'keep' }, `先留着：${keep.join('、')}`),
+    spent.length > 0 && h('p', { className: 'muted' }, `这回合要用掉${spent.join('、')}，到时候可能还没转好`),
     readiness && h('p', { className: 'muted' }, readiness),
     record && h('p', { className: 'muted' }, `打过的记录：解除 ${record.cancelled} 次，失败 ${record.fired} 次`),
   );

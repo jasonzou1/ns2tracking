@@ -145,8 +145,9 @@ function describeKeep(state, { key, pos, item }) {
   return `${pos === null ? '召唤' : state.members[item.member].name}「${item.name}」`;
 }
 
-function viewUpcomingOmen(state, omen) {
+function viewUpcomingOmen(state, omen, using) {
   const { guide, entry, variants, verdict, keep, needsCharge, hurt } = omen;
+  const describe = (candidates) => candidates.map((candidate) => describeKeep(state, candidate));
   return {
     names: [{ name: guide?.zh ?? entry.name, original: guide ? (entry?.name ?? guide.names[0]) : '' }],
     level: verdict === 'uncancellable' ? null : viewLevel(omen),
@@ -154,7 +155,8 @@ function viewUpcomingOmen(state, omen) {
     hurt: hurt.map(describeHurt),
     record: entry && entry.cancelled + entry.fired > 0 ? { cancelled: entry.cancelled, fired: entry.fired } : null,
     readiness: describeReadiness(omen),
-    keep: [...keep.map((candidate) => describeKeep(state, candidate)), ...(needsCharge ? ['奥义槽'] : [])],
+    keep: [...describe(keep.filter(({ key }) => !using.has(key))), ...(needsCharge ? ['奥义槽'] : [])],
+    spent: describe(keep.filter(({ key }) => using.has(key))),
   };
 }
 
@@ -178,13 +180,16 @@ function pickSoonest(ahead) {
   return nextLine ? [...soonest, nextLine] : soonest;
 }
 
-/** @param {ReturnType<import('./strategy.js').planAhead>} ahead */
-export function viewUpcoming(state, ahead) {
+/**
+ * @param {ReturnType<import('./strategy.js').planAhead>} ahead
+ * @param {Set<string>} using 这回合的方案要用掉的行动，不能再说留着
+ */
+export function viewUpcoming(state, ahead, using) {
   return pickSoonest(ahead).map((group) => ({
     wait: describeWait(group),
     trigger: describeMoment(group, group.omens),
     boss: state.bosses.length > 1 ? state.bosses[group.pos].name : '',
-    omens: mergeAlike(group.omens.map((omen) => viewUpcomingOmen(state, omen))),
+    omens: mergeAlike(group.omens.map((omen) => viewUpcomingOmen(state, omen, using))),
   }));
 }
 

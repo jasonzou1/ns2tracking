@@ -1,7 +1,7 @@
 /**
  * 主页的每张卡片。返回 null 表示还没读到资料。
  */
-import { formatLeft, formatMoment } from '../../core/clock.js';
+import { formatAgo, formatLeft, formatMoment } from '../../core/clock.js';
 import { formatCount } from '../../core/labels.js';
 import { viewDaily } from '../../core/pages/daily.js';
 import { ELIXIRS, elixirsAsText, viewElixirs } from '../../core/pages/elixirs.js';
@@ -40,7 +40,15 @@ function walletCard({ wallet }, { now, edit }) {
 function pointsCard({ points }, { now }) {
   const view = viewPoints(points);
   if (!view) return null;
-  return titled('点数', view.at, now, meters(view.rows.flatMap(({ label, parts }) => parts.map((part) => ({ ...part, label: `${label} ${part.label}` })))));
+  const { at, rows, unread, older } = view;
+  return titled(
+    '点数',
+    at,
+    now,
+    meters(rows.flatMap(({ label, parts }) => parts.map((part) => ({ ...part, label: `${label} ${part.label}` })))),
+    older.length > 0 && note(`${older.join('、')}是${formatAgo(Math.min(...rows.map((row) => row.at)), now)}读到的，打开自己的资料页会更新。`),
+    unread.length > 0 && note(`${unread.join('、')}要打开一次自己的资料页才能读到。`),
+  );
 }
 
 function goalsCard({ goals }, { now }) {

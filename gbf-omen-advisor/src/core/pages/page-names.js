@@ -28,6 +28,7 @@ export const PAGE_NAMES = {
   artifactUsage: '神器技能的使用率',
   mypage: '首页',
   profile: '自己的资料页',
+  supportSummons: '资料页的友招',
   displayItems: '登记想要的道具',
   recoveryItems: '回复道具',
   gachaList: '抽卡',

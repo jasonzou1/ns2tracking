@@ -60,6 +60,7 @@
     mypage: /\/user\/content\/index/,
     /** 只认自己的资料页：地址里的编号和自己的账号一样。 */
     profile: /\/profile\/content\/index\/(\d+)\?(?:.*&)?uid=\1(?:&|$)/,
+    supportSummons: /\/profile\/(?!content\/)[^?]*summon/,
     displayItems: /\/item\/[a-z]+_display_select_item/,
     recoveryItems: /\/item\/recovery_and_evolution_list_by_filter_mode/,
     gachaList: /\/gacha\/list/,

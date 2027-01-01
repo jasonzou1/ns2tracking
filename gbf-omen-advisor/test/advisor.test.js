@@ -152,6 +152,15 @@ describe('面板内容', () => {
     assert.equal(next.upcoming.length, 1, '换一场打同一个敌人仍然记得');
   });
 
+  it('现在的方案要用掉的，不再说先留着', () => {
+    const session = createSession();
+    session.start(['敵の強化効果を1つ消去']);
+    session.attack([attack(0, 1), bossTurn], { turn: 6, omens: [] });
+    const { plan, upcoming } = session.start(['敵の強化効果を1つ消去'], { turn: 7, ...bossWith({ names: ['試練の竜'], hpMax: 1e9, hp: 60, ct: 0, ctMax: 1 }) });
+    assert.deepEqual(plan.steps.map(({ name }) => name).slice(0, 1), ['解呪']);
+    assert.deepEqual([upcoming[0].omens[0].keep, upcoming[0].omens[0].spent], [[], ['術士「解呪」']]);
+  });
+
   it('离下一个预兆还远、CD 转得过来的技能不用留', () => {
     const session = createSession();
     const boss = (ct) => bossWith({ names: ['試練の竜'], hpMax: 1e9, hp: 60, ct, ctMax: 6 });

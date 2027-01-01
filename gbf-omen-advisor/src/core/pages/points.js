@@ -1,5 +1,5 @@
 /**
- * 有上限的点数：武勋、荣誉、FP、转世、神器掉落。打开游戏首页时更新，战斗结算时顺便更新一部分。
+ * 有上限的点数：武勋、荣誉、FP、转世、神器掉落。打开游戏首页或自己的资料页时更新，战斗结算时顺便更新一部分。
  */
 import { find, parseTemplate, textOf } from './html.js';
 import { dig, pageOf, quotaIn, toQuota } from './read.js';
@@ -32,76 +32,100 @@ const ROWS = [
 /** 数量写成 `get_number`、`get_limit` 或者 `number`、`limit`。 */
 const quotaOf = (part) => part && toQuota(part.get_number ?? part.number, part.get_limit ?? part.limit);
 
-function readPendants(info, miss) {
-  const read = ([group, parts]) => {
-    const quotas = parts.map(({ key, at }) => [key, quotaOf(dig(info, ...at))]);
-    if (quotas.some(([, quota]) => !quota)) miss(`点数（${group}）`);
-    return [group, Object.fromEntries(quotas.filter(([, quota]) => quota))];
+/** 首页把这几项放在展开「状态」时才用的模板里。 */
+const BOARD = '#tpl-status-board-accordion';
+/** 每周的数字在弹窗里。 */
+const POPUPS = { arcarum: '#tpl-pop-arcarum-point-detail', follow: '#tpl-pop-follow-point-detail' };
+/** 写在 HTML 里的几项：哪一组的哪一项在哪个元素里。 */
+const BOXES = [
+  { group: 'arcarum', part: 'passport', selector: '.prt-arcarum-passport-box' },
+  { group: 'arcarum', part: 'weekly', selector: '.txt-point-num', template: POPUPS.arcarum },
+  { group: 'arcarum', part: 'total', selector: '.prt-arcarum-point-box' },
+  { group: 'follow', part: 'weekly', selector: '.txt-point-num', template: POPUPS.follow },
+  { group: 'follow', part: 'total', selector: '.prt-follow-point-box' },
+  { group: 'artifact', part: 'today', selector: '.prt-artifact-dropcount-info-box' },
+];
+
+/** 读到的每一项，没读到的是 null。 @typedef {{group: string, part: string, quota: import('./read.js').Quota|null, template?: string}} Reading */
+
+/** @returns {Reading[]} */
+const readPendants = (info) => Object.entries(PENDANTS).flatMap(([group, parts]) => parts.map(({ key, at }) => ({ group, part: key, quota: quotaOf(dig(info, ...at)) ?? null })));
+
+/** @returns {Reading[]} */
+function readBoxes(page) {
+  const templates = Object.fromEntries([BOARD, ...Object.values(POPUPS)].map((id) => [id, parseTemplate(find(page, id))]));
+  const quotaAt = (root, selector) => {
+    const text = textOf(find(root, selector));
+    // 模板里没填数字、只写着变量名的不算。
+    return text.includes('<%') ? null : quotaIn(text);
   };
-  return Object.fromEntries(Object.entries(PENDANTS).map(read));
+  return BOXES.map(({ group, part, selector, template }) => ({
+    group,
+    part,
+    quota: template ? quotaAt(templates[template], selector) : (quotaAt(page, selector) ?? quotaAt(templates[BOARD], selector)),
+    template: template ?? BOARD,
+  }));
 }
 
-/** 写在首页 HTML 里的几项；每周的数字在弹窗模板里。 */
-function readBoxes(page, miss) {
-  const quotaAt = (root, selector) => quotaIn(textOf(find(root, selector)));
-  const inPopup = (template) => quotaAt(parseTemplate(find(page, template)), '.txt-point-num');
-  const found = {
-    arcarum: {
-      passport: quotaAt(page, '.prt-arcarum-passport-box'),
-      weekly: inPopup('#tpl-pop-arcarum-point-detail'),
-      total: quotaAt(page, '.prt-arcarum-point-box'),
-    },
-    follow: { weekly: inPopup('#tpl-pop-follow-point-detail'), total: quotaAt(page, '.prt-follow-point-box') },
-    artifact: { today: quotaAt(page, '.prt-artifact-dropcount-info-box') },
-  };
-  const groups = Object.entries(found).map(([group, parts]) => {
-    const quotas = Object.entries(parts).filter(([, quota]) => quota);
-    if (quotas.length < Object.keys(parts).length) miss(`点数（${group}）`);
-    return [group, Object.fromEntries(quotas)];
-  });
-  return Object.fromEntries(groups.filter(([, parts]) => Object.keys(parts).length > 0));
+/** 把读到的几项并进去。 @param {Reading[]} readings */
+function merge(groups, readings, now) {
+  const next = { ...groups };
+  for (const { group, part, quota } of readings) if (quota) next[group] = { ...next[group], [part]: { ...quota, at: now } };
+  return next;
+}
+
+const nameOf = ({ group, part }) => {
+  const { label, parts } = ROWS.find((row) => row.group === group);
+  return `${label} ${parts[part]}`;
+};
+
+/** 首页和资料页写着同样的几项。 @param {(reading: Reading) => boolean} [isExpected] 没读到时要不要说 */
+function readPage(state, { response }, { now, miss }, isExpected = () => true) {
+  const info = dig(response, 'option', 'mbp_limit_info');
+  const page = pageOf(response);
+  if (!info) miss('武勋和荣誉');
+  if (!page) miss('页面的内容');
+  const readings = [...(info ? readPendants(info) : []), ...(page ? readBoxes(page) : [])];
+  for (const reading of readings) if (!reading.quota && isExpected(reading)) miss(nameOf(reading), reading.template);
+  return { at: now, groups: merge(state.groups, readings, now) };
 }
 
 export const points = {
-  /** 组 → 项 → 现在和上限，见 ROWS。 */
+  /** 组 → 项 → 现在、上限和什么时候读到的，见 ROWS。 */
   initial: { at: null, groups: {} },
   on: {
-    mypage(state, { response }, { now, miss }) {
-      const info = dig(response, 'option', 'mbp_limit_info');
-      const page = pageOf(response);
-      if (!info) miss('武勋和荣誉');
-      if (!page) miss('首页的内容');
-      const groups = { ...state.groups, ...(info && readPendants(info, miss)), ...(page && readBoxes(page, miss)) };
-      return { at: now, groups };
-    },
+    /** 在资料页读到过的，首页没写也不要紧。 */
+    mypage: (state, event, context) => readPage(state, event, context, ({ group, part }) => !state.groups[group]?.[part]),
+    profile: (state, event, context) => readPage(state, event, context),
     /** 结算页写了打完这一场之后的 FP 和神器掉落次数。 */
-    result(state, { response }) {
+    result(state, { response }, { now }) {
       const result = dig(response, 'option', 'result_data');
       const follow = result?.follow_point_info;
       const drops = dig(result, 'rewards', 'artifact_drop_count_info');
-      const [weekly, total, today] = [
-        toQuota(follow?.weekly_get_number, follow?.weekly_limit_number),
-        toQuota(follow?.amount, follow?.limit_number),
-        toQuota(drops?.current_count, drops?.max_count),
+      const readings = [
+        { group: 'follow', part: 'weekly', quota: toQuota(follow?.weekly_get_number, follow?.weekly_limit_number) },
+        { group: 'follow', part: 'total', quota: toQuota(follow?.amount, follow?.limit_number) },
+        { group: 'artifact', part: 'today', quota: toQuota(drops?.current_count, drops?.max_count) },
       ];
-      if (!weekly && !total && !today) return state;
-      const groups = { ...state.groups };
-      if (weekly || total) groups.follow = { ...groups.follow, ...(weekly && { weekly }), ...(total && { total }) };
-      if (today) groups.artifact = { today };
-      return { ...state, groups };
+      return readings.some(({ quota }) => quota) ? { ...state, groups: merge(state.groups, readings, now) } : state;
     },
   },
 };
 
-/** 一行一组，读到的才列出来。 */
+/**
+ * 一行一组，读到的才列出来。
+ * @returns {{at: number, rows: {label: string, at: number, parts: object[]}[], unread: string[], older: string[]}|null}
+ *   at 是这一行里最早的；unread 是还没读到过的；older 是上次打开首页、资料页时没有全部更新到的
+ */
 export function viewPoints({ at, groups }) {
   if (at === null) return null;
-  const rows = ROWS.map(({ group, label, parts }) => ({
-    label,
-    parts: Object.entries(parts).flatMap(([key, name]) => {
+  const rows = ROWS.map(({ group, label, parts }) => {
+    const known = Object.entries(parts).flatMap(([key, name]) => {
       const quota = groups[group]?.[key];
       return quota ? [{ label: name, ...quota, isFull: quota.limit > 0 && quota.count >= quota.limit }] : [];
-    }),
-  }));
-  return { at, rows: rows.filter(({ parts }) => parts.length > 0) };
+    });
+    return { label, at: Math.min(at, ...known.map((part) => part.at ?? at)), parts: known };
+  });
+  const labelsOf = (test) => rows.filter(test).map(({ label }) => label);
+  return { at, rows: rows.filter(({ parts }) => parts.length > 0), unread: labelsOf(({ parts }) => parts.length === 0), older: labelsOf((row) => row.at < at) };
 }

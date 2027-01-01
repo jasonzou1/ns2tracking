@@ -8,7 +8,7 @@ import { editPages, emptyPages } from '../src/core/pages/index.js';
 import { viewPoints } from '../src/core/pages/points.js';
 import { viewRaids, viewSkips } from '../src/core/pages/raids.js';
 import { viewWallet } from '../src/core/pages/wallet.js';
-import { browse, contentPage, DAY, gachaList, missingIn, mypage, NOON, raidResult, raidStart } from './page-fixtures.js';
+import { browse, contentPage, DAY, gachaList, missingIn, mypage, NOON, POINT_BOXES, pointsPage, raidResult, raidStart } from './page-fixtures.js';
 
 describe('抽卡资源', () => {
   it('宝晶石加奖券一共几抽', () => {
@@ -64,6 +64,33 @@ describe('点数', () => {
     assert.ok(missingIn(data).mypage.includes('武勋和荣誉'));
     assert.ok(data.pageReports.mypage.shape.data.includes('div.prt-follow-point-box'));
     assert.equal(viewPoints(emptyPages().points), null);
+  });
+
+  const inBoard = (boxes) => pointsPage(`<div id="status-accordion-wrapper"></div><script type="text/template" id="tpl-status-board-accordion">${boxes}</script>`);
+
+  it('首页把它们放在展开用的模板里', () => {
+    const data = browse([{ endpoint: 'mypage', response: inBoard(POINT_BOXES) }]);
+    assert.deepEqual(partsOf(viewPoints(data.points), '转世'), ['门票 12/12 满', '本周点数 1000/3000', '点数 3400/10000']);
+    assert.deepEqual(missingIn(data), {});
+  });
+
+  it('模板里只有变量名时不当成数字，诊断里写上是哪些变量', () => {
+    const data = browse([{ endpoint: 'mypage', response: inBoard('<div class="prt-follow-point-box"><%= data[1] %>/<%= data[999999].limit %></div>') }]);
+    assert.deepEqual(partsOf(viewPoints(data.points), 'FP'), ['本周 20/100']);
+    const { missing, shape } = data.pageReports.mypage;
+    assert.deepEqual(missing, ['转世 门票', '转世 点数', 'FP 持有', '神器掉落 UP 今天']);
+    assert.deepEqual(shape.templates, { '#tpl-status-board-accordion': ['div.prt-follow-point-box', '<%data[1]%>', '<%data[#].limit%>'] });
+  });
+
+  it('自己的资料页也写着；首页没写的留着上次的，注明要去哪里更新', () => {
+    const plain = { endpoint: 'mypage', response: pointsPage('') };
+    const first = browse([plain]);
+    assert.deepEqual(viewPoints(first.points).unread, ['神器掉落 UP']);
+    const profile = { endpoint: 'profile', path: '/profile/content/index/12345', response: pointsPage(POINT_BOXES) };
+    const data = browse([profile, plain]);
+    const view = viewPoints(data.points);
+    assert.deepEqual([partsOf(view, 'FP'), view.unread, view.older], [['本周 20/100', '持有 150/999'], [], ['FP', '转世', '神器掉落 UP']]);
+    assert.deepEqual(missingIn(data), { profile: ['友招'] });
   });
 });
 

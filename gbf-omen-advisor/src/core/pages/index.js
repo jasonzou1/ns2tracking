@@ -42,7 +42,8 @@ import { weapons } from './weapons.js';
  * @typedef {object} Context
  * @property {number} now
  * @property {Record<string, any>} data 所有资料，只能看
- * @property {(what: string) => void} miss 应该有却没找到的内容，记下来给玩家看
+ * @property {(what: string, template?: string) => void} miss 应该有却没找到的内容，记下来给玩家看。
+ *   本来应该在弹窗模板里的，写上是哪个模板，诊断时看看里面
  *
  * @typedef {object} Store
  * @property {any} initial 还没读到时的样子
@@ -94,10 +95,15 @@ export const isPage = (endpoint) => Object.values(STORES).some(({ on }) => Objec
 export function readPage(data, event, now) {
   const changes = {};
   const missing = [];
+  const templates = new Set();
+  const miss = (what, template) => {
+    missing.push(what);
+    if (template) templates.add(template);
+  };
   for (const [key, { on }] of Object.entries(STORES)) {
     if (!Object.hasOwn(on, event.endpoint)) continue;
     try {
-      const next = on[event.endpoint](data[key], event, { now, data, miss: (what) => missing.push(what) });
+      const next = on[event.endpoint](data[key], event, { now, data, miss });
       if (next !== data[key]) changes[key] = next;
     } catch (error) {
       missing.push(`${key}：${error?.message ?? error}`);
@@ -105,12 +111,12 @@ export function readPage(data, event, now) {
   }
   const known = data[REPORTS_KEY][event.endpoint];
   const isKnown = missing.length === 0 && known?.missing.length === 0 && now - known.at < REPORT_EVERY;
-  return isKnown ? changes : { ...changes, [REPORTS_KEY]: { ...data[REPORTS_KEY], [event.endpoint]: reportOn(event, missing, now) } };
+  return isKnown ? changes : { ...changes, [REPORTS_KEY]: { ...data[REPORTS_KEY], [event.endpoint]: reportOn(event, { missing, templates: [...templates] }, now) } };
 }
 
-function reportOn({ path, response }, missing, at) {
+function reportOn({ path, response }, { missing, templates }, at) {
   if (missing.length === 0) return { at, missing };
-  return { at, missing: [...new Set(missing)], path: path.replace(/\d{5,}/g, '#'), shape: outline(response) };
+  return { at, missing: [...new Set(missing)], path: path.replace(/\d{5,}/g, '#'), shape: outline(response, templates) };
 }
 
 /** 格式和预想的不一样的页面，最近的在前。 @param {Record<string, {at: number, missing: string[]}>} reports */

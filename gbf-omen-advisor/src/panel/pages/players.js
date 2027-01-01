@@ -32,7 +32,7 @@ function supportCard({ profile }, { now }) {
     profile.at,
     now,
     detail([profile.name, profile.id && `ID ${profile.id}`].filter(Boolean).join(' · ')),
-    rows.length > 0 ? facts(rows) : detail('没有放友招。'),
+    rows.length > 0 ? facts(rows) : detail('没有读到友招：没有放，或者游戏是另外加载的，插件还认不出来。'),
     controls(copyButton('复制友招', 'copy-supports', () => supportsAsText(profile)), pictureButtons('友招', { pick: () => [element] }), profile.id && copyButton('复制 ID', 'copy-id', () => profile.id)),
   );
   return element;
