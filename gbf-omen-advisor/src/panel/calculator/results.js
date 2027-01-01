@@ -3,6 +3,7 @@
  */
 import { SKILL_LEVELS } from '../../core/damage/weapon-skills.js';
 import { card, foldable, h, table } from '../dom.js';
+import { withImages } from '../game-image.js';
 import { select } from './fields.js';
 
 const TREND_CLASS = { up: 'good', down: 'bad', same: 'muted' };
@@ -48,7 +49,8 @@ const renderSkills = (skills) =>
 /** `records` 和 `teams` 只在展开时才算，没展开时是 null。 */
 export function renderDetails(result, { records, teams, canCompare }, ui) {
   const { range, members, skills, chain, advice, missing, changes } = result;
-  const rows = members.map(({ name, hit, isCapped, ca, isCaCapped, total, share }) => [name, capped(hit, isCapped), capped(ca, isCaCapped), total, share]);
+  const names = withImages(members);
+  const rows = members.map(({ hit, isCapped, ca, isCaCapped, total, share }, i) => [names[i], capped(hit, isCapped), capped(ca, isCaCapped), total, share]);
   if (chain) rows.push(['奥义连锁', '', '', chain.total, chain.share]);
   return card(
     'details',

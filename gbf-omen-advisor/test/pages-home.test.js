@@ -97,7 +97,8 @@ describe('点数', () => {
 describe('素材目标', () => {
   it('结算后更新数量，到了目标会标出来', () => {
     const data = browse([{ endpoint: 'mypage', response: mypage() }, raidResult()]);
-    assert.deepEqual(viewGoals(data.goals).items, [{ key: '10_1', name: '青い水晶', count: 42, goal: 100, isReached: false }]);
+    const crystal = { kind: 'item', names: ['article/1'] };
+    assert.deepEqual(viewGoals(data.goals).items, [{ key: '10_1', image: '1', name: '青い水晶', count: 42, goal: 100, picture: crystal, isReached: false }], '结算页没带图的编号，用首页见过的');
     const done = browse([{ endpoint: 'displayItems', response: { display_list: { '10_1': { number: 100, registration_number: '100' }, '10_2': { number: 1, registration_number: 0 } } } }], { from: data });
     assert.deepEqual(done.goals.items.map(({ name }) => name), ['青い水晶', '道具 10_2'], '没写名字的用以前见过的');
     assert.deepEqual(viewGoals(done.goals).items.map(({ isReached }) => isReached), [true, false]);
@@ -118,7 +119,8 @@ describe('每日统计', () => {
     const { ap, bp, halves, runs, quests, drops } = view(data);
     assert.deepEqual({ ap, bp, halves, runs }, { ap: 160, bp: 3, halves: 3, runs: 3 });
     assert.deepEqual(quests.map(({ name, count }) => [name, count]), [['Lv200 試練の竜', 2], ['Lv150 別の竜', 1]]);
-    assert.deepEqual(drops, [{ key: '10_1', name: '青い水晶', count: 4 }]);
+    assert.deepEqual(drops, [{ key: '10_1', name: '青い水晶', count: 4, picture: { kind: 'item', names: ['article/1'] } }]);
+    assert.deepEqual(quests[0].picture, { kind: 'quest', names: ['305191'] });
   });
 
   it('沙盒的体力另外算；扫荡也算一次', () => {
@@ -164,7 +166,8 @@ describe('副本', () => {
     const quest = (id, left) => ({ quest_id: id, chapter_id: 1, thumbnail_image: 'x', use_item_id: [1], limited_count: left });
     const data = browse([raidStart(), { endpoint: 'skipList', response: { list: { a: [quest(305191, 2), quest(2, 0)], b: quest(3, 1) } } }, { endpoint: 'questSkip', request: { quest_id: 3 } }]);
     const { total, left } = viewSkips(data.skips);
-    assert.deepEqual([total, left], [3, [{ id: '305191', name: 'Lv200 試練の竜', left: 2 }]]);
+    assert.deepEqual([total, left.map(({ id, name, left: times }) => [id, name, times])], [3, [['305191', 'Lv200 試練の竜', 2]]]);
+    assert.deepEqual(left[0].picture, { kind: 'quest', names: ['305191'] }, '缩略图认不出编号时，用副本的');
   });
 });
 

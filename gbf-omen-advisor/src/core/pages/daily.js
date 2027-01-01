@@ -1,6 +1,7 @@
 /**
  * 每日统计：今天打了哪些副本、花了多少体力、掉了什么。日本时间早上 5 点换一天。
  */
+import { itemPicture, questPicture } from '../pictures.js';
 import { gameDay, toNumber } from './read.js';
 import { raidIdOf } from './quests.js';
 import { addRewards, rewardsIn } from './rewards.js';
@@ -89,9 +90,9 @@ export const daily = {
 /** @param {Record<string, {name: string}>} names 副本编号 → 名字，见 quests.js */
 export function viewDaily(state, names, now) {
   const { day, ap, aap, bp, quests, rewards } = onDay(state, now);
-  const list = Object.entries(quests).map(([id, quest]) => ({ id, name: names[id]?.name ?? `副本 ${id}`, ...quest }));
+  const list = Object.entries(quests).map(([id, quest]) => ({ id, name: names[id]?.name ?? `副本 ${id}`, picture: questPicture(id), ...quest }));
   const played = list.filter(({ count, isPinned }) => count > 0 || isPinned).sort((a, b) => Number(b.isPinned) - Number(a.isPinned) || b.count - a.count);
-  const drops = Object.entries(rewards).map(([key, { name, count }]) => ({ key, name, count }));
+  const drops = Object.entries(rewards).map(([key, { name, count, image }]) => ({ key, name, count, picture: itemPicture(image) }));
   if (played.length === 0 && drops.length === 0 && ap + aap + bp === 0) return null;
   return {
     day,

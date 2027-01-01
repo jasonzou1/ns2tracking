@@ -10,16 +10,19 @@ import { dig, listOf, nameOf, pageOf, toNumber } from './read.js';
  * @property {string} key   同一种道具都一样
  * @property {string} name
  * @property {number} count
+ * @property {string} [image] 是哪张图，例如 `item/article/215`，见 core/pictures.js 的 itemPicture
  */
 
 export const ARTIFACT = 'artifact';
+
+const imageIn = ({ type, thumbnail_img: thumbnail, id }) => (type && (thumbnail || id) ? { image: `${type}/${thumbnail || id}` } : {});
 
 /** 刚打完时的结算页。 @returns {Reward[]|null} 没有掉落这一项时是 null */
 export function rewardsIn(response, miss = () => {}) {
   const rewards = dig(response, 'option', 'result_data', 'rewards');
   if (!rewards) return null;
   const items = Object.entries(rewards.reward_list ?? {}).flatMap(([box, list]) =>
-    Object.entries(list ?? {}).map(([key, item]) => ({ box, key, name: nameOf(item.name), count: toNumber(item.count) ?? 1 })),
+    Object.entries(list ?? {}).map(([key, item]) => ({ box, key, name: nameOf(item.name), count: toNumber(item.count) ?? 1, ...imageIn(item) })),
   );
   if (items.some(({ name }) => !name)) miss('掉落道具的名字');
   const artifacts = listOf(rewards.artifact_list).map((item) => ({ box: ARTIFACT, key: ARTIFACT, name: nameOf(item?.name) || '神器', count: 1 }));
@@ -40,9 +43,9 @@ export function historyIn(response) {
   return { name: textOf(find(page, '.txt-enemy-name')), finished: textOf(find(page, '.txt-defeat-value')), rewards: rewards.filter(({ key }) => key) };
 }
 
-/** 同一种道具合在一起。 @param {Record<string, {name: string, count: number}>} totals @param {Reward[]} rewards */
+/** 同一种道具合在一起。 @param {Record<string, {name: string, count: number, image?: string}>} totals @param {Reward[]} rewards */
 export function addRewards(totals, rewards) {
   const next = { ...totals };
-  for (const { key, name, count } of rewards) next[key] = { name, count: (next[key]?.count ?? 0) + count };
+  for (const { key, name, count, image = next[key]?.image } of rewards) next[key] = { name, count: (next[key]?.count ?? 0) + count, ...(image && { image }) };
   return next;
 }

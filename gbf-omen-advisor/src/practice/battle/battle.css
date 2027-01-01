@@ -757,8 +757,15 @@ progress::-webkit-progress-value {
   width: 32%;
 }
 
-.meters th small {
-  display: block;
+.meters .whole {
+  white-space: nowrap;
+}
+
+.meters .under td {
+  padding-top: 0;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: left;
 }
 
 /* ---------- 窄的时候 ---------- */

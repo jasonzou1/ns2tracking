@@ -4,6 +4,7 @@
  * 游戏的武器列表只给编号和图标的文件名。武器的名字在别的页面见过就认得（见 names.js），
  * 技能的名字由玩家自己起。
  */
+import { iconPicture, weaponPicture } from '../pictures.js';
 import { dig, isOn, listOf, nameOf } from './read.js';
 
 /** 游戏里的武器列表一行 4 个。 */
@@ -70,16 +71,22 @@ export const weapons = {
 /** @param {typeof weapons.initial} state @param {import('./names.js').names['initial']} names @param {{id?: string|null, skill?: string|null}} [filter] */
 export function viewWeapons(state, names, { id = null, skill = null } = {}) {
   if (state.at === null) return null;
-  const items = state.list.map((weapon) => ({ ...weapon, name: names.weapon[weapon.id] || weapon.name || `武器 ${weapon.id}`, label: state.skills[weapon.skill] || weapon.value || weapon.skill || '没有技能' }));
-  const choices = (list, key, label) => [...new Map(list.map((weapon) => [weapon[key], weapon[label]])).entries()].map(([value, text]) => ({ value, text }));
+  const items = state.list.map((weapon) => ({
+    ...weapon,
+    name: names.weapon[weapon.id] || weapon.name || `武器 ${weapon.id}`,
+    label: state.skills[weapon.skill] || weapon.value || weapon.skill || '没有技能',
+    picture: weaponPicture(weapon),
+    icon: iconPicture('augment', weapon.skill),
+  }));
+  const choices = (list, key, label, picture) => [...new Map(list.map((weapon) => [weapon[key], weapon])).entries()].map(([value, weapon]) => ({ value, text: weapon[label], picture: weapon[picture] }));
   const ofKind = items.filter((weapon) => !id || weapon.id === id);
   return {
     at: state.at,
     total: state.total,
     count: items.length,
-    kinds: choices(items, 'id', 'name'),
+    kinds: choices(items, 'id', 'name', 'picture'),
     /** 选了武器之后，只列这种武器有的技能。 */
-    skills: choices(ofKind, 'skill', 'label'),
+    skills: choices(ofKind, 'skill', 'label', 'icon'),
     items: ofKind.filter((weapon) => !skill || weapon.skill === skill),
   };
 }

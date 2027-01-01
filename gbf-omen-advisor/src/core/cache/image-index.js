@@ -16,6 +16,11 @@ const SIZES = {
 };
 /** 主手武器、主召唤用竖着的大图。 */
 export const TALL = ['ls'];
+/** 列表里的小头像用方的。 */
+export const SQUARE = ['s'];
+
+/** 这些图的编号是层数、级别、文件名，不一样就是另一种东西，要一模一样才能用。 */
+const EXACT = new Set(['status', 'skill', 'total', 'augment', 'bonus', 'job', 'item', 'artifact']);
 
 /** 「3040036000_02」→「3040036000」 */
 const baseOf = (name) => name.split('_')[0];
@@ -82,6 +87,16 @@ export function createImageIndex(keys = []) {
       images.sort((a, b) => sizeRank(kind, a.size, []) - sizeRank(kind, b.size, []));
       return images[0]?.key ?? null;
     },
+    /**
+     * 照 pictures.js 说的去找。
+     * @param {import('../pictures.js').Picture} picture
+     * @param {string[]} [sizes]
+     * @returns {string|null} 图片的键
+     */
+    pick({ kind, names, or }, sizes = []) {
+      const found = EXACT.has(kind) ? names.map((name) => index.exact(kind, name)).find(Boolean) : index.find(kind, names, sizes);
+      return found ?? (or ? index.pick(or, sizes) : null);
+    },
     /** 一种图的全部，同一张立绘只留尺寸最合适的。自己选图片时用。 @returns {string[]} */
     list(kind) {
       const best = new Map();
@@ -90,6 +105,10 @@ export function createImageIndex(keys = []) {
         if (!known || sizeRank(kind, image.size, []) < sizeRank(kind, known.size, [])) best.set(image.name, image);
       }
       return [...best.values()].sort((a, b) => (a.name < b.name ? -1 : 1)).map(({ key }) => key);
+    },
+    /** 一张都没有。 */
+    get isEmpty() {
+      return ![...books.values()].some((book) => [...book.values()].some((images) => images.size > 0));
     },
     /** 每种图有几张。 @returns {Record<string, number>} */
     counts: () => Object.fromEntries([...books].map(([kind, book]) => [kind, [...book.values()].reduce((sum, images) => sum + images.size, 0)])),

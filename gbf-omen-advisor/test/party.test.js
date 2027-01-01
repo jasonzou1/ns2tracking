@@ -7,7 +7,7 @@ import { deckResponse, startResponse } from './fixtures.js';
 describe('读编队页', () => {
   it('取出预测伤害、武器技能合计、加护和前排', () => {
     const { gear, ...party } = readParty(deckResponse(), 5);
-    const partner = (id, name) => ({ id, name, own: id, element: '火', awakening: '', hasRing: false });
+    const partner = (id, name) => ({ id, name, own: id, image: '', element: '火', awakening: '', hasRing: false });
     assert.deepEqual(party, {
       id: '1-11-3',
       name: '火マグナ',

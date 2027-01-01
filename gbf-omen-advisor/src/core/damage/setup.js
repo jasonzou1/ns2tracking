@@ -6,6 +6,7 @@ import { elementOf } from '../elements.js';
 import { average } from '../learner.js';
 import { fingerprint, LEADER, traitsKey } from '../party.js';
 import { entryIn } from '../library/listed.js';
+import { characterPicture } from '../pictures.js';
 import { parseSkill } from '../skill-parser.js';
 import { solveEstimate } from './calculator.js';
 import { readEffects } from './icons.js';
@@ -128,6 +129,7 @@ function toMember(original, replacement, party, known) {
       ? null
       : listedAs(id, { ...original, ...character }, known);
   const skills = character?.skills ?? [];
+  const image = character?.image || (id === LEADER ? party.gear?.leader.image : id === original.id ? original.image : '');
   return {
     ...TYPICAL_TRAITS,
     ...listed?.traits,
@@ -135,6 +137,7 @@ function toMember(original, replacement, party, known) {
     id,
     name: id === original.id ? original.name : (character?.name ?? listed.name),
     pid: character?.pid ?? null,
+    picture: characterPicture({ image, pid: listed?.gameId, id }, id === LEADER),
     listed,
     ca: potencyOf('cas', key, 1, known, listed?.id ? (listed.ca ?? NO_DAMAGE) : null),
     skills:

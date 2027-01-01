@@ -1,12 +1,15 @@
 /**
- * 设置：提醒、主页怎么排、数据的备份和诊断。
+ * 设置：游戏的图片、面板的大小、提醒、主页怎么排、数据的备份和诊断。
  */
 import { formatAgo } from '../../core/clock.js';
 import { describeReports, REPORTS_KEY } from '../../core/pages/index.js';
+import { SIZES } from '../../core/pages/display.js';
 import { orderCards } from '../../core/pages/layout.js';
 import { h } from '../dom.js';
+import { importCard } from '../game-image.js';
+import { openWindow } from '../window.js';
 import { noticeCard } from './notice-settings.js';
-import { button, controls, copyButton, detail, note, riskyButton, titled } from './parts.js';
+import { button, controls, copyButton, detail, note, riskyButton, segments, titled } from './parts.js';
 import { backupLink, diagnosticsLink, restorePicker } from './transfer.js';
 
 function homeCard({ layout }, { now, edit }) {
@@ -36,11 +39,18 @@ function reportsCard(reports, { now }) {
   );
 }
 
-/** 和游戏并排放，或者放到另一个屏幕上。 */
-const openWindow = () => chrome.windows.create({ url: chrome.runtime.getURL('src/panel/index.html'), type: 'popup', width: 440, height: 960 });
-
-const windowCard = ({ now }) =>
-  titled('在单独的窗口里打开', null, now, detail('不想用侧边栏，或者想把面板拉宽、放到另一个屏幕上时用。两边可以同时开着。'), controls(button('打开新窗口', 'open-window', openWindow)));
+const sizeCard = ({ display }, { now, edit }) =>
+  titled(
+    '面板的大小',
+    null,
+    now,
+    h('h3', { className: 'section' }, '字的大小'),
+    segments('字的大小', 'text-size', Object.entries(SIZES).map(([size, { label }]) => [size, label]), display.size, (size) => edit('display', 'setSize', size)),
+    h('h3', { className: 'section' }, '宽度'),
+    detail('侧边栏多宽由浏览器管，插件改不了，要自己拖侧边栏和游戏之间的那条边。拉宽以后，战斗页会变成两栏：左边是建议，右边是这一场的数据；再宽就是三栏。'),
+    detail('也可以放到单独的窗口里，想多宽就多宽，还能放到另一个屏幕上，下次打开照样大。'),
+    controls(button('打开大窗口', 'open-window', openWindow)),
+  );
 
 function dataCard({ now, send, set, local }) {
   return titled(
@@ -59,7 +69,7 @@ function dataCard({ now, send, set, local }) {
 /** @type {import('./host.js').Page} */
 export const settings = {
   id: 'settings',
-  keys: ['layout', 'notices', 'quests', REPORTS_KEY],
+  keys: ['layout', 'display', 'notices', 'quests', REPORTS_KEY],
   live: ['state'],
-  render: (data, ui) => [reportsCard(data[REPORTS_KEY], ui), noticeCard(data, ui), homeCard(data, ui), windowCard(ui), dataCard(ui)],
+  render: (data, ui) => [reportsCard(data[REPORTS_KEY], ui), importCard(), sizeCard(data, ui), noticeCard(data, ui), homeCard(data, ui), dataCard(ui)],
 };

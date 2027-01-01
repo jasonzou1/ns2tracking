@@ -18,7 +18,7 @@ export const LEADER_NAME = '主角';
 
 /**
  * @typedef {{id: string, name: string}} PartyMember
- * @typedef {PartyMember & {own: string, element: string, awakening: string, hasRing: boolean}} Partner own 见 pages/characters.js
+ * @typedef {PartyMember & {own: string, image: string, element: string, awakening: string, hasRing: boolean}} Partner own 见 pages/characters.js
  *
  * @typedef {object} Party
  * @property {string} id
@@ -74,7 +74,7 @@ export function readParty(response, at) {
 }
 
 const readPartner = ({ master, param }) =>
-  master?.id ? { id: String(master.id), name: normalizeText(master.name), own: String(param?.id ?? ''), element: elementLabel(master.attribute), awakening: AWAKENINGS[param?.npc_arousal_form] ?? '', hasRing: isOn(param?.has_npcaugment_constant) } : null;
+  master?.id ? { id: String(master.id), name: normalizeText(master.name), own: String(param?.id ?? ''), image: String(param?.image_id_3 ?? ''), element: elementLabel(master.attribute), awakening: AWAKENINGS[param?.npc_arousal_form] ?? '', hasRing: isOn(param?.has_npcaugment_constant) } : null;
 
 /** 战斗里的编号后面带着立绘，例如 `3040036000_02`。 */
 export const characterId = ({ index, pid }) => (index === 0 ? LEADER : pid.split('_')[0]);

@@ -48,6 +48,6 @@ export function noticeCard({ notices, quests, state }, { now, edit }) {
     honor.length > 0 && h('h3', { className: 'section' }, '贡献到多少提醒'),
     honor.length > 0 && removable(honor.map(([key, value]) => ({ key, text: `${quests.names[key]?.name ?? key}：${value.toLocaleString('en-US')}` })), (questId) => change('setHonor', { questId, value: 0 })),
     controls(notices.list.length > 0 && button('清空提醒的记录', 'notices-clear', () => change('clear'))),
-    note('没听到声音的话，先在面板里随便点一下。贡献的目标在「战况」页上设。'),
+    note('没听到声音的话，先在面板里随便点一下。贡献的目标在「战斗」页的「这一场」里设。'),
   );
 }

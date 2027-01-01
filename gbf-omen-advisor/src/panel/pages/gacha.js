@@ -2,9 +2,10 @@
  * 抽卡：卡池的概率、抽到过什么、照概率模拟着抽。都不会真的去抽。
  */
 import { formatCount } from '../../core/labels.js';
-import { canSimulate, chanceOf, countPrizes, DRAWS_PER_TEN, simulate, sumRecords } from '../../core/pages/gacha.js';
+import { canSimulate, chanceOf, countPrizes, DRAWS_PER_TEN, prizePicture, simulate, sumRecords } from '../../core/pages/gacha.js';
 import { toNumber } from '../../core/pages/read.js';
 import { card, foldable, h, table } from '../dom.js';
+import { gameImages, named, WIDE } from '../game-image.js';
 import { button, choose, controls, detail, field, note, riskyButton, segments, titled, waiting } from './parts.js';
 
 const STONES_PER_DRAW = 300;
@@ -19,7 +20,12 @@ const percent = (rate, digits = 2) => `${(rate * 100).toFixed(digits)}%`;
 /** 机会接近必中时多写几位，不写成 100%。 */
 const chanceText = (chance) => (chance > 0.999 ? '99.9% 以上' : percent(chance, 1));
 const periodOf = ({ start, end }) => [start, end].filter(Boolean).join(' ～ ');
-const prizeName = ({ name, character, kind }) => h('span', {}, name, h('small', {}, character ? `加入 ${character}` : KINDS[kind]));
+/** 奖品的图和名字，一一对应；`describe` 写名字后面的东西。 */
+function prizeNames(prizes, describe) {
+  const images = gameImages(prizes.map((prize) => ({ name: prize.name, picture: prizePicture(prize) })), { className: 'art', sizes: WIDE });
+  return prizes.map((prize, i) => named(images[i], prize.name, describe(prize)));
+}
+const describePrize = ({ character, kind, isPickup }) => [isPickup && h('span', { className: 'cap', title: '概率提升中' }, 'UP'), h('small', {}, character ? `加入 ${character}` : KINDS[kind])];
 
 /* ---------- 卡池 ---------- */
 
@@ -32,6 +38,7 @@ function poolView({ gacha }, ui) {
   const found = usual.ssr.filter((prize) => (!kind || prize.kind === kind) && (!search || `${prize.name}${prize.character}`.includes(search.trim())));
   const shown = isAll ? found : found.slice(0, SHOWN);
   const sum = usual.ssr.reduce((total, { rate }) => total + rate, 0);
+  const names = prizeNames(shown, describePrize);
   return [
     titled(
       '现在的卡池',
@@ -52,7 +59,7 @@ function poolView({ gacha }, ui) {
         field('找名字', 'prize-search', search, (value) => ui.set({ search: value }), { size: 10 }),
       ),
       shown.length > 0
-        ? table(['SSR', '每抽', `${draws} 抽`], shown.map((prize) => [h('span', {}, prize.isPickup && h('span', { className: 'cap', title: '概率提升中' }, 'UP'), prizeName(prize)), percent(prize.rate, 3), chanceText(chanceOf(rates, prize.id, draws))]), { className: 'counts' })
+        ? table(['SSR', '每抽', `${draws} 抽`], shown.map((prize, i) => [names[i], percent(prize.rate, 3), chanceText(chanceOf(rates, prize.id, draws))]), { className: 'counts' })
         : detail('没有符合的。'),
       found.length > SHOWN && controls(button(isAll ? '只看前面的' : `全部 ${found.length} 种`, 'all-prizes', () => ui.set({ isAll: !isAll }))),
       note('十连的最后一抽按另一张概率表算。井（300 抽换一个）不算在内。'),
@@ -62,7 +69,11 @@ function poolView({ gacha }, ui) {
 
 /* ---------- 模拟 ---------- */
 
-const prizeList = (prizes) => h('ul', { className: 'rows' }, countPrizes(prizes).map((prize) => h('li', {}, prizeName(prize), h('span', {}, `×${prize.count}`))));
+function prizeList(prizes, describe = describePrize) {
+  const counted = countPrizes(prizes);
+  const names = prizeNames(counted, describe);
+  return h('ul', { className: 'rows' }, counted.map(({ count }, i) => h('li', {}, names[i], h('span', {}, `×${count}`))));
+}
 
 function simulationView({ gacha }, ui) {
   if (!canSimulate(gacha)) return [waiting('还不能模拟', `${HOW}两张表都看过才知道怎么抽。`)];
@@ -99,7 +110,7 @@ function recordCard(record, ui) {
     null,
     ui.now,
     detail(`${draws} 抽 · SSR ${ssr} 个 · 出率 ${percent(rate ?? 0)}${record.used !== null ? ` · 井 ${record.used}/${SPARK}` : ''}`),
-    record.ssr.length > 0 && foldable(ui, `record:${record.key}`, '抽到的 SSR', h('ul', { className: 'rows' }, countPrizes(record.ssr).map(({ name, count, isNew }) => h('li', {}, h('span', {}, name, isNew && h('span', { className: 'cap' }, '新')), count > 1 && h('span', {}, `×${count}`))))),
+    record.ssr.length > 0 && foldable(ui, `record:${record.key}`, '抽到的 SSR', prizeList(record.ssr, ({ isNew }) => isNew && h('span', { className: 'cap' }, '新'))),
     controls(riskyButton('删掉', `remove-record:${record.key}`, () => ui.edit('gacha', 'removeRecord', record.key))),
   );
 }

@@ -25,8 +25,16 @@ const MAX_TAKEN = 3;
  * @typedef {Record<string, {at: number, omens: Record<string, BookEntry>}>} OmenBook 以敌人 id 为键
  */
 
-/** 向上取整，只要没打死就不会显示 0%。 */
-export const hpPercentOf = (boss) => (boss.hp > 0 ? Math.max(1, Math.ceil(hpRatio(boss))) : 0);
+/**
+ * 敌人的 HP 百分比。向上取整：写着 50% 就是真的到了 50%，只要没打死就不会显示 0%。
+ * @param {number} [digits] 留几位小数
+ */
+export function hpPercentOf(boss, digits = 0) {
+  if (boss.hp <= 0) return 0;
+  const scale = 10 ** digits;
+  // hpRatio 有四位小数，先还原成整数再除，免得 16.1 × 10 多出一点零头，又往上取了一格。
+  return Math.max(1, Math.ceil(Math.round(hpRatio(boss) * 1e4) / (1e4 / scale))) / scale;
+}
 
 /** 记录这次行动里新出现的预兆和预兆的结局（原地修改）。 */
 export function recordOmens(book, { state, appeared, outcome }, at) {

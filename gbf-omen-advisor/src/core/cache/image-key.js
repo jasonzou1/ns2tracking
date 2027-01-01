@@ -28,8 +28,12 @@ const KINDS = [
   { kind: 'artifact', label: '神器', folder: 'assets/artifact', isSized: true },
   { kind: 'job', label: '职业图标', folder: 'ui/icon/job', isSized: false },
 ];
+/** 道具又分很多类，编号会重复，所以类也算进编号里：`assets/item/article/s/215.jpg` 是 `article/215`。 */
+const ITEM = { kind: 'item', label: '道具', folder: ['assets', 'item'] };
 /** 种类 → 中文名。 @type {Record<string, string>} */
-export const IMAGE_LABELS = Object.fromEntries(KINDS.map(({ kind, label }) => [kind, label]));
+export const IMAGE_LABELS = Object.fromEntries([...KINDS, ITEM].map(({ kind, label }) => [kind, label]));
+/** 皮肤的立绘多套一层文件夹。 */
+const SKIN_FOLDER = 'skin';
 
 /** 单独一张图没有文件夹可看时，靠编号开头认：30 角色、10 武器、20 召唤石、七位数字是敌人。 */
 const NAMED = [
@@ -57,7 +61,7 @@ export function imageKeyOf(address) {
   const [path] = String(address).replaceAll('\\', '/').split(/[?#]/);
   const host = /^[a-z]+:\/\/([^/]+)/i.exec(path)?.[1];
   if (host && !GAME_HOST.test(host)) return null;
-  const parts = path.split('/').filter(Boolean);
+  const parts = path.split('/').filter((part) => part && part !== SKIN_FOLDER);
   const name = IMAGE_FILE.exec(parts.at(-1) ?? '')?.[1];
   if (!name) return null;
 
@@ -68,6 +72,9 @@ export function imageKeyOf(address) {
     if (start < 0 || !name.startsWith(prefix) || folders.some((part, i) => parts[start + i] !== part)) continue;
     return toKey(kind, isSized ? parts.at(-2) : '', name.slice(prefix.length), quality);
   }
+  const item = parts.findIndex((part, i) => part === ITEM.folder[0] && parts[i + 1] === ITEM.folder[1]);
+  const group = item < 0 ? '' : parts.slice(item + ITEM.folder.length, -2).join('/');
+  if (group) return toKey(ITEM.kind, parts.at(-2), `${group}/${name}`, quality);
   // 从网页上一张一张存下来的图，只剩文件名。
   const found = host ? null : NAMED.find(({ pattern }) => pattern.test(name));
   return found ? toKey(found.kind, '', name, quality) : null;

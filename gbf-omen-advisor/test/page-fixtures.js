@@ -41,7 +41,7 @@ export const pointsPage = (boxes, html = '') =>
 
 export const mypage = (html = '') => ({
   ...pointsPage(POINT_BOXES, html),
-  display_list: { '10_1': { image: 'article/1', name: '青い水晶', number: '40', registration_number: '100' } },
+  display_list: { '10_1': { image: '1', name: '青い水晶', number: '40', registration_number: '100' } },
 });
 
 export const gachaList = ({ stones = '61,200', single = 7, ten = '5' } = {}) => ({

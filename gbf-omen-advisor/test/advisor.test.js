@@ -5,6 +5,9 @@ import { abilities, attack, bossTurn, hit, member, omen, skill } from './fixture
 import { bossWith, createSession } from './session.js';
 
 const names = (view) => view.plan.steps.map(({ name }) => name);
+/** 攻击、防御那一步里谁做什么。 */
+const movesOf = ({ moves }) => moves.map(({ label, people }) => [label, people.map(({ name }) => name)]);
+const textsOf = (list) => list.map(({ text }) => text);
 const damage = (count, value = 100_000) => ({ cmd: 'damage', to: 'boss', list: Array.from({ length: count }, () => hit(value)) });
 const dispel = { cmd: 'message', data: { boss: { 0: [{ pos: 0, text: '強化効果無効化', dispel: 1 }] } } };
 
@@ -39,7 +42,7 @@ describe('面板内容', () => {
     const charged = { player: { param: [100, 0, 0, 0].map((charge, i) => member(`队员${i}`, { recast: String(charge) })) } };
     const view = createSession().start(['トリプルアタックを1回発動'], charged);
     assert.deepEqual(names(view), ['集中', '关闭奥义', '攻击']);
-    assert.ok(view.plan.steps.at(-1).gains.includes('队员0三连击'));
+    assert.deepEqual(movesOf(view.plan.steps.at(-1))[0], ['三连击', ['队员0']]);
   });
 
   it('一回合能连用两次的技能写明用几次，用过一次后只剩一次', () => {
@@ -61,11 +64,10 @@ describe('面板内容', () => {
     });
     assert.equal(view.plan.verdict, 'impossible');
     assert.deepEqual(view.plan.steps, []);
-    assert.deepEqual(view.plan.mitigation, {
-      skills: [{ actor: '盾騎士', name: '城壁', labels: ['减伤'] }],
-      guards: ['術士', '盾騎士'],
-    });
-    assert.equal(view.omens[0].targets, '術士、盾騎士');
+    const { skills, guards } = view.plan.mitigation;
+    assert.deepEqual(skills.map(({ actor, name, labels }) => [actor, name, labels]), [['盾騎士', '城壁', ['减伤']]]);
+    assert.deepEqual(guards.map(({ name }) => name), ['術士', '盾騎士']);
+    assert.deepEqual(view.omens[0].targets.map(({ name }) => name), ['術士', '盾騎士']);
   });
 
   it('没有实战数据时说明是估计，打过之后按实际算', () => {
@@ -146,7 +148,7 @@ describe('面板内容', () => {
     const [{ wait, trigger, omens }] = quiet.upcoming;
     assert.deepEqual([wait, trigger], ['下回合', 'CT 满']);
     assert.deepEqual([omens[0].names, omens[0].record], [[{ name: 'カタストロフィ', original: '' }], { cancelled: 0, fired: 1 }]);
-    assert.deepEqual(omens[0].keep, ['術士「解呪」']);
+    assert.deepEqual(textsOf(omens[0].keep), ['術士「解呪」']);
 
     const next = session.start(null, { raid_id: 90002, turn: 1 });
     assert.equal(next.upcoming.length, 1, '换一场打同一个敌人仍然记得');
@@ -206,7 +208,8 @@ describe('打有攻略的敌人', () => {
   it('列出每个人不防御、防御各会受到多少', () => {
     const { threat } = fight(hexa).at(90, [claw]).omens[0];
     assert.deepEqual([threat.outcome, threat.summary], ['guard', '主角、術士、歌姫、盾騎士要防御才扛得住']);
-    assert.deepEqual(threat.members[0], { name: '主角', shields: [], hp: '30,000', damage: '60,000', guarded: '6,000', outcome: 'guard', label: '要防御' });
+    const { picture, ...leader } = threat.members[0];
+    assert.deepEqual(leader, { name: '主角', shields: [], hp: '30,000', damage: '60,000', guarded: '6,000', outcome: 'guard', label: '要防御' });
   });
 
   it('次要的扛过去，把技能留给下回合的必解预兆，仍然告诉怎么解', () => {
@@ -221,7 +224,7 @@ describe('打有攻略的敌人', () => {
 
     const [next] = view.upcoming;
     assert.deepEqual([next.wait, next.trigger, next.omens.length, next.omens[0].names.length], ['下回合', 'HP 90%', 1, 3], '三种形态合成一条');
-    assert.deepEqual(next.omens[0].keep, ['主角「乱れ雪」']);
+    assert.deepEqual(textsOf(next.omens[0].keep), ['主角「乱れ雪」']);
   });
 
   it('玩家改了重要程度就照玩家的来', () => {

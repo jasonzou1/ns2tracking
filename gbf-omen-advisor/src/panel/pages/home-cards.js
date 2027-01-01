@@ -12,6 +12,7 @@ import { viewPoints } from '../../core/pages/points.js';
 import { viewRaids, viewSkips } from '../../core/pages/raids.js';
 import { DRAWS_PER_SPARK, viewWallet } from '../../core/pages/wallet.js';
 import { foldable, h, table } from '../dom.js';
+import { gameImages, named, WIDE, withImages } from '../game-image.js';
 import { button, controls, copyButton, detail, facts, field, meters, note, titled, toggle } from './parts.js';
 
 /* ---------- 抽卡资源 ---------- */
@@ -56,7 +57,14 @@ function goalsCard({ goals }, { now }) {
   if (!view) return null;
   if (view.items.length === 0) return titled('素材目标', view.at, now, detail('游戏里还没有登记想要的道具。'));
   const [aimed, others] = [view.items.filter(({ goal }) => goal > 0), view.items.filter(({ goal }) => goal === 0)];
-  return titled('素材目标', view.at, now, aimed.length > 0 && meters(aimed.map(({ name, count, goal }) => ({ label: name, count, limit: goal }))), others.length > 0 && facts(others.map(({ name, count }) => [name, count])));
+  const pictures = gameImages(aimed, { className: 'symbol' });
+  return titled('素材目标', view.at, now, aimed.length > 0 && meters(aimed.map(({ name, count, goal }, i) => ({ picture: pictures[i], label: name, count, limit: goal }))), others.length > 0 && itemFacts(others));
+}
+
+/** 道具和个数。 @param {{name: string, count: number, picture: import('../../core/pictures.js').Picture|null}[]} items */
+function itemFacts(items) {
+  const names = withImages(items, { className: 'symbol' });
+  return facts(items.map(({ count }, i) => [names[i], count]));
 }
 
 /* ---------- 今天 ---------- */
@@ -65,6 +73,7 @@ function dailyCard({ daily, quests }, ui) {
   const view = viewDaily(daily, quests.names, ui.now);
   if (!view) return null;
   const { ap, aap, bp, halves, runs, quests: played, drops } = view;
+  const names = withImages(played, { className: 'art' });
   const spent = [ap > 0 && `AP ${formatCount(ap)}（约 ${halves} 瓶小红）`, aap > 0 && `沙盒 AAP ${formatCount(aap)}`, bp > 0 && `BP ${bp}`].filter(Boolean);
   return titled(
     '今天打了什么',
@@ -74,30 +83,34 @@ function dailyCard({ daily, quests }, ui) {
     played.length > 0 &&
       table(
         ['副本', '次数', ''],
-        played.map(({ id, name, count, isPinned }) => [
-          name,
+        played.map(({ id, name, count, isPinned }, i) => [
+          names[i],
           String(count),
           toggle('钉住', `pin:${id}`, isPinned, () => ui.edit('daily', 'pin', id), { title: '每天都列出来，没打的显示 0 次', ariaLabel: `钉住「${name}」` }),
         ]),
         { className: 'counts' },
       ),
-    drops.length > 0 && foldable(ui, 'daily-drops', `掉落 ${drops.length} 种`, facts(drops.map(({ name, count }) => [name, count]))),
+    drops.length > 0 && foldable(ui, 'daily-drops', `掉落 ${drops.length} 种`, itemFacts(drops)),
     note('日本时间早上 5 点重新开始数。'),
   );
 }
 
 /* ---------- 副本 ---------- */
 
+/** 多人战列表里的敌人图是 `qm` 这种尺寸。 */
+const RAID_LIST = ['qm', ...WIDE];
+
 function raidsCard({ raids }, { now }) {
   const view = viewRaids(raids, now);
   if (!view) return null;
   const describe = ({ hpPercent, members, limit, endsAt }) =>
     [hpPercent !== null && `HP ${hpPercent}%`, members !== null && `${members}${limit === null ? '' : `/${limit}`} 人`, endsAt !== null && `还剩 ${formatLeft(endsAt - now)}`].filter(Boolean).join(' · ');
+  const images = gameImages(view.raids, { className: 'art', sizes: RAID_LIST });
   return titled(
     '参加中的副本',
     view.at,
     now,
-    view.raids.length > 0 ? h('ul', { className: 'rows' }, view.raids.map((raid) => h('li', {}, h('span', {}, raid.name), h('span', { className: 'muted' }, describe(raid))))) : detail('现在没有。'),
+    view.raids.length > 0 ? h('ul', { className: 'rows' }, view.raids.map((raid, i) => h('li', {}, named(images[i], raid.name, h('small', {}, describe(raid)))))) : detail('现在没有。'),
     view.unclaimed > 0 && note(`还有 ${view.unclaimed} 场打完了没看结果。`),
   );
 }
@@ -106,7 +119,8 @@ function skipsCard({ skips }, { now }) {
   const view = viewSkips(skips);
   if (!view) return null;
   const { at, total, left } = view;
-  return titled('扫荡', at, now, left.length > 0 ? table(['副本', '还能扫荡'], left.map(({ name, left: count }) => [name, `${count} 次`])) : detail(total > 0 ? '今天都扫荡完了。' : '没有可以扫荡的副本。'));
+  const names = withImages(left, { className: 'art' });
+  return titled('扫荡', at, now, left.length > 0 ? table(['副本', '还能扫荡'], left.map(({ left: count }, i) => [names[i], `${count} 次`])) : detail(total > 0 ? '今天都扫荡完了。' : '没有可以扫荡的副本。'));
 }
 
 /* ---------- 探险队 ---------- */

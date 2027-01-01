@@ -14,6 +14,7 @@ import { normalizeText } from '../text.js';
  * @property {string} name
  * @property {number|null} rank
  * @property {string} element 主角的属性
+ * @property {string} job     职业图标的编号
  * @property {boolean} isDead
  * @property {boolean} isHost
  * @property {number|null} group 分组的副本里是第几组
@@ -39,6 +40,7 @@ const readPlayer = (raw) => ({
   name: normalizeText(raw.nickname),
   rank: toNumber(raw.level),
   element: elementLabel(raw.pc_attribute),
+  job: String(raw.job_id ?? ''),
   isDead: isOn(raw.is_dead),
   isHost: isOn(raw.is_host),
   group: toNumber(raw.group_num),
@@ -98,7 +100,8 @@ export const room = {
       const lobby = members.map((element) => {
         const { 'data-user-id': id, 'data-nick-name': name, 'data-user-rank': rank } = element.attributes;
         const icon = find(element, '.ico-attribute')?.attributes.class ?? '';
-        return { id, name: normalizeText(name) || textOf(element), rank: toNumber(rank), element: elementLabel(/ico-attribute-(\d)/.exec(icon)?.[1]), isDead: false, isHost: false, group: null };
+        const job = find(element, '.img-job-icon')?.attributes.src ?? '';
+        return { id, name: normalizeText(name) || textOf(element), rank: toNumber(rank), element: elementLabel(/ico-attribute-(\d)/.exec(icon)?.[1]), job: /(\w+)\.png/.exec(job)?.[1] ?? '', isDead: false, isHost: false, group: null };
       });
       return { raidId: '', name: '', code: null, count: lobby.length, limit: lobby.length, endsAt: null, readyAt: null, gauge: null, players: [], choices: {}, ...state, lobby };
     },

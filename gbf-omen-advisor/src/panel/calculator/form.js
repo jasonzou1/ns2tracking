@@ -11,9 +11,11 @@ import { baseName } from '../../core/library/match.js';
 import { NO_MATCH } from '../../core/library/source.js';
 import { formatDamage } from '../../core/labels.js';
 import { LEADER, traitsKey } from '../../core/party.js';
+import { iconPicture } from '../../core/pictures.js';
 import { JAPANESE_NAMES } from '../../data/japanese-names.js';
 import { LIBRARY } from '../../data/library.js';
 import { card, foldable, h, table } from '../dom.js';
+import { gameImages, named } from '../game-image.js';
 import { labeled, numberInput, select } from './fields.js';
 import { editsOf, put, putPotency } from './store.js';
 
@@ -168,8 +170,9 @@ function iconOptions(icon) {
 /** 游戏只给了图标的文件名和数值，照文件名认，认不出来或者认错的由玩家指定。 */
 function renderIcons({ party, setups: { unknown } }, icons, ui) {
   if (party.effects.length === 0) return null;
+  const images = gameImages(party.effects.map(({ icon }) => ({ name: iconName(icon), picture: iconPicture('total', icon) })), { className: 'ribbon', isLabel: true });
   const rows = party.effects.map(({ icon, value }, i) => [
-    h('span', { title: icon }, `${i + 1}. ${iconName(icon)}`),
+    images[i] ? h('span', { className: 'named', title: icon }, `${i + 1}.`, images[i]) : h('span', { title: icon }, `${i + 1}. ${iconName(icon)}`),
     String(value),
     select(iconOptions(icon), {
       value: icons[icon] ?? '',
@@ -191,7 +194,7 @@ function renderIcons({ party, setups: { unknown } }, icons, ui) {
       ui,
       'calc-icons',
       `读到的 ${party.effects.length} 项合计`,
-      h('p', { className: 'note' }, '顺序和游戏里的「スキル効果量」一样。插件不联网，所以只写图标的文件名，是什么是照文件名认的，认错了可以改。'),
+      h('p', { className: 'note' }, '顺序和游戏里的「スキル効果量」一样。是什么是照图标的文件名认的，认错了可以改。'),
       table(['图标', '数值', '是什么'], rows),
     ),
   );
@@ -321,7 +324,7 @@ function libraryInput(slot, party, library, ui) {
   return labeled('从资料里找', input, { className: 'wide' });
 }
 
-function renderMember(slot, current, { roster, library }, ui) {
+function renderMember(slot, face, current, { roster, library }, ui) {
   const { party, setups } = current;
   const member = setups.now.members[slot];
   const original = party.members[slot];
@@ -346,7 +349,7 @@ function renderMember(slot, current, { roster, library }, ui) {
   return foldable(
     ui,
     `calc-member-${slot}`,
-    h('span', {}, h('strong', {}, member.name), ' ', digest),
+    named(face, h('strong', {}, member.name), ' ', digest),
     h(
       'div',
       { className: 'fields' },
@@ -386,6 +389,7 @@ function renderMember(slot, current, { roster, library }, ui) {
 }
 
 export function renderLineup(current, model, ui) {
+  const faces = gameImages(current.setups.now.members);
   return card(
     'lineup',
     h('h2', {}, '角色'),
@@ -395,7 +399,7 @@ export function renderLineup(current, model, ui) {
       '认得出的角色，奥义、技能的倍率和连击率直接用资料库里的；认不出的从实战里反推，越用越准。自己填了就用自己填的，清空恢复自动。有条件才变强的部分没有算进去。',
     ),
     model.library && libraryNames(model.library.library),
-    current.party.members.map((_, slot) => renderMember(slot, current, model, ui)),
+    faces.map((face, slot) => renderMember(slot, face, current, model, ui)),
   );
 }
 

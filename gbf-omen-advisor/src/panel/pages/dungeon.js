@@ -4,7 +4,8 @@
 import { BOOK_RARITIES, CLEARED, CURSED, MAP_SIZE, NODE_KINDS } from '../../data/dungeon.js';
 import { viewDungeon } from '../../core/pages/dungeon.js';
 import { h, svg } from '../dom.js';
-import { controls, detail, note, riskyButton, segments, titled, toggle, waiting } from './parts.js';
+import { gameImages, named } from '../game-image.js';
+import { controls, detail, note, riskyButton, segments, titled, toggle, waiting, wide } from './parts.js';
 
 /** 看整张地图时格子画大一点，不然看不清；只看附近时按游戏里的大小。 */
 const ZOOMS = { whole: { label: '整张', radius: 72 }, near: { label: '附近', radius: 52, width: 1100, height: 760 } };
@@ -56,7 +57,7 @@ function mapCard(view, ui) {
   if (view.nodes.length === 0) return waiting('地图', '在游戏里回到迷宫的地图，这里就会画出来。');
   const picked = view.kinds.some(({ label }) => label === ui.local.kind) ? ui.local.kind : null;
   const { zoom = 'whole' } = ui.local;
-  return titled(
+  return wide(
     '地图',
     view.at,
     ui.now,
@@ -69,6 +70,8 @@ function mapCard(view, ui) {
 
 function partyCard({ party }, { now }) {
   if (party.length === 0) return null;
+  const names = party.map(({ element }, i) => `第 ${i + 1} 位${element ? ` · ${element}` : ''}`);
+  const faces = gameImages(party.map(({ picture }, i) => ({ name: String(i + 1), picture })));
   return titled(
     '队伍的 HP',
     null,
@@ -76,7 +79,7 @@ function partyCard({ party }, { now }) {
     h(
       'table',
       { className: 'meters' },
-      h('tbody', {}, party.map(({ element, hp, hpMax }, i) => h('tr', { className: hp === 0 ? 'faded' : '' }, h('th', { scope: 'row' }, `第 ${i + 1} 位${element ? ` · ${element}` : ''}`), h('td', { className: 'bar' }, h('progress', { value: hp, max: Math.max(1, hpMax), ariaLabel: `第 ${i + 1} 位的 HP` })), h('td', {}, hpMax > 0 ? `${Math.round((hp / hpMax) * 100)}%` : '')))),
+      h('tbody', {}, party.map(({ hp, hpMax }, i) => h('tr', { className: hp === 0 ? 'faded' : '' }, h('th', { scope: 'row' }, named(faces[i], names[i])), h('td', { className: 'bar' }, h('progress', { value: hp, max: Math.max(1, hpMax), ariaLabel: `第 ${i + 1} 位的 HP` })), h('td', {}, hpMax > 0 ? `${Math.round((hp / hpMax) * 100)}%` : '')))),
     ),
   );
 }

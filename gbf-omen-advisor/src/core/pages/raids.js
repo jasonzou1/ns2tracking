@@ -1,12 +1,13 @@
 /**
  * 正在打的多人战，和扫荡还剩几次。
  */
+import { questPicture, summonPicture } from '../pictures.js';
 import { dig, durationIn, isOn, listOf, nameOf, toNumber } from './read.js';
 
 const DAY = 86_400_000;
 
 export const raids = {
-  /** @type {{at: number|null, list: {id: string, name: string, hpPercent: number|null, members: number|null, limit: number|null, endsAt: number|null}[], unclaimed: number}} */
+  /** @type {{at: number|null, list: {id: string, name: string, image: string, hpPercent: number|null, members: number|null, limit: number|null, endsAt: number|null}[], unclaimed: number}} */
   initial: { at: null, list: [], unclaimed: 0 },
   on: {
     joinedRaids(state, { response }, { now, data, miss }) {
@@ -23,6 +24,8 @@ export const raids = {
           return {
             id,
             name: nameOf(raid.chapter_name) || data.quests.raids.find((known) => known.id === id)?.name || '多人战',
+            // 多人战列表里的敌人用的是召唤石那样的图。
+            image: String(raid.boss_image ?? ''),
             hpPercent: toNumber(raid.boss_hp_width),
             members: toNumber(raid.member_count),
             limit: toNumber(raid.assist_user_limit),
@@ -45,7 +48,8 @@ export const raids = {
 
 export function viewRaids({ at, list, unclaimed }, now) {
   if (at === null || now - at > DAY) return null;
-  return { at, unclaimed, raids: list.filter(({ endsAt }) => endsAt === null || endsAt > now).sort((a, b) => (a.endsAt ?? Infinity) - (b.endsAt ?? Infinity)) };
+  const open = list.filter(({ endsAt }) => endsAt === null || endsAt > now).sort((a, b) => (a.endsAt ?? Infinity) - (b.endsAt ?? Infinity));
+  return { at, unclaimed, raids: open.map((raid) => ({ ...raid, picture: summonPicture({ id: raid.image }) })) };
 }
 
 export const skips = {
@@ -56,7 +60,12 @@ export const skips = {
       if (found.length === 0) miss('可以扫荡的副本');
       const list = found.map((quest) => {
         const id = String(quest.quest_id);
-        return { id, name: nameOf(quest.quest_name ?? quest.chapter_name ?? quest.name) || data.quests.names[id]?.name || `副本 ${id}`, left: toNumber(quest.limited_count) ?? 0 };
+        return {
+          id,
+          name: nameOf(quest.quest_name ?? quest.chapter_name ?? quest.name) || data.quests.names[id]?.name || `副本 ${id}`,
+          image: String(quest.thumbnail_image ?? '').split('/').at(-1),
+          left: toNumber(quest.limited_count) ?? 0,
+        };
       });
       return { at: now, list };
     },
@@ -70,5 +79,5 @@ export const skips = {
 export function viewSkips({ at, list }) {
   if (at === null) return null;
   const left = list.filter((quest) => isOn(quest.left));
-  return { at, total: list.length, left: left.sort((a, b) => b.left - a.left) };
+  return { at, total: list.length, left: left.sort((a, b) => b.left - a.left).map((quest) => ({ ...quest, picture: questPicture(quest.image) ?? questPicture(quest.id) })) };
 }

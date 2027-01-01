@@ -6,8 +6,9 @@ import { formatCount, formatDamage } from '../../core/labels.js';
 import { elementOfParty, listLoadouts, viewLoadouts } from '../../core/pages/loadouts.js';
 import { comparables, compareParties, partyAsText, usualPair, viewParty } from '../../core/party-view.js';
 import { card, foldable, h, table } from '../dom.js';
+import { crowd, gameImage, named } from '../game-image.js';
 import { button, choose, controls, copyButton, detail, note, pictureButtons, riskyButton, segments, titled, toggle, waiting } from './parts.js';
-import { memberList, summonList, totalTable, weaponTable } from './party-parts.js';
+import { memberList, summonList, swapRows, totalTable, weaponTable } from './party-parts.js';
 
 const HOW = '在游戏里打开编队页，就会记下看到的队伍，保留最近 12 支。';
 
@@ -56,12 +57,9 @@ function partyView(data, ui) {
 const signed = (diff, unit) => `${diff > 0 ? '▲ +' : '▼ −'}${formatCount(Math.abs(diff))}${unit}`;
 const differenceCell = ({ diff, unit = '' }) => (diff === 0 ? h('span', { className: 'muted' }, '一样') : h('span', { className: diff > 0 ? 'good' : 'bad' }, signed(diff, unit)));
 const amount = (value, unit = '') => `${formatCount(value)}${unit}`;
-const differenceRow = (row) => [row.label, amount(row.before, row.unit), h('span', {}, amount(row.after, row.unit), row.isMax && h('span', { className: 'cap', title: '已经到上限' }, '满')), differenceCell(row)];
+const differenceRow = (row) => [named(gameImage(row.picture, row.label, { className: 'ribbon' }), row.label), amount(row.before, row.unit), h('span', {}, amount(row.after, row.unit), row.isMax && h('span', { className: 'cap', title: '已经到上限' }, '满')), differenceCell(row)];
 
-const swapList = ({ label, removed, added }) => {
-  const line = (sign, className, { name, count }) => h('li', {}, h('span', { className }, `${sign} ${name}${count > 1 ? ` ×${count}` : ''}`));
-  return [h('h3', { className: 'section' }, label), h('ul', { className: 'rows' }, removed.map((item) => line('换下', 'bad', item)), added.map((item) => line('换上', 'good', item)))];
-};
+const swapList = ({ label, removed, added }) => [h('h3', { className: 'section' }, label), h('ul', { className: 'rows' }, swapRows(removed, '换下', 'bad'), swapRows(added, '换上', 'good'))];
 
 function compareView(data, ui) {
   const choices = comparables(data.parties, data.snapshots, ui.now);
@@ -110,7 +108,7 @@ function loadoutCard(loadout, data, ui) {
     view.name,
     null,
     ui.now,
-    detail(`打过 ${loadout.runs} 次 · ${view.members.filter(({ role }) => role !== 'bench').map(({ name }) => name).join('、')}`),
+    detail(`打过 ${loadout.runs} 次 · `, crowd(view.members.filter(({ role }) => role !== 'bench'))),
     table(['时间', '回合', '用时', '每分钟'], loadout.results.map(resultRow(ui.now)), { className: 'counts' }),
     foldable(ui, `${scope}:grid`, '武器和召唤石', weaponTable(view.weapons, ui, scope), summonList(view.summons)),
     controls(copyButton('复制成文字', `copy:${loadout.key}`, () => partyAsText(view)), riskyButton('删掉', `remove:${loadout.key}`, () => ui.edit('loadouts', 'remove', loadout.key))),

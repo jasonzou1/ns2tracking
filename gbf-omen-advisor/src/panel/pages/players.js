@@ -4,6 +4,7 @@
 import { formatAgo } from '../../core/clock.js';
 import { supportsAsText, viewSupports } from '../../core/pages/profile.js';
 import { card, h } from '../dom.js';
+import { gameImages } from '../game-image.js';
 import { controls, copyButton, detail, downloadLink, facts, field, filePicker, note, pictureButtons, riskyButton, titled, toggle, waiting } from './parts.js';
 
 const STARS = [1, 2, 3, 4, 5];
@@ -24,9 +25,16 @@ function playerCard(player, { now, edit }) {
   );
 }
 
+/** 一排友招：有图时照游戏里的样子横着排，没有就一行一个名字。 */
+function supportRow(items) {
+  const images = gameImages(items);
+  if (!images.some(Boolean)) return h('span', { lang: 'ja' }, items.map(({ name }) => h('span', { className: 'line' }, name)));
+  return h('ol', { className: 'board', lang: 'ja' }, items.map(({ name }, i) => h('li', { title: name }, images[i], h('span', { className: 'name' }, name))));
+}
+
 function supportCard({ profile }, { now }) {
   if (profile.at === null) return waiting('我的友招', '在游戏里打开自己的资料页，这里会列出放出去的好友召唤石，可以复制成文字发给别人。');
-  const rows = viewSupports(profile).map(({ label, items }) => [label, h('span', { lang: 'ja' }, items.map(({ name }) => h('span', { className: 'line' }, name)))]);
+  const rows = viewSupports(profile).map(({ label, items }) => [label, supportRow(items)]);
   const element = titled(
     '我的友招',
     profile.at,
@@ -47,7 +55,7 @@ export const players = {
       '标记的玩家',
       null,
       ui.now,
-      detail('在「战况」页的名单里可以标记。下次在房间里遇到，会显示这里的分数和备注。'),
+      detail('在「战斗」页的「房间里的人」里可以标记。下次在房间里遇到，会显示这里的分数和备注。'),
       controls(
         filePicker('导入', 'import-players', '.json,application/json', (text) => {
           const read = parse(text);
@@ -59,7 +67,7 @@ export const players = {
       ui.local.message && h('p', { className: 'note', role: 'status' }, ui.local.message),
       note('只存在这台电脑上，不会上传，对方也不会知道。'),
     );
-    return [supportCard({ profile }, ui), transfer, ...(list.length > 0 ? list.map((player) => playerCard(player, ui)) : [waiting('还没有标记过谁', '进多人战之后，在「战况」页点名字旁边的「标记」。')])];
+    return [supportCard({ profile }, ui), transfer, ...(list.length > 0 ? list.map((player) => playerCard(player, ui)) : [waiting('还没有标记过谁', '进多人战之后，在「战斗」页的「房间里的人」里点「标记」。')])];
   },
 };
 

@@ -7,8 +7,13 @@ import { card, h } from '../dom.js';
 import { canvasToBlob, drawCards } from '../picture.js';
 
 /** 带标题的卡片，右边写着资料是什么时候读到的。 */
-export const titled = (title, at, now, ...children) =>
-  card('', h('div', { className: 'title' }, h('h2', {}, title), at && h('span', { className: 'muted age', title: '资料是这时候读到的' }, formatAgo(at, now))), ...children);
+export const titled = (title, at, now, ...children) => titledAs('', title, at, now, ...children);
+
+/** 面板拉宽时不和别的卡片并排、自己占满整个宽度的。 */
+export const wide = (title, at, now, ...children) => titledAs('wide', title, at, now, ...children);
+
+const titledAs = (className, title, at, now, ...children) =>
+  card(className, h('div', { className: 'title' }, h('h2', {}, title), at && h('span', { className: 'muted age', title: '资料是这时候读到的' }, formatAgo(at, now))), ...children);
 
 /** 还没有资料时，说明要去游戏里打开哪个页面。 */
 export const waiting = (title, how) => card('quiet', h('h2', {}, title), h('p', { className: 'detail' }, how));
@@ -63,7 +68,7 @@ function fileLink(label, focusKey, fileName, make) {
 export const downloadLink = (label, focusKey, fileName, read, type = 'application/json') => fileLink(label, focusKey, fileName, () => new Blob([read()], { type }));
 
 /** 正在看的这一页的卡片，不算最上面切换用的。 */
-const cardsOnPage = () => [...document.querySelectorAll('#page > .card:not(.switch)')];
+const cardsOnPage = () => [...document.querySelectorAll('#page .card:not(.switch)')];
 
 /**
  * 把这一页画成图片：复制，或者存成文件。
@@ -86,15 +91,15 @@ export function filePicker(label, focusKey, accept, onText) {
 
 /**
  * 一行一项的「现在/上限」：名称、进度条、数字。
- * @param {{label: string, count: number, limit: number}[]} items
+ * @param {{label: string, count: number, limit: number, picture?: Node|null}[]} items picture 放在名称前面
  */
 export function meters(items) {
-  const rows = items.map(({ label, count, limit }) => {
+  const rows = items.map(({ label, count, limit, picture }) => {
     const isFull = limit > 0 && count >= limit;
     return h(
       'tr',
       { className: isFull ? 'met' : '' },
-      h('th', { scope: 'row' }, label),
+      h('th', { scope: 'row' }, picture ? h('span', { className: 'named' }, picture, h('span', {}, label)) : label),
       h('td', { className: 'bar' }, h('progress', { value: Math.min(count, limit), max: Math.max(1, limit), ariaLabel: label })),
       h('td', {}, isFull && h('span', { className: 'good' }, '✓ '), `${formatLarge(count)}/${formatLarge(limit)}`),
     );
@@ -123,21 +128,27 @@ export const segments = (label, focusKey, options, value, onchange) =>
   h('div', { className: 'segments', role: 'group', ariaLabel: label }, options.map(([key, text]) => toggle(text, `${focusKey}:${key}`, key === value, () => onchange(key))));
 
 /**
- * 按大小比较的一组数：名称、长条、数字。最大的那个占满。
- * @param {{label: string, value: number, note?: string, isOff?: boolean}[]} items isOff 的变淡
+ * 按大小比较的一组数：名称、长条、数字，说明写在下面一行。最大的那个占满。
+ * @param {{label: string, value: number, note?: string, isOff?: boolean, picture?: Node|null}[]} items isOff 的变淡；picture 放在最前面，两行高
  */
 export function bars(items, format) {
   const most = Math.max(1, ...items.map(({ value }) => value));
-  const rows = items.map(({ label, value, note: text, isOff }) =>
-    h(
-      'tr',
-      { className: isOff ? 'faded' : '' },
-      h('th', { scope: 'row' }, label, text && h('small', {}, text)),
-      h('td', { className: 'bar' }, h('progress', { value, max: most, ariaLabel: label })),
-      h('td', {}, format(value)),
-    ),
-  );
-  return h('table', { className: 'meters' }, h('tbody', {}, rows));
+  const hasPictures = items.some(({ picture }) => picture);
+  const rows = items.map(({ label, value, note: text, isOff, picture }) => {
+    const className = isOff ? 'faded' : '';
+    return [
+      h(
+        'tr',
+        { className },
+        hasPictures && h('td', { className: 'portrait', rowSpan: text ? 2 : 1 }, picture),
+        h('th', { scope: 'row' }, label),
+        h('td', { className: 'bar' }, h('progress', { value, max: most, ariaLabel: label })),
+        h('td', { className: 'whole' }, format(value)),
+      ),
+      text && h('tr', { className: `under ${className}` }, h('td', { colSpan: 3 }, text)),
+    ];
+  });
+  return h('table', { className: 'meters bars' }, h('tbody', {}, rows));
 }
 
 /** 选择框。 @param {[string, string][]} options 值和文字 */

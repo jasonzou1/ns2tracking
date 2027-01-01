@@ -4,7 +4,8 @@
 import { ARTIFACT_SKILLS } from '../../data/artifact-skills.js';
 import { readRules, rulesAsText, VERDICTS, viewArtifacts } from '../../core/pages/artifacts.js';
 import { foldable, h } from '../dom.js';
-import { button, choose, controls, copyButton, detail, note, segments, titled, toggle, waiting } from './parts.js';
+import { gameImage, gameImages } from '../game-image.js';
+import { button, choose, controls, copyButton, detail, note, segments, titled, toggle, waiting, wide } from './parts.js';
 
 /** 第几格能出哪些技能。 */
 const PARTS = { 1: '第 1、2 格', 2: '第 3 格', 3: '第 4 格' };
@@ -15,29 +16,38 @@ const LIMITS = [1, 2, 3, 4];
 
 /* ---------- 一件神器 ---------- */
 
-function skillLine({ zh, name, level, quality, value, verdict, isPopular }) {
+function skillLine({ zh, name, level, quality, value, verdict, isPopular }, icon) {
   const [mark, className] = MARKS[verdict] ?? ['·', 'muted'];
   const notes = [`Lv${level}`, quality !== null && `品质 ${quality}/5`, value].filter(Boolean).join(' · ');
   return h(
     'li',
     {},
-    h('span', { title: name }, h('span', { className, ariaLabel: VERDICTS[verdict] ?? '还没有评价' }, mark), ` ${zh || name}`, isPopular && h('span', { className: 'cap', title: '正在看的角色，别的玩家常用这个技能' }, '常用')),
+    h(
+      'span',
+      { className: 'named', title: name },
+      h('span', { className, ariaLabel: VERDICTS[verdict] ?? '还没有评价' }, mark),
+      icon,
+      h('span', {}, zh || name, isPopular && h('span', { className: 'cap', title: '正在看的角色，别的玩家常用这个技能' }, '常用')),
+    ),
     h('span', { className: 'muted' }, notes),
   );
 }
 
-function artifactItem({ row, column, name, element, weapon, isLocked, isUnneeded, owner, skills, verdict }) {
+function artifactItem({ row, column, name, element, weapon, isLocked, isUnneeded, owner, skills, verdict, picture, ownerPicture }) {
   const tags = [element, weapon, isLocked && '已锁定', isUnneeded && '标了不要', owner && `${owner}装备中`].filter(Boolean).join(' · ');
+  const images = [gameImage(picture, name), owner && gameImage(ownerPicture, owner)].filter(Boolean);
+  const text = [h('strong', {}, `第 ${row} 行第 ${column} 个`), ' ', h('span', { className: 'muted' }, [name, tags].filter(Boolean).join(' · '))];
+  const icons = gameImages(skills, { className: 'symbol' });
   return h(
     'li',
     { className: 'artifact' },
     h(
       'div',
       { className: 'title' },
-      h('span', {}, h('strong', {}, `第 ${row} 行第 ${column} 个`), ' ', h('span', { className: 'muted' }, [name, tags].filter(Boolean).join(' · '))),
+      images.length > 0 ? h('span', { className: 'named' }, images, h('span', {}, text)) : h('span', {}, text),
       verdict === 'bad' ? h('span', { className: 'level must' }, '可以清理') : verdict === 'keep' && h('span', { className: 'keep' }, '★ 必留'),
     ),
-    skills.length > 0 ? h('ul', { className: 'rows' }, skills.map(skillLine)) : detail('还没鉴定，看不到技能。'),
+    skills.length > 0 ? h('ul', { className: 'rows' }, skills.map((skill, i) => skillLine(skill, icons[i]))) : detail('还没鉴定，看不到技能。'),
   );
 }
 
@@ -56,7 +66,7 @@ function listCard({ artifacts }, ui) {
   const view = viewArtifacts(artifacts, { groups, isAll, isBadOnly });
   if (!view) return waiting('还没有神器', '在游戏里打开神器列表，这里会列出正在看的那一页。翻页、换筛选之后跟着更新。');
   const isFiltered = groups.length > 0 || isBadOnly;
-  return titled(
+  return wide(
     `神器列表 · 第 ${view.page} 页`,
     view.at,
     ui.now,

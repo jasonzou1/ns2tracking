@@ -17,8 +17,8 @@ test('进房间时记下时间、人数、救援码和名单', () => {
   ]);
   assert.deepEqual([room.code, room.count, room.limit, room.endsAt - NOON, room.readyAt - NOON], ['ABCD1234', 2, 18, 1_800_000, 4000]);
   assert.deepEqual(room.players, [
-    { id: '1', name: '甲', rank: 300, element: '水', isDead: false, isHost: true, group: null },
-    { id: '2', name: '乙', rank: null, element: '暗', isDead: true, isHost: false, group: null },
+    { id: '1', name: '甲', rank: 300, element: '水', job: '1', isDead: false, isHost: true, group: null },
+    { id: '2', name: '乙', rank: null, element: '暗', job: '1', isDead: true, isHost: false, group: null },
   ]);
   assert.equal(room.gauge, null);
 });
@@ -68,7 +68,7 @@ test('留意的状态排在前面，身上没有的单独列出来，不分层�
   const body = [{ id: '1001_3', name: '攻撃DOWN', count: 1 }, { id: '6107_2', name: '再攻撃', count: 1 }, { id: '999', name: '', count: 2 }];
   const { named, missing, unknown } = sortStatuses(body, [...state.boss, { id: '42', name: '麻痺' }]);
   assert.deepEqual(named.map(({ id, isPinned }) => [id, isPinned]), [['6107', true], ['1001', false]]);
-  assert.deepEqual([missing, unknown], [[{ id: '42', name: '麻痺' }], 1]);
+  assert.deepEqual([missing, unknown.map(({ status }) => status)], [[{ id: '42', name: '麻痺' }], ['999']]);
   assert.deepEqual(pins.actions.toggle(state, { side: 'boss', id: '6107', name: '' }).boss, []);
 });
 

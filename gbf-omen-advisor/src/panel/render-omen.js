@@ -4,6 +4,7 @@
 import { describeChoice } from '../core/labels.js';
 import { MANUAL_CONDITIONS } from '../core/omen-parser.js';
 import { card, foldable, h, levelPicker, withOriginal } from './dom.js';
+import { crowd, withImages } from './game-image.js';
 
 /* ---------- 解除条件 ---------- */
 
@@ -61,6 +62,7 @@ function renderGoal(goal, actions) {
 const OUTCOME_CLASSES = { safe: 'good', guard: 'warn', down: 'bad', unknown: 'muted' };
 
 function renderThreat({ outcome, summary, basis, members }, id, actions) {
+  const names = withImages(members);
   const table = () =>
     h(
       'table',
@@ -69,11 +71,11 @@ function renderThreat({ outcome, summary, basis, members }, id, actions) {
       h(
         'tbody',
         {},
-        members.map((member) =>
+        members.map((member, i) =>
           h(
             'tr',
             {},
-            h('th', { scope: 'row' }, member.name, member.shields.map((name) => h('span', { className: 'shield' }, name))),
+            h('th', { scope: 'row' }, names[i], member.shields.map((name) => h('span', { className: 'shield' }, name))),
             h('td', {}, member.hp),
             h('td', {}, member.damage),
             h('td', {}, member.guarded),
@@ -92,25 +94,24 @@ function renderThreat({ outcome, summary, basis, members }, id, actions) {
 
 /* ---------- 整张卡片 ---------- */
 
+/** 打谁、打多少、附带什么，接着写成一段，省地方。 @param {[string, Node|string|null][]} items */
+const renderFacts = (items) => {
+  const known = items.filter(([, text]) => text);
+  return known.length > 0 && h('dl', { className: 'run-in' }, known.map(([name, text]) => h('div', {}, h('dt', {}, name), ' ', h('dd', {}, text), ' ')));
+};
+
 export function renderOmen(omen, actions) {
   const setAny = (event) => actions.send({ type: 'setAnyMode', key: omen.key, value: event.target.checked });
   const name = omen.name || '（没有名字）';
+  const isExplained = Boolean(omen.effect || omen.translation);
   return card(
     'omen',
-    h('p', { className: 'eyebrow' }, omen.boss ? `${omen.boss}的预兆` : '预兆'),
-    h('h2', {}, withOriginal(name, omen.original)),
-    omen.level && levelPicker(omen.level, name, 'omen', actions),
-    omen.why && h('p', { className: 'why' }, omen.why),
     h(
-      'dl',
-      { className: 'facts' },
-      omen.targets && [h('dt', {}, '目标'), h('dd', {}, omen.targets)],
-      omen.hurt.length > 0 && [h('dt', {}, '伤害'), h('dd', {}, omen.hurt.join(' + '))],
-      omen.effect && [h('dt', {}, '效果'), h('dd', {}, omen.effect)],
-      omen.translation && [h('dt', {}, '说明'), h('dd', {}, omen.translation)],
-      omen.comment && [h('dt', {}, '原文'), h('dd', { className: 'muted' }, omen.comment)],
+      'div',
+      { className: 'title' },
+      h('h2', {}, h('span', { className: 'eyebrow' }, omen.boss ? `${omen.boss}的预兆 ` : '预兆 '), withOriginal(name, omen.original)),
+      omen.level && levelPicker(omen.level, name, 'omen', actions),
     ),
-    omen.threat && renderThreat(omen.threat, omen.key, actions),
     h('ul', { className: 'goals' }, omen.goals.map((goal) => renderGoal(goal, actions))),
     omen.goals.length > 1 &&
       h(
@@ -119,5 +120,9 @@ export function renderOmen(omen, actions) {
         h('input', { type: 'checkbox', checked: omen.mode === 'any', onchange: setAny }),
         '满足任意一条就行',
       ),
+    omen.threat && renderThreat(omen.threat, omen.key, actions),
+    renderFacts([['目标', omen.targets ? crowd(omen.targets) : '全体'], ['伤害', omen.hurt.join(' + ')], ['效果', omen.effect], ['说明', omen.translation], ['原文', isExplained ? null : omen.comment]]),
+    omen.why && h('p', { className: 'why' }, omen.why),
+    isExplained && omen.comment && foldable(actions, `comment:${omen.key}`, '说明原文', h('p', { className: 'muted', lang: 'ja' }, omen.comment)),
   );
 }

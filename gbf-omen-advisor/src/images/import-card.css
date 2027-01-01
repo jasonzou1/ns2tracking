@@ -1,0 +1,59 @@
+/* 导入游戏图片的卡片，侧边栏和练习场都用，颜色跟着各自的页面 */
+
+.import-steps,
+.import-help {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.import-steps {
+  counter-reset: import;
+}
+
+.import-steps > li {
+  position: relative;
+  padding-left: 1.6em;
+  counter-increment: import;
+}
+
+.import-steps > li::before {
+  position: absolute;
+  left: 0;
+  content: counter(import) '.';
+  color: var(--gold, var(--accent));
+}
+
+.import-copy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.import-copy code {
+  flex: 1;
+  padding: 4px 8px;
+  border-radius: 5px;
+  background: var(--raised, var(--bg));
+  overflow-wrap: anywhere;
+}
+
+.import-copy button {
+  flex: none;
+}
+
+.import-zone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 12px;
+  padding: 14px;
+  border: 2px dashed var(--line);
+  border-radius: 10px;
+}
+
+.import-zone.over {
+  border-color: var(--gold, var(--accent));
+}

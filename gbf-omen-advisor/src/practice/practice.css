@@ -523,48 +523,6 @@ thead th + th {
   max-width: 860px;
 }
 
-.steps {
-  margin-top: 8px;
-  counter-reset: step;
-}
-
-.steps li {
-  margin-top: 6px;
-  padding-left: 1.8em;
-  text-indent: -1.8em;
-  counter-increment: step;
-}
-
-.steps li::before {
-  display: inline-block;
-  width: 1.8em;
-  color: var(--gold);
-  content: counter(step) '.';
-  text-indent: 0;
-}
-
-.steps code {
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--raised);
-  text-indent: 0;
-}
-
-.drop {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-  margin-top: 12px;
-  padding: 18px;
-  border: 2px dashed var(--line);
-  border-radius: 10px;
-}
-
-.drop.over {
-  border-color: var(--gold);
-}
-
 .problems {
   margin-top: 10px;
   padding: 8px 12px;

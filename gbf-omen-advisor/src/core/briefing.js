@@ -5,6 +5,7 @@ import { FATAL_CHAIN_KEY } from './battle-state.js';
 import { conditionsOf, priorityKey } from './guide.js';
 import { describeHurt, describeNeed, describeTrigger, formatCount } from './labels.js';
 import { LEVELS } from './levels.js';
+import { personOf, skillPicture, summonPicture } from './pictures.js';
 
 const MAX_GROUPS = 4;
 const MAX_WAIT = 15;
@@ -53,8 +54,8 @@ function summarizeThreat({ basis, picksSome, members }) {
   return most > 0 ? `都扛得住，最多受到 ${formatCount(most)}` : '身上的状态能全部挡掉，不会受到伤害';
 }
 
-/** @param {import('./incoming.js').Threat} threat */
-export function viewThreat(threat) {
+/** @param {import('./incoming.js').Threat} threat @param {object} state */
+export function viewThreat(threat, state) {
   const { basis, members, outcome } = threat;
   const isShielded = members.some(({ shields }) => shields.length > 0);
   if (members.length === 0 || (!isShielded && members.every(({ worst }) => worst === 0))) return null;
@@ -66,7 +67,7 @@ export function viewThreat(threat) {
     summary: summarizeThreat(threat),
     basis: [THREAT_BASIS[basis], isShielded && SHIELDED].filter(Boolean).join('。'),
     members: members.filter(({ expected }) => expected !== null).map((member) => ({
-      name: member.name,
+      ...personOf(state.members[member.index]),
       shields: member.shields,
       hp: formatCount(member.hp),
       damage: range(member),
@@ -140,14 +141,17 @@ function describeReadiness({ verdict, threat, keep, needsCharge }) {
   return READINESS[verdict] ?? (verdict === 'ready' && keep.length === 0 && !needsCharge ? '不用特意留技能' : '');
 }
 
-function describeKeep(state, { key, pos, item }) {
-  if (key === FATAL_CHAIN_KEY) return 'FC';
-  return `${pos === null ? '召唤' : state.members[item.member].name}「${item.name}」`;
+/** 要留的行动：叫什么、谁的、图标。 */
+function viewKeep(state, { key, pos, item }) {
+  if (key === FATAL_CHAIN_KEY) return { text: 'FC' };
+  if (pos === null) return { text: `召唤「${item.name}」`, picture: summonPicture(item) };
+  const { name, picture: face } = personOf(state.members[item.member]);
+  return { text: `${name}「${item.name}」`, face, picture: skillPicture(item.icon) };
 }
 
 function viewUpcomingOmen(state, omen, using) {
   const { guide, entry, variants, verdict, keep, needsCharge, hurt } = omen;
-  const describe = (candidates) => candidates.map((candidate) => describeKeep(state, candidate));
+  const view = (candidates) => candidates.map((candidate) => viewKeep(state, candidate));
   return {
     names: [{ name: guide?.zh ?? entry.name, original: guide ? (entry?.name ?? guide.names[0]) : '' }],
     level: verdict === 'uncancellable' ? null : viewLevel(omen),
@@ -155,8 +159,8 @@ function viewUpcomingOmen(state, omen, using) {
     hurt: hurt.map(describeHurt),
     record: entry && entry.cancelled + entry.fired > 0 ? { cancelled: entry.cancelled, fired: entry.fired } : null,
     readiness: describeReadiness(omen),
-    keep: [...describe(keep.filter(({ key }) => !using.has(key))), ...(needsCharge ? ['奥义槽'] : [])],
-    spent: describe(keep.filter(({ key }) => using.has(key))),
+    keep: [...view(keep.filter(({ key }) => !using.has(key))), ...(needsCharge ? [{ text: '奥义槽' }] : [])],
+    spent: view(keep.filter(({ key }) => using.has(key))).map(({ text }) => text),
   };
 }
 

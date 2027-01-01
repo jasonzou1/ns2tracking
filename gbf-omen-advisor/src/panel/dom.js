@@ -28,12 +28,14 @@ export function svg(tag, attributes, ...children) {
 
 export const card = (className, ...children) => h('section', { className: `card ${className}` }, ...children);
 
-/** 重新显示会换掉所有元素，用键盘操作时把焦点放回同一个控件上。 */
-export function replaceContent(container, ...nodes) {
+/** 重新显示会换掉所有元素，用键盘操作时把焦点放回同一个控件上。 @param {() => void} change 换掉里面的东西 */
+export function keepFocus(container, change) {
   const { focusKey } = container.contains(document.activeElement) ? document.activeElement.dataset : {};
-  container.replaceChildren(...nodes);
+  change();
   if (focusKey) container.querySelector(`[data-focus-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
 }
+
+export const replaceContent = (container, ...nodes) => keepFocus(container, () => container.replaceChildren(...nodes));
 
 /** 折叠区，重新显示后保持原来的展开状态。玩家展开或收起时会调用 `onToggle`。 */
 export function foldable({ openSections, onToggle }, id, title, ...children) {

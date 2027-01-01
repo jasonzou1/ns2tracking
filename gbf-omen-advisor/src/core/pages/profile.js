@@ -1,6 +1,7 @@
 /**
  * 自己的资料页：名字、编号和放出去的友招。
  */
+import { summonPicture } from '../pictures.js';
 import { find, parseHtml, textOf } from './html.js';
 import { pageOf } from './read.js';
 
@@ -56,7 +57,7 @@ export const profile = {
 };
 
 /** 按属性分排。 @param {typeof profile.initial} state */
-export const viewSupports = ({ supports }) => SUPPORT_ROWS.map((label, row) => ({ label, items: supports.filter((summon) => summon.row === row) })).filter(({ items }) => items.length > 0);
+export const viewSupports = ({ supports }) => SUPPORT_ROWS.map((label, row) => ({ label, items: supports.filter((summon) => summon.row === row).map((summon) => ({ ...summon, picture: summonPicture({ id: summon.image }) })) })).filter(({ items }) => items.length > 0);
 
 export const supportsAsText = (state) =>
   viewSupports(state)

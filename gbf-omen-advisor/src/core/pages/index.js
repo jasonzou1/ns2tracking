@@ -6,6 +6,7 @@ import { room } from '../record/room.js';
 import { artifacts } from './artifacts.js';
 import { characters } from './characters.js';
 import { daily } from './daily.js';
+import { display } from './display.js';
 import { drops } from './drops.js';
 import { dungeon } from './dungeon.js';
 import { elixirs } from './elixirs.js';
@@ -63,7 +64,7 @@ export const STORES = {
   // 别的页面要用来对上号的
   quests, names,
   // 面板自己的
-  notices, layout,
+  notices, layout, display,
 };
 
 /** 每个页面最近一次读得怎么样。 */

@@ -4,6 +4,7 @@
  */
 import { ARTIFACT_SKILLS } from '../../data/artifact-skills.js';
 import { elementLabel } from '../elements.js';
+import { characterPicture, iconPicture } from '../pictures.js';
 import { dig, isOn, listOf, nameOf, toNumber } from './read.js';
 
 /** 游戏里的神器列表一行 5 个。 */
@@ -23,15 +24,18 @@ export const VERDICTS = { good: '有用', bad: '没用', keep: '必留' };
  * @property {number} level
  * @property {number|null} quality 1～5，第四格是 null
  * @property {string} value  效果的数值
+ * @property {string} [icon] 图标
  *
  * @typedef {object} Artifact
  * @property {string} id
  * @property {string} name
+ * @property {string} image   是哪张图
  * @property {string} element
  * @property {string} weapon 武器种类
  * @property {boolean} isLocked
  * @property {boolean} isUnneeded 在游戏里标过「不要」
  * @property {string} owner   装备在谁身上
+ * @property {string} ownerImage
  * @property {ArtifactSkill[]} skills
  */
 
@@ -42,17 +46,19 @@ function readSkill(raw, index) {
   if (id === null) return null;
   const group = Math.floor(id / 10);
   const quality = index === SKILL_FIELDS.length - 1 ? null : isOn(raw.is_max_quality) ? MAX_QUALITY : (toNumber(raw.skill_quality) ?? 0);
-  return { group, name: nameOf(raw.name) || known.get(group)?.ja || `技能 ${id}`, level: toNumber(raw.level) ?? 0, quality, value: String(raw.effect_value ?? '') };
+  return { group, name: nameOf(raw.name) || known.get(group)?.ja || `技能 ${id}`, level: toNumber(raw.level) ?? 0, quality, value: String(raw.effect_value ?? ''), ...(raw.icon_image && { icon: String(raw.icon_image) }) };
 }
 
 const readArtifact = (raw) => ({
   id: String(raw.id),
   name: nameOf(raw.name) || '神器',
+  image: String(raw.artifact_id ?? ''),
   element: elementLabel(raw.attribute),
   weapon: WEAPON_KINDS[toNumber(raw.kind) - 1] ?? '',
   isLocked: isOn(raw.is_locked),
   isUnneeded: isOn(raw.is_unnecessary),
   owner: nameOf(dig(raw, 'equip_npc_info', 'name')),
+  ownerImage: String(dig(raw, 'equip_npc_info', 'image') ?? ''),
   // 还没鉴定的「怪异神器」看不到技能。
   skills: isOn(raw.is_quirk) ? [] : SKILL_FIELDS.map((field, i) => readSkill(raw[field], i)).filter(Boolean),
 });
@@ -126,7 +132,9 @@ export function viewArtifacts(state, { groups = [], isAll = false, isBadOnly = f
     row: Math.floor(i / PER_ROW) + 1,
     column: (i % PER_ROW) + 1,
     verdict: judge(artifact, state),
-    skills: artifact.skills.map((skill) => ({ ...skill, zh: known.get(skill.group)?.zh ?? '', verdict: state.rules[skill.group] ?? null, isPopular: state.popular?.includes(skill.group) ?? false })),
+    picture: iconPicture('artifact', artifact.image),
+    ownerPicture: characterPicture({ image: artifact.ownerImage }),
+    skills: artifact.skills.map((skill) => ({ ...skill, picture: iconPicture('bonus', skill.icon), zh: known.get(skill.group)?.zh ?? '', verdict: state.rules[skill.group] ?? null, isPopular: state.popular?.includes(skill.group) ?? false })),
   }));
   const has = ({ skills }, group) => skills.some((skill) => skill.group === group);
   const isWanted = (artifact) => groups.length === 0 || (isAll ? groups.every((group) => has(artifact, group)) : groups.some((group) => has(artifact, group)));

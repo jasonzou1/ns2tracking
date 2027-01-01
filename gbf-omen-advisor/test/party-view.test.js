@@ -52,12 +52,14 @@ describe('整理一支队伍', () => {
   it('召唤石：主、副、只算数值的、好友的', () => {
     const withSupport = { ...party, support: { id: '2040000001', image: '2040000001_01' } };
     const { names } = browse([visit()]);
-    assert.deepEqual(viewParty(withSupport, { names }).summons, [
-      { label: '主召唤', name: '主召唤', isQuick: false },
-      { label: '副 1', name: '副召唤', isQuick: true },
-      { label: '只算数值 1', name: '只加数值', isQuick: false },
-      { label: '好友', name: '主召唤', isQuick: false },
+    const { summons } = viewParty(withSupport, { names });
+    assert.deepEqual(summons.map(({ label, name, isQuick }) => [label, name, isQuick]), [
+      ['主召唤', '主召唤', false],
+      ['副 1', '副召唤', true],
+      ['只算数值 1', '只加数值', false],
+      ['好友', '主召唤', false],
     ]);
+    assert.deepEqual(summons.at(-1).picture, { kind: 'summon', names: ['2040000001_01', '2040000001'] }, '先用玩家现在的立绘，再用编号');
     // 没见过名字的写编号。
     assert.equal(viewParty(withSupport, known).summons.at(-1).name, '召唤石 2040000001');
   });
@@ -110,7 +112,9 @@ describe('两支队伍比较', () => {
       ['奥义上限', 0, 10, 10, '%', false],
       ['HP', 50, 50, 0, '%', false],
     ]);
-    assert.deepEqual(swaps, [{ label: '武器', removed: [{ name: '古い斧 Lv200', count: 1 }], added: [{ name: '終末の剣 Lv200（背水，觉醒：攻撃）', count: 1 }] }]);
+    const namesOf = (list) => list.map(({ name, count }) => [name, count]);
+    assert.deepEqual(swaps.map(({ label, removed, added }) => [label, namesOf(removed), namesOf(added)]), [['武器', [['古い斧 Lv200', 1]], [['終末の剣 Lv200（背水，觉醒：攻撃）', 1]]]]);
+    assert.equal(swaps[0].added[0].picture.kind, 'weapon');
     assert.deepEqual(compareParties(party, party, known).swaps, []);
   });
 

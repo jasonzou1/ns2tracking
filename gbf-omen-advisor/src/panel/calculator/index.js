@@ -3,7 +3,8 @@
  */
 import { adjust } from '../../core/damage/bonuses.js';
 import { viewKnown, viewRanking, viewRecords, viewResult, viewTeams } from '../../core/damage/report.js';
-import { h, replaceContent } from '../dom.js';
+import { watchColumns } from '../columns.js';
+import { h, keepFocus, replaceContent } from '../dom.js';
 import { renderBuffs, renderLineup, renderTarget, renderWeapons } from './form.js';
 import { renderDetails, renderKnown, renderRanking, renderSummary } from './results.js';
 import { derive, editsOf, openStore, put, save } from './store.js';
@@ -21,10 +22,20 @@ export async function openCalculator(root) {
   catchUp();
 }
 
+/** 数据没变，但要重新显示，例如导入了图片。没打开过就不用管。 */
+export const redrawCalculator = async () => (await opened)?.redraw();
+
 async function start(root) {
   const summary = h('div', { className: 'summary', role: 'status' });
   const [target, details, settings, ranking, known] = Array.from({ length: 5 }, () => h('div', {}));
-  root.replaceChildren(summary, target, details, settings, ranking, known);
+  /** 窄的时候从上往下排；拉宽之后左边填，右边马上看到结果。 */
+  function place() {
+    const isWide = columnsNow() > 1;
+    const parts = isWide ? [h('div', { className: 'columns' }, h('div', {}, target, settings), h('div', {}, details, ranking, known))] : [target, details, settings, ranking, known];
+    keepFocus(root, () => root.replaceChildren(summary, ...parts));
+  }
+  const columnsNow = watchColumns(place);
+  place();
 
   /** 后台写入新数据之后要做的更新。战斗中每次行动都会写，切到别的页时先记着，不去拖慢那一页。 */
   let pending = null;
@@ -114,6 +125,11 @@ async function start(root) {
     update?.();
   }
 
+  function redraw() {
+    pending = build;
+    if (!root.hidden) catchUp();
+  }
+
   build();
-  return { catchUp };
+  return { catchUp, redraw };
 }

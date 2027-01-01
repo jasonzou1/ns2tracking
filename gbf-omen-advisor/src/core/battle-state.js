@@ -239,6 +239,7 @@ function startBattle(previous, response, names) {
 
   const state = {
     raidId,
+    questId: String(response.quest_id ?? ''),
     turn,
     ended: false,
     bosses: readBosses(response),

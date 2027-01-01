@@ -1,6 +1,7 @@
 /**
  * 抽卡：现在的卡池和概率，自己抽到过什么，按概率模拟着抽。
  */
+import { summonPicture, weaponPicture } from '../pictures.js';
 import { dig, isOn, listOf, nameOf, toNumber } from './read.js';
 
 /** 游戏里稀有度的编号。 */
@@ -101,6 +102,9 @@ export const gacha = {
     removeRecord: (state, key) => ({ ...state, records: state.records.filter((record) => record.key !== key) }),
   },
 };
+
+/** @param {{id: string, kind: string}} prize */
+export const prizePicture = (prize) => (prize.kind === 'summon' ? summonPicture : weaponPicture)(prize);
 
 /** 一共抽了几次、出了几个 SSR。 @param {{draws: number, ssr: object[]}[]} records */
 export function sumRecords(records) {

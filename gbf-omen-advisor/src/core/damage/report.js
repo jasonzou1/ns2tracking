@@ -61,7 +61,8 @@ function listChanges(now, next) {
  */
 export function viewResult({ now, next, isChanged }, conditions, hpMax) {
   const { total, members, chain, turns } = calculate(next, conditions);
-  const nameOf = (member) => next.members[members.indexOf(member)].name;
+  const ownerOf = (member) => next.members[members.indexOf(member)];
+  const nameOf = (member) => ownerOf(member).name;
   const dealt = ({ attack, ca, skill }) => attack + ca + skill;
   return {
     damage: show(total.average),
@@ -72,6 +73,7 @@ export function viewResult({ now, next, isChanged }, conditions, hpMax) {
     changes: listChanges(now, next),
     members: members.map((member) => ({
       name: nameOf(member),
+      picture: ownerOf(member).picture,
       hit: show(member.hit),
       isCapped: member.hitReach >= 1,
       ca: show(member.caHit),

@@ -3,6 +3,7 @@
  */
 import { CLEARED, CURSED, INCIDENTS, KEY_BOOKS, NODE_KINDS, SPECIAL } from '../../data/dungeon.js';
 import { elementLabel } from '../elements.js';
+import { characterPicture } from '../pictures.js';
 import { dig, isOn, listOf, nameOf, toNumber } from './read.js';
 
 /** 每走一步，服务器会列出发生了什么，这是里面用得到的几种。 */
@@ -196,7 +197,7 @@ export function viewDungeon(state) {
     .sort((a, b) => Number(b.isStarred) - Number(a.isStarred) || rankIn(RARITY_ORDER, a.rarity) - rankIn(RARITY_ORDER, b.rarity) || a.id - b.id);
   return {
     at: state.at,
-    party: state.party,
+    party: state.party.map((member, i) => ({ ...member, picture: characterPicture(member, i === 0) })),
     nodes: state.nodes.map((node) => ({ ...node, label: nodeLabel(node), isCurrent: node.id === state.current })),
     kinds: summarizeNodes(state),
     books,

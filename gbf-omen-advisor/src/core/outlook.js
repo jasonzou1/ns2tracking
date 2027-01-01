@@ -5,6 +5,7 @@ import { chanceOf } from './damage/simulate.js';
 import { forecastDamage } from './damage/forecast.js';
 import { describeMove, formatDamage } from './labels.js';
 import { hpPercentOf } from './omen-book.js';
+import { personOf } from './pictures.js';
 
 /** 机会小于前者就不提，大于后者就当作一定会。 */
 const NEGLIGIBLE = 0.05;
@@ -78,7 +79,7 @@ function describeDoubt(members) {
 export function viewAttack(context, forecast, ahead) {
   if (!forecast) return null;
   const { state } = context;
-  const members = forecast.members.map((member) => ({ ...member, name: state.members[state.formation[member.pos]].name }));
+  const members = forecast.members.map((member) => ({ ...member, ...personOf(state.members[state.formation[member.pos]]) }));
 
   // 开关奥义会有区别时，把另一种打法也算出来。
   const plan = justAttack(state, state.caLocked);
@@ -86,8 +87,9 @@ export function viewAttack(context, forecast, ahead) {
   const isDifferent = [forecast, other].some((result) => result.members.some(({ cas }) => cas > 0));
   return {
     ...viewOutlook(context, forecast, ahead),
-    members: members.map(({ name, damage, basis, ...move }) => ({
+    members: members.map(({ name, picture, damage, basis, ...move }) => ({
       name,
+      picture,
       move: describeMove(move),
       damage: formatDamage(damage),
       basis: BASIS[basis.kind](basis),

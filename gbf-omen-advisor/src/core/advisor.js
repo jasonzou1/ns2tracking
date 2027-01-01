@@ -6,12 +6,13 @@ import { describeWait, viewDanger, viewGuide, viewLevel, viewThreat, viewUpcomin
 import { forecastDamage } from './damage/forecast.js';
 import { findBoss } from './guide.js';
 import { forecastNormalTurn } from './incoming.js';
-import { describeBoost, describeCondition, describeEffect, describeHurt, describeMove, formatValue } from './labels.js';
+import { describeBoost, describeCondition, describeEffect, describeHurt, describeMove, formatDamage, formatValue } from './labels.js';
 import { estimate } from './learner.js';
 import { hpPercentOf, knownOmens } from './omen-book.js';
 import { KINDS } from './omen-parser.js';
 import { justAttack, viewAttack, viewOutlook } from './outlook.js';
 import { effectsIn } from './omen-comment.js';
+import { bossPicture, personOf, skillPicture, summonPicture } from './pictures.js';
 import { evaluateOmen } from './progress.js';
 import { DEFENSES } from './skill-parser.js';
 import { evaluatePlan } from './solver.js';
@@ -43,8 +44,8 @@ const VERDICT_TEXT = {
   impossible: ['这回合估计解不掉', '能用的都用上也不够，不如省下技能准备承受。'],
 };
 
-/** 前排位置 → 角色名。 */
-const memberName = (state, pos) => state.members[state.formation[pos]].name;
+/** 前排位置 → 角色。 */
+const memberAt = (state, pos) => state.members[state.formation[pos]];
 const nameOf = ({ zh, omen }) => zh || omen.name;
 const actionNames = (candidates) => candidates.map(({ item }) => `「${item?.name ?? 'フェイタルチェイン'}」`).join('');
 
@@ -68,10 +69,8 @@ function viewGoal(goal, rules) {
   };
 }
 
-function viewTargets(state, targets) {
-  if (targets === 'all') return '全体';
-  return targets.map((pos) => state.members[state.formation[pos]]?.name).filter(Boolean).join('、');
-}
+/** 点了名的几个人；打全体时是 null。 */
+const viewTargets = (state, targets) => (targets === 'all' ? null : targets.map((pos) => memberAt(state, pos)).filter(Boolean).map(personOf));
 
 function viewOmen({ state, rules }, assessment) {
   const { omen, key, zh, guide, mode, goals, met, hurt, threat } = assessment;
@@ -88,7 +87,7 @@ function viewOmen({ state, rules }, assessment) {
     why: guide?.why ?? '',
     level: goals.length > 0 ? viewLevel(assessment) : null,
     hurt: hurt.map(describeHurt),
-    threat: viewThreat(threat),
+    threat: viewThreat(threat, state),
     targets: viewTargets(state, omen.targets),
     mode,
     met,
@@ -124,10 +123,12 @@ function viewStep(state, candidate, conditions, times) {
     guessed: candidate.basis === 'text',
   };
   switch (candidate.type) {
-    case 'skill':
-      return { ...step, actor: memberName(state, candidate.pos), name: candidate.item.name, slot: candidate.item.slot };
+    case 'skill': {
+      const { name, picture: face } = personOf(memberAt(state, candidate.pos));
+      return { ...step, actor: name, face, name: candidate.item.name, slot: candidate.item.slot, picture: skillPicture(candidate.item.icon) };
+    }
     case 'summon':
-      return { ...step, actor: candidate.item.key === 'supporter' ? '支援召唤' : `召唤 ${candidate.item.key}`, name: candidate.item.name };
+      return { ...step, actor: candidate.item.key === 'supporter' ? '支援召唤' : `召唤 ${candidate.item.key}`, name: candidate.item.name, picture: summonPicture(candidate.item) };
     default:
       return { ...step, actor: '全队', name: 'フェイタルチェイン' };
   }
@@ -139,9 +140,9 @@ function viewAttackStep(state, { moves, doneBeforeAttack }) {
   const groups = new Map();
   for (const move of moves.toSorted((a, b) => b.cas - a.cas || Number(b.isTriple) - Number(a.isTriple) || b.attacks - a.attacks)) {
     const label = describeMove(move);
-    groups.set(label, [...(groups.get(label) ?? []), memberName(state, move.pos)]);
+    groups.set(label, [...(groups.get(label) ?? []), personOf(memberAt(state, move.pos))]);
   }
-  return { type: 'attack', name: '攻击', gains: [...groups].map(([label, names]) => `${names.join('、')}${label}`) };
+  return { type: 'attack', name: '攻击', gains: [], moves: [...groups].map(([label, people]) => ({ label, people })) };
 }
 
 /** 奥义开关和现在不一样时才需要一步。 */
@@ -189,10 +190,10 @@ function viewMitigation({ state, statusNames }, omens, plannedKeys) {
   const skills = state.skills.flatMap((skill) => {
     const { defenses } = effectOf(state, skill, statusNames);
     if (defenses.length === 0 || plannedKeys.includes(skillKey(skill)) || !isSkillReady(state, skill)) return [];
-    const actor = state.members[skill.member].name;
-    return { actor, name: skill.name, labels: defenses.map((defense) => DEFENSES[defense]) };
+    const { name: actor, picture: face } = personOf(state.members[skill.member]);
+    return { actor, face, name: skill.name, picture: skillPicture(skill.icon), labels: defenses.map((defense) => DEFENSES[defense]) };
   });
-  return { skills, guards: membersToGuard(state, omens).map(({ name }) => name) };
+  return { skills, guards: membersToGuard(state, omens).map(personOf) };
 }
 
 /**
@@ -266,14 +267,14 @@ const NEEDS_MITIGATION = new Set(['guess', 'risky', 'impossible', 'uncancellable
 function viewEndure(state, decision, omens) {
   const { reason, solution, hold } = decision;
   const [headline, detail] = ENDURE_TEXT[reason](decision);
-  const guards = membersToGuard(state, omens).map(({ name }) => name);
+  const guards = membersToGuard(state, omens).map(personOf);
   const isEveryone = guards.length === state.formation.filter((index) => state.members[index]?.alive).length;
   return {
     verdict: 'endure',
     headline,
     detail,
     steps: [
-      ...(guards.length > 0 ? [{ type: 'guard', name: '防御', gains: [guards.join('、')] }] : []),
+      ...(guards.length > 0 ? [{ type: 'guard', name: '防御', gains: [], moves: [{ label: '', people: guards }] }] : []),
       ...(hold ? viewToggle(state, false) : []),
       { type: 'attack', name: isEveryone ? '按攻击结束回合' : guards.length > 0 ? '其他人照常攻击' : '照常攻击', gains: [] },
     ],
@@ -354,6 +355,7 @@ function viewSkills({ state, learned, preferences, statusNames }) {
           id: skill.id,
           name: skill.name,
           iconType: skill.iconType,
+          picture: skillPicture(skill.icon),
           ready: isSkillReady(state, skill),
           recast: skill.recast,
           effects: describeEffect(effectOf(state, skill, statusNames)),
@@ -362,7 +364,7 @@ function viewSkills({ state, learned, preferences, statusNames }) {
           preference: preferences[skill.id] ?? null,
         };
       });
-    return { name: member.name, skills };
+    return { ...personOf(member), skills };
   });
 }
 
@@ -377,14 +379,35 @@ function matchBosses({ state, book }) {
   });
 }
 
-function viewBoss(boss, found) {
-  return {
-    name: found?.guide.zh ?? boss.name,
-    original: found ? boss.name : '',
-    hpPercent: hpPercentOf(boss),
-    ct: boss.ct,
-    ctMax: boss.ctMax,
-  };
+/** 降到这些 HP 会出预兆，从近到远。 */
+const hpLinesOf = (ahead, pos) =>
+  [...new Set(ahead.flatMap(({ pos: at, trigger }) => (at === pos && trigger.type === 'hp' ? trigger.percents : [])))].sort((a, b) => b - a);
+
+/** 离最近的那条线还要打多少。这回合已经打过去的，下回合就会出。 */
+function viewNextLine({ hp, hpMax }, [percent]) {
+  if (percent === undefined) return null;
+  const left = hp - (hpMax * percent) / 100;
+  return { percent, left: left > 0 ? formatDamage(left) : null };
+}
+
+/** @param {ReturnType<typeof planAhead>} ahead */
+function viewBosses({ bosses, questId }, matches, ahead) {
+  return bosses.filter(({ alive }) => alive).map((boss) => {
+    const found = matches[boss.pos];
+    const hpLines = hpLinesOf(ahead, boss.pos);
+    return {
+      name: found?.guide.zh ?? boss.name,
+      original: found ? boss.name : '',
+      picture: bossPicture({ images: boss.images, questId }),
+      hp: boss.hp,
+      hpMax: boss.hpMax,
+      hpPercent: hpPercentOf(boss, 1),
+      hpLines,
+      nextLine: viewNextLine(boss, hpLines),
+      ct: boss.ct,
+      ctMax: boss.ctMax,
+    };
+  });
 }
 
 /** 结束的预兆只记了名字，换成译名。 */
@@ -403,7 +426,7 @@ export function buildView(context) {
   const view = {
     phase: state.ended ? 'ended' : 'battle',
     turn: state.turn,
-    bosses: state.bosses.filter(({ alive }) => alive).map((boss) => viewBoss(boss, matches[boss.pos])),
+    bosses: viewBosses(state, matches, []),
     resolved: viewResolved(state, matches),
     omens: [],
     plan: null,
@@ -426,6 +449,7 @@ export function buildView(context) {
   const plan = decision?.action === 'endure' ? null : decision?.solution.plan;
   return {
     ...view,
+    bosses: viewBosses(state, matches, ahead),
     omens: omens.map((omen) => viewOmen(context, omen)),
     plan: decision && viewPlan(context, omens, decision),
     danger: decision && willFire(decision) ? null : viewDanger(forecastNormalTurn(state, context.statusNames ?? {})),

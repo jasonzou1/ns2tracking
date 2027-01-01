@@ -5,9 +5,11 @@ import { formatDuration, formatMoment } from '../../core/clock.js';
 import { formatDamage, formatLarge } from '../../core/labels.js';
 import { viewDrops } from '../../core/pages/drops.js';
 import { ARTIFACT } from '../../core/pages/rewards.js';
+import { bossPicture, characterPicture, itemPicture, skillPicture, summonPicture } from '../../core/pictures.js';
 import { summarizeBattle } from '../../core/record/battles.js';
 import { battleAsText, describeDeed, describeStrike, describeTurn, RESULT_LABELS } from '../../core/record/describe.js';
 import { card, foldable, h, table } from '../dom.js';
+import { crowd, gameImage, named, WIDE, withImages } from '../game-image.js';
 import { damageChart } from './battle-parts.js';
 import { button, choose, controls, copyButton, detail, downloadLink, facts, note, pictureButtons, riskyButton, segments, titled, toggle, waiting } from './parts.js';
 
@@ -22,15 +24,38 @@ const factsOf = (record, { damage, elapsed, speed }) =>
     ['回合', String(record.turn)],
   ].filter(Boolean);
 
+/** Boss 的图和名字。 */
+const bossName = (record) => named(gameImage(bossPicture({ image: record.image, questId: record.questId }), record.name), record.name);
+
+/** 上过场的人。没有头像时不写，名字在点开之后的图表里都有。 */
+function teamLine({ fighters }) {
+  const team = crowd(fighters.filter(({ isFront, totalDealt }) => isFront || totalDealt > 0));
+  return typeof team !== 'string' && h('p', { className: 'team' }, team);
+}
+
 function battleCard(record, { now, set }) {
   const summary = summarizeBattle(record);
   const tags = [formatMoment(record.at, now), RESULT_LABELS[record.result], record.isSolo && '单人'].filter(Boolean).join(' · ');
   return card(
     '',
-    h('div', { className: 'title' }, h('h2', {}, record.name), h('span', { className: 'muted age' }, tags)),
+    h('div', { className: 'title' }, h('h2', {}, bossName(record)), h('span', { className: 'muted age' }, tags)),
+    teamLine(summary),
     h('dl', { className: 'tiles' }, factsOf(record, summary).filter(([name]) => name !== '每分钟').map(([name, value]) => h('div', {}, h('dt', {}, name), h('dd', {}, value)))),
     controls(button('看每回合做了什么', `open:${record.raidId}`, () => set({ raidId: record.raidId }))),
   );
+}
+
+/** 谁的什么技能、哪个召唤石。 */
+function deedImages({ kind, by, id, image, icon, name }, fighters) {
+  if (kind === 'summon') return [gameImage(summonPicture({ id, image }), name, { className: 'art', sizes: WIDE })];
+  if (kind !== 'skill' || !fighters[by]) return [];
+  return [gameImage(characterPicture(fighters[by], by === 0), fighters[by].name), gameImage(skillPicture(icon), name, { className: 'symbol' })];
+}
+
+function deedText(deed, fighters) {
+  const text = [describeDeed(deed, fighters), deed.isAuto && h('span', { className: 'muted', title: '游戏自带的全自动放的' }, ' 自动')];
+  const images = deedImages(deed, fighters).filter(Boolean);
+  return images.length > 0 ? h('span', { className: 'named' }, images, h('span', {}, text)) : h('span', {}, text);
 }
 
 function turnRow(turn, fighters) {
@@ -39,7 +64,7 @@ function turnRow(turn, fighters) {
     h(
       'li',
       {},
-      h('span', {}, describeDeed(deed, fighters), deed.isAuto && h('span', { className: 'muted', title: '游戏自带的全自动放的' }, ' 自动')),
+      deedText(deed, fighters),
       deed.damage > 0 && h('span', { className: 'muted', title: deed.strike ? describeStrike(deed.strike) : '' }, formatDamage(deed.damage)),
     ),
   );
@@ -52,17 +77,23 @@ function turnRow(turn, fighters) {
   );
 }
 
+/** 掉落的东西和个数。 @param {{name: string, count: number, image?: string}[]} rewards */
+function rewardFacts(rewards) {
+  const names = withImages(rewards.map(({ name, image }) => ({ name, picture: itemPicture(image) })), { className: 'symbol' });
+  return facts(rewards.map(({ count }, i) => [names[i], count]));
+}
+
 function battleDetail(record, ui) {
   const summary = summarizeBattle(record);
   const text = () => battleAsText(record);
   return [
     controls(button('← 全部战斗', 'back', () => ui.set({ raidId: null }))),
     titled(
-      record.name,
+      bossName(record),
       null,
       ui.now,
       facts([['时间', formatMoment(record.at, ui.now)], ...factsOf(record, summary), record.result && ['结果', RESULT_LABELS[record.result]]].filter(Boolean)),
-      record.rewards?.length > 0 && foldable(ui, 'rewards', `掉落 ${record.rewards.length} 种`, facts(record.rewards.map(({ name, count }) => [name, count]))),
+      record.rewards?.length > 0 && foldable(ui, 'rewards', `掉落 ${record.rewards.length} 种`, rewardFacts(record.rewards)),
       record.isReloaded && note('打的时候刷新过页面。刷新时还没返回的行动读不到，数字可能比实际少一点。'),
       controls(copyButton('复制成文字', 'copy-battle', text), pictureButtons(record.name), downloadLink('下载数据', 'download-battle', `battle-${record.raidId}.json`, () => JSON.stringify(record, null, 1)), riskyButton('删掉这场', 'remove-battle', () => {
         ui.edit('battles', 'remove', record.raidId);
@@ -88,14 +119,15 @@ const boxName = (box) => (box === ARTIFACT ? '' : box && `${box} 号箱`);
 
 function questDrops({ id, name, runs, items }, { notices }, ui) {
   const isWanted = (item) => notices.wanted.includes(item);
+  const names = withImages(items, { className: 'symbol' });
   return h(
     'div',
     {},
     h('p', { className: 'total' }, h('strong', {}, `${runs} 场`), riskyButton('删掉这个副本的统计', 'remove-drops', () => ui.edit('drops', 'remove', id))),
     table(
       ['道具', '出过', '平均', ''],
-      items.map((item) => [
-        h('span', {}, item.name, boxName(item.box) && h('small', {}, boxName(item.box))),
+      items.map((item, i) => [
+        h('span', {}, names[i], boxName(item.box) && h('small', {}, boxName(item.box))),
         h('span', { title: `${runs} 场里有 ${item.times} 场` }, percent(item.rate)),
         String(Math.round(item.average * 100) / 100),
         toggle('提醒', `want:${item.box}:${item.name}`, isWanted(item.name), () => ui.edit('notices', 'toggleWanted', item.name), { ariaLabel: `掉了「${item.name}」就提醒`, title: '掉了就提醒' }),

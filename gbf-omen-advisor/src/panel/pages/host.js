@@ -2,6 +2,7 @@
  * 资料页的外壳：读出这一页要看的资料，一更新就重新显示。
  */
 import { completePages } from '../../core/pages/index.js';
+import { createColumns, watchColumns } from '../columns.js';
 import { replaceContent } from '../dom.js';
 
 /** 倒计时和「几分钟前」隔这么久更新一次。 */
@@ -12,19 +13,21 @@ const TICK_MS = 20_000;
  * @property {string} id
  * @property {string[]} keys 要看哪些资料
  * @property {string[]} [live] 要看正在打的这场战斗的哪些部分，关掉浏览器就没有了
- * @property {(data: Record<string, any>, ui: Ui) => (Node|false|null)[]} render
+ * @property {(data: Record<string, any>, ui: Ui) => (Element|false|null)[]} render
+ * @property {boolean} [hasOwnLayout] 拉宽之后怎么排由这一页自己管，其他的页把卡片分成几栏
  *
  * @typedef {object} Ui
  * @property {number} now
  * @property {(message: object) => void} send 发给后台
  * @property {(store: string, action: string, payload?: any) => void} edit 改某一块资料
+ * @property {(id: string) => void} open 切到别的页
  * @property {Record<string, any>} local 只影响显示的选择，例如筛选、翻页；切到别的页再回来还在
  * @property {(change: Record<string, any>) => void} set 改 `local`，马上重新显示
  * @property {Set<string>} openSections
  * @property {() => void} onToggle
  */
 
-/** 正在打字或挑选项时先不要重新显示，不然会被打断；确定或离开之后再补上。 */
+/** 正在打字、挑选项、选文件时先不要重新显示，不然会被打断；确定或离开之后再补上。 */
 function watchTyping(root, onDone) {
   let isTyping = false;
   const finish = () => {
@@ -34,19 +37,22 @@ function watchTyping(root, onDone) {
   root.addEventListener('focusin', ({ target }) => (isTyping = target.matches('select, textarea, input:not([type=checkbox], [type=radio])')));
   root.addEventListener('input', ({ target }) => (isTyping = !target.matches('select')));
   root.addEventListener('change', finish);
+  root.addEventListener('cancel', finish);
   root.addEventListener('focusout', finish);
   window.addEventListener('blur', finish);
   return () => isTyping && document.hasFocus();
 }
 
-/** @param {HTMLElement} root @param {(message: object) => void} send */
-export function createHost(root, send) {
+/** @param {HTMLElement} root @param {{send: Ui['send'], open: Ui['open']}} actions */
+export function createHost(root, { send, open }) {
   /** @type {Page|null} */
   let page = null;
   let saved = {};
   let isStale = false;
   /** 每一页自己的选择和展开过的折叠区。 */
   const memory = new Map();
+  const columnsNow = watchColumns(() => draw());
+  const showInColumns = createColumns(root);
 
   function draw() {
     if (!page) return;
@@ -60,6 +66,7 @@ export function createHost(root, send) {
       now: Date.now(),
       send,
       edit: (store, action, payload) => send({ type: 'edit', store, action, payload }),
+      open,
       local: kept.local,
       set(change) {
         Object.assign(kept.local, change);
@@ -68,7 +75,9 @@ export function createHost(root, send) {
       openSections: kept.openSections,
       onToggle: draw,
     };
-    replaceContent(root, ...page.render({ ...saved, ...completePages(saved) }, ui).filter(Boolean));
+    const nodes = page.render({ ...saved, ...completePages(saved) }, ui).filter(Boolean);
+    if (page.hasOwnLayout) replaceContent(root, ...nodes);
+    else showInColumns(nodes, columnsNow(), `${page.id}/${JSON.stringify(kept.local)}`);
   }
   const isBusy = watchTyping(root, () => isStale && draw());
 
@@ -97,5 +106,7 @@ export function createHost(root, send) {
       root.hidden = true;
       root.replaceChildren();
     },
+    /** 资料没变，但显示要更新，例如导入了图片。 */
+    refresh: draw,
   };
 }

@@ -19,6 +19,7 @@ export function versionLabel({ stage, form }) {
  * @typedef {object} Source
  * @property {string|null} id     用的是资料库里的哪个角色，没认出来是 null
  * @property {string} name
+ * @property {string} [gameId]    游戏里的编号
  * @property {boolean} isChosen   是玩家选的
  * @property {{id: string, name: string}[]} choices 可能的几个
  * @property {object|null} ca     见 potencies.js；不打伤害是 null
@@ -57,6 +58,7 @@ function look(library, id, seen, chosen) {
   const found = {
     id: entry?.id ?? null,
     name: entry?.name ?? '',
+    gameId: entry?.gameId,
     isChosen: chosen.entry !== undefined,
     choices: ranked.map((each) => ({ id: each.id, name: library.find('characters', each.id).name })),
     ca: null,

@@ -3,6 +3,7 @@
  */
 import { ACTIONS, hpRatio } from '../battle-state.js';
 import { LEADER_NAME } from '../party.js';
+import { characterPicture } from '../pictures.js';
 import { toList } from '../scenario.js';
 import { normalizeText } from '../text.js';
 import { questName, raidIdIn } from '../pages/quests.js';
@@ -14,6 +15,7 @@ const MAX_BATTLES = 20;
 /**
  * @typedef {object} Fighter
  * @property {string} id     角色编号，主角是职业的编号
+ * @property {string} [image] 立绘的编号，换了皮肤时和 id 不一样
  * @property {string} name
  * @property {boolean} isDead
  * @property {number} skills  用了几次技能
@@ -26,6 +28,8 @@ const MAX_BATTLES = 20;
  * @property {'skill'|'summon'|'fatalChain'|'attack'|'potion'|'item'|'recovery'|'gauge'} kind
  * @property {string} [id]
  * @property {string} [name]
+ * @property {string} [icon]   技能的图标
+ * @property {string} [image]  召唤石的图
  * @property {number} [by]     谁的技能
  * @property {string[]} [to]   给谁用的、选了哪一种
  * @property {number} damage
@@ -68,6 +72,7 @@ const idOf = ({ pid }) => pid.split('_')[0];
 
 const newFighter = (member) => ({
   id: idOf(member),
+  ...(member.image && { image: member.image }),
   name: member.name,
   isDead: !member.alive,
   skills: 0,
@@ -165,13 +170,13 @@ function describeAction(event, action, { before, outcome }, choices) {
       return { kind: 'fatalChain' };
     case 'summon': {
       const summon = before.summons.find(({ key }) => key === String(request?.summon_id));
-      return { kind: 'summon', id: summon?.id, name: summon?.name, ...auto };
+      return { kind: 'summon', id: summon?.id, name: summon?.name, ...(summon?.image && { image: summon.image }), ...auto };
     }
     case 'ability': {
       const id = String(request?.ability_id ?? '');
       const skill = before.skills.find(({ abilityId }) => abilityId === id);
       const picked = toList(request?.ability_sub_param).map((value) => choices[id]?.[value] ?? (choices[id] ? null : nameAt(value)));
-      return { kind: 'skill', id, name: skill?.name || normalizeText(request?.abilityName), by: outcome.used?.member ?? Number(request?.ability_character_num ?? 0), to: [...targets, ...picked.filter(Boolean)], ...auto };
+      return { kind: 'skill', id, name: skill?.name || normalizeText(request?.abilityName), ...(skill?.icon && { icon: skill.icon }), by: outcome.used?.member ?? Number(request?.ability_character_num ?? 0), to: [...targets, ...picked.filter(Boolean)], ...auto };
     }
     default:
       if (endpoint === 'user_recovery') return { kind: 'recovery' };
@@ -298,7 +303,8 @@ export function summarizeBattle(record) {
       const rounds = total(fighter.swings);
       const rate = (count) => (rounds > 0 ? Math.round((count / rounds) * 100) : null);
       const [single, double, triple] = fighter.swings.map(rate);
-      return { ...fighter, index, isFront: record.formation.includes(index), name: fighter.name || LEADER_NAME, totalDealt: total(fighter.dealt), totalTaken: total(fighter.taken), rounds, rates: rounds > 0 ? { single, double, triple } : null };
+      const picture = characterPicture(fighter, index === 0);
+      return { ...fighter, index, picture, isFront: record.formation.includes(index), name: fighter.name || LEADER_NAME, totalDealt: total(fighter.dealt), totalTaken: total(fighter.taken), rounds, rates: rounds > 0 ? { single, double, triple } : null };
     }),
     shared: Object.entries(record.shared).filter(([, value]) => value > 0).map(([key, value]) => ({ key, label: SHARED_LABELS[key], value })),
   };

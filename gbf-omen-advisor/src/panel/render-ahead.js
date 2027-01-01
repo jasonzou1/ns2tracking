@@ -2,8 +2,18 @@
  * 后面会来什么：接下来的预兆和要留的技能，以及这个敌人的全部技能对照。
  */
 import { card, foldable, h, levelPicker, levelTag, withOriginal } from './dom.js';
+import { gameImage } from './game-image.js';
 
 /* ---------- 接下来的预兆 ---------- */
+
+/** 要留着的技能、召唤石。 */
+const renderKeep = (keep) =>
+  h(
+    'p',
+    { className: 'keep' },
+    '先留着：',
+    keep.map(({ text, face, picture }, i) => [i > 0 && '、', h('span', { className: 'named' }, gameImage(face, text), gameImage(picture, text, { className: 'symbol' }), h('span', {}, text))]),
+  );
 
 /** 不能解除的没有重要程度，它的伤害一定会受到。 */
 function renderUpcomingOmen({ names, level, needs, hurt, readiness, keep, spent, record }) {
@@ -18,7 +28,7 @@ function renderUpcomingOmen({ names, level, needs, hurt, readiness, keep, spent,
     ),
     h('p', { className: 'needs' }, needs),
     hurt.length > 0 && h('p', { className: 'muted' }, `${level ? '不解除' : '伤害'}：${hurt.join(' + ')}`),
-    keep.length > 0 && h('p', { className: 'keep' }, `先留着：${keep.join('、')}`),
+    keep.length > 0 && renderKeep(keep),
     spent.length > 0 && h('p', { className: 'muted' }, `这回合要用掉${spent.join('、')}，到时候可能还没转好`),
     readiness && h('p', { className: 'muted' }, readiness),
     record && h('p', { className: 'muted' }, `打过的记录：解除 ${record.cancelled} 次，失败 ${record.fired} 次`),

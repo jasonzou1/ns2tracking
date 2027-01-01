@@ -2,6 +2,7 @@
  * 这回合能打多少：现在按攻击的预测，以及照方案打完的预测。
  */
 import { card, foldable, h, table } from './dom.js';
+import { withImages } from './game-image.js';
 
 const describeReach = ({ percent, chance }) => (chance === null ? `会打到 HP ${percent}%` : `约 ${chance}% 的机会打到 HP ${percent}%`);
 
@@ -42,7 +43,8 @@ function renderOther(other, isCrossingNow) {
 }
 
 function renderMembers({ members, chain, after }) {
-  const rows = members.map(({ name, move, damage, basis }) => [name, move, damage, basis]);
+  const names = withImages(members);
+  const rows = members.map(({ move, damage, basis }, i) => [names[i], move, damage, basis]);
   if (chain) rows.push(['奥义连锁', '', chain, '']);
   if (after) rows.push(['敌人行动后', '被动、持续伤害', after, '']);
   return table(['角色', '动作', '平均伤害', '依据'], rows);
@@ -56,9 +58,8 @@ export function renderAttack(attack, actions) {
   const { damage, range, hpAfter, crossed, other, doubt } = attack;
   return card(
     'attack',
-    h('h2', {}, '现在按攻击'),
-    h('p', { className: 'total' }, h('strong', {}, damage), hpAfter !== null && h('span', {}, describeLeft(attack))),
-    range && h('p', { className: 'detail' }, `八成的情况落在 ${range}，只算你自己打的`),
+    h('div', { className: 'total' }, h('h2', {}, '现在按攻击'), h('strong', {}, damage), hpAfter !== null && h('span', {}, describeLeft(attack))),
+    range && h('p', { className: 'detail' }, `八成的情况在 ${range}，只算自己打的`),
     renderCrossed(crossed),
     other && renderOther(other, crossed.length > 0),
     foldable(actions, 'attack-members', '每个人打多少', renderMembers(attack)),

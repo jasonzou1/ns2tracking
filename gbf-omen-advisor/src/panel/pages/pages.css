@@ -1,8 +1,8 @@
-/* 资料页（主页、神器、抽卡……）的样式，颜色和基本元素在 panel.css */
+/* 各页（战斗、主页、神器、抽卡……）的样式，颜色和基本元素在 panel.css */
 
 .age {
   flex: none;
-  font-size: 12px;
+  font-size: 0.92rem;
 }
 
 .controls {
@@ -61,8 +61,54 @@
   width: 30%;
 }
 
+.meters td:last-child {
+  white-space: nowrap;
+}
+
 .meters progress {
   vertical-align: middle;
+}
+
+/* 长条越长越好比，名称和数字只占需要的地方 */
+.bars th {
+  width: 32%;
+}
+
+/* 头像，和名字、说明两行一样高 */
+.bars .portrait {
+  width: 1%;
+  padding: 4px 8px 0 0;
+  vertical-align: middle;
+}
+
+.bars .portrait + th {
+  padding-left: 0;
+  text-align: left;
+}
+
+.bars .portrait .face {
+  display: block;
+  width: 2.3rem;
+  height: 2.3rem;
+}
+
+.bars .portrait .blank {
+  display: grid;
+}
+
+.bars .bar {
+  width: auto;
+}
+
+.bars .whole {
+  width: 1%;
+}
+
+.bars .under td {
+  padding: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-align: left;
 }
 
 /* ---------- 列表 ---------- */
@@ -85,7 +131,8 @@
   flex: 1;
 }
 
-.order li {
+.order li,
+.rows li:has(> .named:first-child) {
   align-items: center;
 }
 
@@ -109,12 +156,12 @@
 
 .tiles dt {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 0.92rem;
 }
 
 .tiles dd {
   margin: 0;
-  font-size: 15px;
+  font-size: 1.15rem;
   font-weight: 600;
 }
 
@@ -125,7 +172,7 @@ li small,
 .tiles small {
   display: block;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 0.85rem;
   font-weight: 400;
 }
 
@@ -135,6 +182,12 @@ li small,
 
 .counts {
   margin-top: 8px;
+}
+
+@container (min-width: 25em) {
+  .counts td {
+    white-space: nowrap;
+  }
 }
 
 .stretched {
@@ -179,6 +232,23 @@ li small,
   margin-top: 6px;
 }
 
+.battle .chip {
+  padding: 1px 7px;
+}
+
+.chip.pictured {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px;
+  font-size: 0.92rem;
+}
+
+.chip.missing .symbol {
+  filter: grayscale(1);
+  opacity: 0.5;
+}
+
 /* 特别留意、现在没有的 */
 .chip.missing[aria-pressed='true'] {
   border-style: dashed;
@@ -186,7 +256,220 @@ li small,
   color: var(--accent);
 }
 
+/* 提醒一次的话，后面跟着按钮 */
+.hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px;
+}
+
+.hint p {
+  flex: 1 1 15em;
+}
+
+.hint .controls {
+  margin: 0;
+}
+
+/* ---------- 战斗：最上面一条 ---------- */
+
+/* 往下看数据时，敌人的情况一直看得到 */
+.fight {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  margin: 0 -12px 10px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  font-variant-numeric: tabular-nums;
+}
+
+.clock {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+  color: var(--muted);
+}
+
+.clock strong {
+  color: var(--text);
+}
+
+/* 窄的时候名字单独一行，HP 和蓄力排在下面 */
+.boss {
+  display: grid;
+  grid-template:
+    'name name' auto
+    'hp ct' auto
+    'bar bar' auto
+    'numbers numbers' auto / auto 1fr;
+  align-items: baseline;
+  gap: 0 10px;
+}
+
+.boss:has(> .face) {
+  grid-template:
+    'face name name' auto
+    'face hp ct' auto
+    'bar bar bar' auto
+    'numbers numbers numbers' auto / auto auto 1fr;
+}
+
+/* 好几个敌人时每个只留名字、HP 和蓄力，不然这一条太高，会挡住下面的建议 */
+@container (max-width: 45.99em) {
+  .fight:has(.boss + .boss) .boss {
+    grid-template:
+      'face name hp ct' auto
+      'face bar bar bar' auto / auto minmax(0, 1fr) auto auto;
+  }
+
+  .fight:has(.boss + .boss) h1 {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .fight:has(.boss + .boss) .face {
+    width: 2.4rem;
+    height: 2.4rem;
+  }
+
+  .fight:has(.boss + .boss) :is(.original, .boss-numbers) {
+    display: none;
+  }
+}
+
+@container (min-width: 46em) {
+  .boss {
+    grid-template:
+      'name hp ct' auto
+      'bar bar bar' auto
+      'numbers numbers numbers' auto / 1fr auto auto;
+  }
+
+  .boss:has(> .face) {
+    grid-template:
+      'face name hp ct' auto
+      'face bar bar bar' auto
+      'face numbers numbers numbers' auto / auto 1fr auto auto;
+  }
+}
+
+.boss + .boss {
+  margin-top: 6px;
+}
+
+.boss > .face {
+  grid-area: face;
+  align-self: center;
+  width: 3.4rem;
+  height: 3.4rem;
+}
+
+.boss h1 {
+  grid-area: name;
+}
+
+.boss h1,
+.boss-hp {
+  font-size: 1.23rem;
+  font-weight: 600;
+}
+
+.boss-hp {
+  grid-area: hp;
+}
+
+.boss-ct {
+  grid-area: ct;
+  color: var(--muted);
+}
+
+/* 蓄力满了，这回合就放特殊技 */
+.boss-ct.full {
+  color: var(--bad);
+  font-weight: 600;
+}
+
+.hp-bar {
+  position: relative;
+  grid-area: bar;
+  margin: 3px 0;
+}
+
+.hp-bar progress {
+  display: block;
+  height: 0.6rem;
+}
+
+/* 会出预兆的地方：中间一条线，两边留一圈底色；整块都能指着看说明 */
+.hp-bar i {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 12px;
+  margin-left: -6px;
+  background:
+    linear-gradient(var(--text), var(--text)) center / 2px 100% no-repeat,
+    linear-gradient(var(--bg), var(--bg)) center / 6px 100% no-repeat;
+}
+
+.boss-numbers {
+  display: flex;
+  flex-wrap: wrap;
+  grid-area: numbers;
+  justify-content: space-between;
+  gap: 0 10px;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+/* ---------- 战斗：建议和数据 ---------- */
+
+.battle {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0 10px;
+}
+
+/* 左边是建议，右边是这一场的数据 */
+@container (min-width: 46em) {
+  .battle {
+    grid-template: 'now data' auto 'later data' 1fr / minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .part-now {
+    grid-area: now;
+  }
+
+  .part-data {
+    grid-area: data;
+  }
+
+  .part-later {
+    grid-area: later;
+  }
+}
+
+@container (min-width: 72em) {
+  .battle {
+    grid-template: 'now data later' auto / minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+.tiles.wrap {
+  grid-template-columns: repeat(auto-fill, minmax(6.4em, 1fr));
+  grid-auto-flow: row;
+}
+
 /* ---------- 战斗记录 ---------- */
+
+.team {
+  margin-top: 8px;
+}
 
 .turn-record {
   margin-top: 12px;
@@ -221,7 +504,7 @@ li small,
 
 #notices li .muted {
   flex: none;
-  font-size: 12px;
+  font-size: 0.92rem;
 }
 
 #notices button {
@@ -249,9 +532,63 @@ li small,
   margin-top: 8px;
 }
 
-/* 展开的内容占一整行 */
-.rows li > details {
+/* 展开的内容、武器的技能占一整行 */
+.rows li > :is(details, .skills) {
   flex: 1 0 100%;
+}
+
+/* 照游戏里的样子排成格子：图，下面写名字 */
+.board {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 0.85rem;
+  line-height: 1.3;
+}
+
+.board .art,
+.board .face {
+  display: grid;
+  width: 100%;
+  height: auto;
+  margin-bottom: 2px;
+  aspect-ratio: 7 / 4;
+}
+
+.board .face {
+  aspect-ratio: 1;
+}
+
+/* 名字最多两行，写全的停在上面能看到 */
+.board .name {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.vacant {
+  border: 1px dashed var(--line);
+  border-radius: 5px;
+}
+
+/* 主手是竖着的大图，占左边三行 */
+.weapon-board > :first-child {
+  display: flex;
+  flex-direction: column;
+  grid-row: span 3;
+}
+
+.weapon-board > :first-child .art {
+  flex: 1;
+  min-height: 0;
+  aspect-ratio: auto;
+}
+
+/* 追加的三把和右边的九把对齐 */
+.weapon-board > :nth-child(11) {
+  grid-column: 2;
 }
 
 /* 格子、属性、等级不用占地方，武器的名字放得下就不换行 */
@@ -281,12 +618,12 @@ li small,
 .skills dd {
   margin: 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 0.92rem;
 }
 
 .pair {
   display: grid;
-  grid-template-columns: 3em 1fr;
+  grid-template-columns: 3em minmax(0, 1fr);
   align-items: center;
   margin-top: 8px;
 }
@@ -296,6 +633,12 @@ li small,
 }
 
 /* ---------- 神器 ---------- */
+
+.artifacts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 21em), 1fr));
+  gap: 0 24px;
+}
 
 .artifacts > li {
   margin-top: 12px;
@@ -324,7 +667,7 @@ textarea {
   background: var(--bg);
   color: inherit;
   font: inherit;
-  font-size: 12px;
+  font-size: 0.92rem;
 }
 
 .segments button[aria-pressed='true'] {
@@ -341,16 +684,35 @@ textarea {
 }
 
 .cell {
-  min-height: 44px;
+  min-height: 3.4rem;
   padding: 5px 6px;
   border: 1px solid var(--line);
   border-radius: 5px;
-  font-size: 12px;
+  font-size: 0.92rem;
   line-height: 1.3;
 }
 
 .cell.found {
   border-color: var(--accent);
+}
+
+.cell-art {
+  position: relative;
+  margin-bottom: 3px;
+}
+
+.cell-art .art {
+  display: grid;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 7 / 4;
+}
+
+/* 技能的图标压在右下角 */
+.cell-art .art + .symbol {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
 }
 
 .cell.empty {
@@ -363,6 +725,7 @@ textarea {
 .dungeon-map {
   display: block;
   width: 100%;
+  max-height: 60vh;
   margin-top: 8px;
 }
 
@@ -423,7 +786,7 @@ textarea {
   padding: 2px 8px;
   border: 1px solid var(--line);
   border-radius: 5px;
-  font-size: 12px;
+  font-size: 0.92rem;
 }
 
 /* ---------- 折线图 ---------- */
@@ -460,7 +823,7 @@ textarea {
   flex-wrap: wrap;
   gap: 2px 14px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 0.92rem;
 }
 
 .legend li {
@@ -550,7 +913,7 @@ textarea {
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--surface);
-  font-size: 12px;
+  font-size: 0.92rem;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
   white-space: nowrap;

@@ -68,6 +68,21 @@ function paintBox(context, box, style) {
   });
 }
 
+/** 照 CSS 的 object-fit 放大、裁剪，位置写成百分比。 */
+function paintImage(context, image, box, { objectFit, objectPosition, borderTopLeftRadius }) {
+  const { naturalWidth: width, naturalHeight: height } = image;
+  // 还没取出来，或者读不出来。
+  if (width === 0 || height === 0) return;
+  const [x, y] = objectPosition.split(' ').map((part) => pixels(part) / 100);
+  const scale = Math[objectFit === 'contain' ? 'min' : 'max'](box.width / width, box.height / height);
+  context.save();
+  context.beginPath();
+  context.roundRect(box.left, box.top, box.width, box.height, pixels(borderTopLeftRadius));
+  context.clip();
+  context.drawImage(image, box.left + (box.width - width * scale) * x, box.top + (box.height - height * scale) * y, width * scale, height * scale);
+  context.restore();
+}
+
 function paintProgress(context, element, box) {
   const fill = (color, width) => {
     context.fillStyle = color;
@@ -152,7 +167,7 @@ function paint(context, element) {
   if (element instanceof HTMLProgressElement) paintProgress(context, element, box);
   else {
     paintBox(context, box, style);
-    if (element instanceof HTMLImageElement) context.drawImage(element, box.left, box.top, box.width, box.height);
+    if (element instanceof HTMLImageElement) paintImage(context, element, box, style);
     for (const child of element.childNodes) {
       if (child instanceof Text) paintText(context, child, style);
       else if (child instanceof Element) paint(context, child);
