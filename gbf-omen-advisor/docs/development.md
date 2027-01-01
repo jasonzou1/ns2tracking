@@ -1,0 +1,78 @@
+# 开发说明
+
+[← 回到说明](../README.md)
+
+没有依赖，也不用构建，改完在 `chrome://extensions` 里刷新扩展即可。跑测试需要 Node.js 20 或更新的版本：
+
+```bash
+npm test
+```
+
+其中 `test/read-only.test.js` 守着「只读」这条底线：代码里出现发请求、模拟点击、改动游戏页面，或者清单里多申请了权限，测试都会失败。
+
+## 数据怎么走
+
+1. `src/content/page-hook.js` 在游戏页面里挂一个 jQuery 的 `ajaxSuccess` 监听。游戏自己的请求成功之后，把返回的原文抄一份交给 `bridge.js`，再交给后台。要看哪些地址写在这个文件开头，不在里面的一概不看。
+2. `src/background/service-worker.js` 把这份数据交给 `src/core/` 里的各个部分，算出新的资料，存进 `chrome.storage`。
+3. `src/panel/` 从 `chrome.storage` 里读出来显示。玩家在面板上的操作发回后台，由后台改。
+
+`src/core/` 里全是普通的函数，不碰浏览器，所以能直接在 Node 里测试。
+
+## 更新资料
+
+| 想改什么 | 改哪里 |
+| --- | --- |
+| Boss 的预兆、应对、译名 | `src/data/bosses/`，写法见 `src/data/notation.js` 开头的说明。测试会检查每一条的格式，并确认它在对应的局面里认得出来 |
+| 敌人的防御值 | `src/data/boss-defense.js` |
+| 武器技能的数值 | `src/data/weapon-skills.js` |
+| 角色、武器、召唤石 | 不要手改 `src/data/wiki/` 里的文件，重新生成，见下面 |
+| 角色的日文名 | `src/data/japanese-names.js` |
+
+角色、武器、召唤石由三份表格生成，栏位和 gbf.wiki 页面上的一样：
+
+```bash
+node tools/build-library.mjs characters.csv weapons.csv summons.csv
+```
+
+它会列出看着不对的地方（比如 HP 里混进了脚注的编号）。每个条目占一行，看改动就知道更新了什么。许可见 [`src/data/wiki/LICENSE.md`](../src/data/wiki/LICENSE.md)。
+
+## 文件
+
+```
+src/content/               在游戏页面里监听返回的数据（只读），转交给后台
+src/background/            后台：更新资料、学习、计算、保存
+src/core/battle-state.js   战斗状态
+src/core/scenario.js       从战斗回放统计打出了什么
+src/core/omen-parser.js    认解除条件
+src/core/omen-comment.js   读预兆说明里写的伤害
+src/core/status-names.js   记住状态叫什么、有什么用
+src/core/protection.js     哪些状态能挡伤害
+src/core/progress.js       每条条件还差多少
+src/core/skill-parser.js   从说明文字认技能效果
+src/core/learner.js        从实战结果学习
+src/core/omen-book.js      记住每个敌人出现过的预兆
+src/core/solver.js         找代价最小的方案
+src/core/guide.js          把敌人和预兆跟攻略对上号
+src/core/incoming.js       预计不解会受到多少伤害
+src/core/upcoming.js       推算接下来的预兆
+src/core/strategy.js       决定解还是扛、留哪些技能
+src/core/translate.js      翻译日文的效果说明
+src/core/briefing.js       攻略相关的面板内容
+src/core/outlook.js        预测这回合能打出多少伤害
+src/core/advisor.js        整理成战斗页的内容
+src/core/party.js          读编队页，记住角色有哪些技能
+src/core/party-view.js     编队页的内容、两支队伍比较
+src/core/damage/           伤害计算：公式、上限、多回合模拟、反推倍率、配队和比较
+src/core/library/          资料库：读懂英文说明、和游戏里的角色对上号
+src/core/pages/            战斗以外的页面，每种资料一个文件，index.js 是总表
+src/core/record/           战斗记录：每回合做了什么、每个人打了多少
+src/core/practice/         练习场的战斗引擎（还没有界面）
+src/core/cache/            从浏览器的缓存文件里找游戏图片（给练习场用，还没有界面）
+src/data/bosses/           各 Boss 的攻略
+src/data/wiki/             角色、武器、召唤石的资料，整理自 gbf.wiki
+src/data/                  防御值、武器技能、神器技能、日文名等
+src/panel/                 侧边栏：panel.js 是入口，render*.js 是战斗页
+src/panel/calculator/      计算页
+src/panel/pages/           其余各页
+tools/build-library.mjs    由表格生成 src/data/wiki/
+```

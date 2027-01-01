@@ -1,0 +1,27 @@
+# 资料来源
+
+[← 回到说明](../README.md)
+
+## 角色、武器、召唤石
+
+整理自 [Granblue Fantasy Wiki](https://gbf.wiki/)，许可是 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans)。改了什么、怎么找到原页面，写在 [`src/data/wiki/LICENSE.md`](../src/data/wiki/LICENSE.md)。
+
+## Boss 的预兆
+
+预兆的条件、时机和倍数整理自下面这些站点，只取用事实，说明文字和译名是自己写的。几处说法不一时，取多数来源一致的，并参考了 2026 年 2 月的平衡调整公告。
+
+- [Granblue Fantasy Wiki](https://gbf.wiki/)：[Battle System 2.0](https://gbf.wiki/Battle_System_2.0) 和各 Boss 的页面
+- [GameWith グラブル攻略](https://xn--bck3aza1a2if6kra4ee0hf.gamewith.jp/)
+- [神ゲー攻略 グラブル](https://kamigame.jp/グラブル/)
+- [GBF Guide](https://gbfguide.com/)：用来交叉核对
+
+## 伤害公式和数值
+
+伤害公式、衰减线、武器技能的数值和敌人的防御值整理自下面这些页面。公式用其中公开的计算例子核对过，算出来的数字一致。
+
+- gbf.wiki：[Damage Formula](https://gbf.wiki/Damage_Formula)、[Damage Cap](https://gbf.wiki/Damage_Cap)、[Supplemental Damage](https://gbf.wiki/Supplemental_Damage)、[DEF Down](https://gbf.wiki/DEF_Down)、[Charge Attack](https://gbf.wiki/Charge_Attack)、[Advanced Grids](https://gbf.wiki/Advanced_Grids)
+- 伤害公式：resoleil 的[总论](https://resoleil.hatenablog.com/entry/2020/08/06/201436)、[普攻篇](https://resoleil.hatenablog.com/entry/2020/11/07/194000)、[技能篇](https://resoleil.hatenablog.com/entry/2021/01/10/020000)，[グラメモ](https://guramemo.blog.jp/archives/9708512.html)、[mukuro](https://note.com/mukuro_88/n/n53d39aaaf331)、[diary-039](https://diary-039.com/entry/2025/01/15/granblue_damage)、[gbfcalc](https://gbfcalc.com/formula)
+- 衰减线：[神ゲー攻略](https://kamigame.jp/%E3%82%B0%E3%83%A9%E3%83%96%E3%83%AB/%E3%82%B2%E3%83%BC%E3%83%A0%E7%9F%A5%E8%AD%98/%E3%83%80%E3%83%A1%E3%83%BC%E3%82%B8%E6%B8%9B%E8%A1%B0.html)；技能的衰减线是 soufflex 的[検証まとめ](https://docs.google.com/spreadsheets/d/1SUhqwiq3UC7ba7jh22s0mhHJ_33Zi443aRywe-CmURQ/edit#gid=0)（从[かなたあああ的文章](https://note.com/kanataaaagbf/n/nb9cf64f9a747)找到），和[きくまろ](https://kikumarogaming.com/granbluefantasy-damegecaplist)、[greatsundome](https://greatsundome.hatenablog.com/entry/2015/10/07/114737)对照过。没有实测数据的上限，拿最接近的一条按比例缩放；「極大」奥义的 290 万也是这样
+- 敌人的防御值：[神ゲー攻略](https://kamigame.jp/%E3%82%B0%E3%83%A9%E3%83%96%E3%83%AB/%E3%82%AF%E3%82%A8%E3%82%B9%E3%83%88/%E3%83%9E%E3%83%AB%E3%83%81%E3%83%90%E3%83%88%E3%83%AB/%E9%98%B2%E5%BE%A1%E5%80%A4%E4%B8%80%E8%A6%A7.html)、[GameWith](https://xn--bck3aza1a2if6kra4ee0hf.gamewith.jp/article/show/353532)
+- 武器技能的数值：GameWith 的[武器技能一览](https://xn--bck3aza1a2if6kra4ee0hf.gamewith.jp/article/show/255060)、[浑身](https://xn--bck3aza1a2if6kra4ee0hf.gamewith.jp/article/show/298046)、[背水](https://xn--bck3aza1a2if6kra4ee0hf.gamewith.jp/article/show/301895)、[上限 UP](https://xn--bck3aza1a2if6kra4ee0hf.gamewith.jp/article/show/302426)
+- 编成页的合计和预测伤害包含什么：GameWith 的[武器技能合计显示](https://xn--bck3aza1a2if6kra4ee0hf.gamewith.jp/article/show/292037)、[naruosan](https://naruosan.com/3329/)

@@ -1,8 +1,8 @@
 {
   "name": "gbf-omen-advisor",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "private": true,
-  "description": "碧蓝幻想预兆助手：只读取战斗和编队数据，给出解除预兆的出手建议，计算队伍伤害",
+  "description": "碧蓝幻想预兆助手：只读取游戏数据，给出解除预兆的出手建议，计算队伍伤害，整理战斗记录、编队等资料",
   "type": "module",
   "engines": { "node": ">=20" },
   "scripts": {
