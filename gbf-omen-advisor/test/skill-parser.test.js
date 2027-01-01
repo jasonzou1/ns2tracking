@@ -39,6 +39,15 @@ describe('技能说明解析', () => {
   check('敵の連続攻撃確率DOWN', BLUE, { debuffs: 2 });
   check('敵に10回自分の有利属性ダメージ/防御DOWN', RED, { hits: 10, debuffs: 1 });
 
+  check('自分以外の火属性キャラの奥義ゲージUP(200%)/奥義再発動(1回)', YELLOW, { charge: { self: -200, party: 200 }, caRepeat: 'others' });
+  check('火属性キャラに被ダメージ無効/フェイタルチェインゲージUP(100%)', YELLOW, { chainGauge: 100, defenses: ['nullify'], charge: { self: 0, party: 0 } });
+  check('自分に神気煥発効果/他のアビリティが即時使用可能になる', YELLOW, { readiesSkills: true });
+  check('自分に乱撃(3ヒット)効果(1回)/ターン経過なしで通常攻撃を実行', YELLOW, { hits: 0, extraAttack: 'self' });
+  check('敵に2回火属性ダメージ/狐火を付与/火傷Lvが1上昇(最大10)', RED, { hits: 2, debuffs: 2 });
+  check('味方全体に刻印を付与', YELLOW, { debuffs: 0 });
+  check('自分に槍の構え効果◆効果中、通常攻撃のヒット数が1ヒット増加', YELLOW, { hits: 0 });
+  check('敵に光属性ダメージ◆2回発動で味方全体に追撃効果', RED, { hits: 1 });
+
   check('对敌方单体造成5次水属性伤害/攻防DOWN(累积)', RED, { hits: 5, debuffs: 2 });
   check('驱散敌方全体1个强化效果/攻击DOWN', BLUE, { dispels: 1, debuffs: 1 });
   check('自身伤害上限UP/受到的伤害减轻', YELLOW, { hits: 0 });

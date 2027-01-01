@@ -6,7 +6,18 @@
  *
  * 推进量有保守和平均两种估计。先按保守的求解，不行再逐级放宽，这样给出的总是把握最大的方案。
  */
-import { FATAL_CHAIN_ID, FATAL_CHAIN_KEY, isFatalChainReady, isSkillReady, readySummons, skillKey, summonKey } from './battle-state.js';
+import {
+  effectOf,
+  FATAL_CHAIN_GAUGE,
+  FATAL_CHAIN_ID,
+  FATAL_CHAIN_KEY,
+  isFatalChainReady,
+  isSkillReady,
+  readySummons,
+  skillKey,
+  summonKey,
+  usesLeft,
+} from './battle-state.js';
 import { CHAIN_CHARGE } from './charge.js';
 import { createContribution, measure, skillUseOf } from './contribution.js';
 import { MAX_CHAIN } from './damage/formula.js';
@@ -16,7 +27,7 @@ import { traitsOf } from './traits.js';
 
 /**
  * @typedef {'safe'|'average'} Mode safe 用偏低的估计值，average 用平均值
- * @typedef {{keys: string[], caOn: boolean}} Plan 攻击前要用的行动（Candidate.key）和奥义开关
+ * @typedef {{keys: string[], caOn: boolean}} Plan 攻击前要用的行动（Candidate.key，用几次就写几遍）和奥义开关
  *
  * @typedef {object} Candidate 一个可选行动
  * @property {string} key
@@ -25,7 +36,9 @@ import { traitsOf } from './traits.js';
  * @property {object|null} item     对应的技能或召唤石
  * @property {object} effect        从说明解析的效果
  * @property {number} cost
- * @property {number[]} gain        对各条件的推进量
+ * @property {number[]} gain        用一次对各条件的推进量
+ * @property {number} uses          这回合最多用几次
+ * @property {number} [needsGauge]  FC 槽还差多少才能用，要先用别的技能补上
  * @property {'observed'|'text'} basis 估计的依据：实际打出过 / 只看说明
  */
 
@@ -63,6 +76,10 @@ function skillCost(skill, effect, preference) {
 
 const summonCost = (summon) => 1.8 + Math.min(summon.recastMax ?? 10, 15) / 10;
 const FATAL_CHAIN_COST = 3;
+/** 同一个技能接着再用一次：CD 不会更长，只是多花点层数。 */
+export const REPEAT_COST = 0.4;
+/** 用 `uses` 次一共多少代价。 */
+const costOf = (cost, uses) => cost + (uses - 1) * REPEAT_COST;
 /** 切换奥义开关只算一点点代价，避免无意义地来回切。 */
 export const CA_TOGGLE_COST = 0.15;
 /** 之后的预兆也用得上的行动，有别的选择就先不用。 */
@@ -110,9 +127,21 @@ function gainOf(samples, guessed, conditions, mode) {
   });
 }
 
-function buildSkill(skill, pos, { learned, preferences }, { conditions, needs, mode, typicalSkill }) {
-  const effect = parseSkill(skill.text, skill.iconType);
-  const samples = learned.skills[skill.id]?.samples;
+const isAttackHit = ({ source }) => source === 'attack';
+/**
+ * 有的技能满足条件时会追加普攻，打出来的结果也就有两种，只看和现在一样的那种。
+ * 现在不会追加的，从记录里去掉普攻的部分；现在会追加却没有记录的，攻击阶段另外模拟。
+ * @returns {{samples: object[], isIncluded: boolean}} isIncluded 是追加的普攻已经算在里面
+ */
+function samplesFor({ extraAttack, lacksAttack }, samples) {
+  if (lacksAttack) return { samples: samples.map((sample) => ({ ...sample, hits: sample.hits.filter((hit) => !isAttackHit(hit)) })), isIncluded: false };
+  const attacking = extraAttack ? samples.filter(({ hits }) => hits.some(isAttackHit)) : [];
+  return attacking.length > 0 ? { samples: attacking, isIncluded: true } : { samples, isIncluded: false };
+}
+
+function buildSkill(skill, pos, { state, learned, preferences, statusNames }, { conditions, needs, mode, typicalSkill }) {
+  const effect = effectOf(state, skill, statusNames);
+  const { samples, isIncluded } = samplesFor(effect, learned.skills[skill.id]?.samples ?? []);
   const gain = gainOf(samples, contributionFromText(effect, 'skill', typicalSkill, mode), conditions, mode);
   conditions.forEach((condition, i) => {
     if (condition.kind === 'skillUse') {
@@ -125,11 +154,11 @@ function buildSkill(skill, pos, { learned, preferences }, { conditions, needs, m
     type: 'skill',
     pos,
     item: skill,
-    // 样本里已经包含了追加普攻打出的伤害，不再重复模拟。
-    effect: samples?.length > 0 ? { ...effect, extraAttack: null } : effect,
+    effect: isIncluded ? { ...effect, extraAttack: null } : effect,
     cost: skillCost(skill, effect, preferences[skill.id]),
     gain,
-    basis: samples?.length > 0 ? 'observed' : 'text',
+    uses: usesLeft(state, skill, effect),
+    basis: samples.length > 0 ? 'observed' : 'text',
   };
 }
 
@@ -146,11 +175,12 @@ function buildSummon(summon, { learned }, { conditions, mode, typicalSummon }) {
     effect,
     cost: summonCost(summon),
     gain: gainOf(samples, guessed, conditions, mode),
+    uses: 1,
     basis: samples?.length > 0 ? 'observed' : 'text',
   };
 }
 
-function buildFatalChain({ learned }, { conditions, needs, mode }) {
+function buildFatalChain({ state, learned }, { conditions, needs, mode }) {
   const samples = learned.skills[FATAL_CHAIN_ID]?.samples;
   const guessed = createContribution({ hits: evenHits(1, GUESSED_DAMAGE.chain[mode], 'chain'), fatalChain: 1 });
   const gain = gainOf(samples, guessed, conditions, mode);
@@ -166,6 +196,8 @@ function buildFatalChain({ learned }, { conditions, needs, mode }) {
     effect: NO_EFFECT,
     cost: FATAL_CHAIN_COST,
     gain,
+    uses: 1,
+    needsGauge: Math.max(0, FATAL_CHAIN_GAUGE - state.chainGauge),
     basis: samples?.length > 0 ? 'observed' : 'text',
   };
 }
@@ -228,7 +260,10 @@ function buildProblem(context, conditions, needs, targets, mode) {
     .filter((skill) => isSkillReady(state, skill))
     .map((skill) => buildSkill(skill, state.formation.indexOf(skill.member), context, basis));
   const summons = readySummons(state).map((summon) => buildSummon(summon, context, basis));
-  const fatalChain = isFatalChainReady(state) ? [buildFatalChain(context, basis)] : [];
+  // 槽不够，但有技能能补满，也可以考虑。`chainGauge` 是 null 说明这场战斗没有 FC。
+  const gaugeGain = skills.reduce((sum, { effect, uses }) => sum + effect.chainGauge * uses, 0);
+  const canChain = isFatalChainReady(state) || (state.chainGauge !== null && state.chainGauge + gaugeGain >= FATAL_CHAIN_GAUGE);
+  const fatalChain = canChain ? [buildFatalChain(context, basis)] : [];
   const attackers = state.formation.flatMap((index, pos) => {
     const member = state.members[index];
     const traits = member && traitsOf(member, context);
@@ -260,6 +295,9 @@ const attackCountOf = (member, chosen) =>
     return multiAttack && isFor(multiAttack.reach, candidate, member) ? Math.max(most, multiAttack.count) : most;
   }, member.attackCount);
 
+/** 这回合有几次奥义会白送一次。 */
+const repeatsOf = (member, chosen) => Math.max(member.repeats, Number(chosen.some((candidate) => isFor(candidate.effect.caRepeat, candidate, member))));
+
 /**
  * 模拟按下攻击之后前排依次行动的结果。
  * @param {object} problem
@@ -282,7 +320,7 @@ function simulateAttack(problem, chosen, caOn) {
     );
     let isCharged = chosen.some((candidate) => isFor(candidate.effect.instantCa, candidate, member));
     let charge = Math.min(member.chargeMax, member.charge + boost * member.chargeRate);
-    let { repeats } = member;
+    let repeats = repeatsOf(member, chosen);
     const move = { pos: member.pos, cas: 0, attacks: 0, isTriple: sureTa };
     const count = attackCountOf(member, chosen);
     for (let i = 0; i < count; i += 1) {
@@ -309,10 +347,10 @@ function simulateAttack(problem, chosen, caOn) {
 function attackCeiling(problem, caOn) {
   const ceiling = zeros(problem.needs.length);
   for (const member of problem.members) {
-    const extras = problem.candidates.filter((candidate) => isFor(candidate.effect.extraAttack, candidate, member)).length;
+    const extras = problem.candidates.reduce((sum, candidate) => sum + (isFor(candidate.effect.extraAttack, candidate, member) ? candidate.uses : 0), 0);
     const count = attackCountOf(member, problem.candidates);
     const bestSwing = member.attackGain.map((value, i) => (member.canAttack ? Math.max(value, member.taGain[i]) : 0));
-    const free = Math.min(member.repeats, count);
+    const free = Math.min(repeatsOf(member, problem.candidates), count);
     ceiling.forEach((_, i) => {
       const ca = caOn && member.caAllowed ? member.caGain[i] : 0;
       ceiling[i] += count * Math.max(bestSwing[i], ca) + free * ca + extras * bestSwing[i];
@@ -342,7 +380,13 @@ export function isSatisfied({ needs, targets }, gain) {
 }
 
 const isBooster = ({ effect }) =>
-  effect.charge.self + effect.charge.party > 0 || Boolean(effect.instantCa ?? effect.ta ?? effect.extraAttack ?? effect.multiAttack);
+  effect.charge.self + effect.charge.party > 0 || Boolean(effect.instantCa ?? effect.caRepeat ?? effect.ta ?? effect.extraAttack ?? effect.multiAttack);
+
+/** FC 槽不够时，要同时用上补槽的技能才行。 */
+function isFeasible(chosen) {
+  const { needsGauge = 0 } = chosen.find(({ type }) => type === 'fatalChain') ?? {};
+  return needsGauge <= 0 || chosen.reduce((sum, { effect }) => sum + effect.chainGauge, 0) >= needsGauge;
+}
 
 /** 单位代价推进得越多排得越前，搜索能更早找到好方案。 */
 function byEfficiency(needs) {
@@ -361,16 +405,18 @@ function searchCheapest(problem, caOn, maxVisited) {
   const { needs, targets } = problem;
   const ceiling = attackCeiling(problem, caOn);
   const attackMatters = ceiling.some((value) => value > 0);
+  const isShortOfGauge = problem.candidates.some(({ needsGauge = 0 }) => needsGauge > 0);
   const order = problem.candidates
-    .filter((candidate) => (attackMatters && isBooster(candidate)) || candidate.gain.some((value) => value > 0))
+    .filter((candidate) => (attackMatters && isBooster(candidate)) || (isShortOfGauge && candidate.effect.chainGauge > 0) || candidate.gain.some((value) => value > 0))
     .sort(byEfficiency(needs));
 
   const rest = [{ total: zeros(needs.length), unitCost: needs.map(() => Infinity) }];
-  for (const { gain, cost } of order.toReversed()) {
+  for (const { gain, cost, uses } of order.toReversed()) {
     const next = rest[0];
+    const perUse = Math.min(cost, costOf(cost, uses) / uses);
     rest.unshift({
-      total: next.total.map((value, i) => value + gain[i]),
-      unitCost: next.unitCost.map((value, i) => (gain[i] > 0 ? Math.min(value, cost / gain[i]) : value)),
+      total: next.total.map((value, i) => value + gain[i] * uses),
+      unitCost: next.unitCost.map((value, i) => (gain[i] > 0 ? Math.min(value, perUse / gain[i]) : value)),
     });
   }
 
@@ -381,7 +427,7 @@ function searchCheapest(problem, caOn, maxVisited) {
     if (visited > maxVisited || (best && cost >= best.cost - EPSILON)) return;
 
     const attack = simulateAttack(problem, chosen, caOn);
-    if (isSatisfied(problem, direct.map((value, i) => value + attack.gain[i]))) {
+    if (isFeasible(chosen) && isSatisfied(problem, direct.map((value, i) => value + attack.gain[i]))) {
       best = { chosen, cost };
       return;
     }
@@ -396,8 +442,10 @@ function searchCheapest(problem, caOn, maxVisited) {
 
     const candidate = order[index];
     // 一回合只能召唤一次。
-    if (candidate.type !== 'summon' || !chosen.some(({ type }) => type === 'summon')) {
-      visit(index + 1, [...chosen, candidate], direct.map((value, i) => value + candidate.gain[i]), cost + candidate.cost);
+    const most = candidate.type === 'summon' && chosen.some(({ type }) => type === 'summon') ? 0 : candidate.uses;
+    for (let times = 1; times <= most; times += 1) {
+      const more = new Array(times).fill(candidate);
+      visit(index + 1, [...chosen, ...more], direct.map((value, i) => value + candidate.gain[i] * times), cost + costOf(candidate.cost, times));
     }
     visit(index + 1, chosen, direct, cost);
   };
@@ -435,13 +483,16 @@ function blend(safe, average, optimism) {
   };
 }
 
+/** 方案里的行动，用几次就有几份。 */
+const chosenIn = (candidates, keys) => keys.flatMap((wanted) => candidates.find(({ key }) => key === wanted) ?? []);
+
 /**
  * 按方案行动后，各条件一共能推进多少。
  * @param {object} problem
  * @param {Plan} plan
  */
 export function evaluatePlan(problem, { keys, caOn }) {
-  const chosen = problem.candidates.filter(({ key }) => keys.includes(key));
+  const chosen = chosenIn(problem.candidates, keys);
   const direct = zeros(problem.needs.length);
   for (const { gain } of chosen) addInto(direct, gain);
   const attack = simulateAttack(problem, chosen, caOn);
@@ -455,7 +506,7 @@ export function evaluatePlan(problem, { keys, caOn }) {
 /** 全部手段用上最多能推进到多少，用来说明为什么解不掉。 */
 function bestReach(problem) {
   const summons = problem.candidates.filter(({ type }) => type === 'summon');
-  const others = problem.candidates.filter(({ type }) => type !== 'summon');
+  const others = problem.candidates.filter(({ type }) => type !== 'summon').flatMap((candidate) => new Array(candidate.uses).fill(candidate));
   return problem.needs.map((_, i) => {
     const direct = others.reduce((sum, { gain }) => sum + gain[i], 0) + Math.max(0, ...summons.map(({ gain }) => gain[i]));
     const attack = Math.max(...[true, false].map((caOn) => simulateAttack(problem, others, caOn).gain[i]));
@@ -476,7 +527,7 @@ const TOTAL_DAMAGE = { kind: 'damage', source: 'any' };
 export function previewActions(context, keys) {
   if (keys.length === 0) return [];
   const { candidates } = buildProblem({ ...context, reserved: null }, [TOTAL_DAMAGE], [1], [], 'average');
-  return candidates.filter(({ key }) => keys.includes(key)).map(({ pos, effect, gain: [damage] }) => ({ pos, effect, damage }));
+  return chosenIn(candidates, keys).map(({ pos, effect, gain: [damage] }) => ({ pos, effect, damage }));
 }
 
 /** 只要等几个回合就会结束，不需要做什么。 */

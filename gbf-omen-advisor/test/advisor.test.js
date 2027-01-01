@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { buildView } from '../src/core/advisor.js';
-import { abilities, attack, bossTurn, hit, member, omen, startResponse } from './fixtures.js';
+import { abilities, attack, bossTurn, hit, member, omen, skill, startResponse } from './fixtures.js';
 import { bossWith, createSession } from './session.js';
 
 const names = (view) => view.plan.steps.map(({ name }) => name);
@@ -40,6 +40,18 @@ describe('面板内容', () => {
     const view = createSession().start(['トリプルアタックを1回発動'], charged);
     assert.deepEqual(names(view), ['集中', '关闭奥义', '攻击']);
     assert.ok(view.plan.steps.at(-1).gains.includes('队员0三连击'));
+  });
+
+  it('一回合能连用两次的技能写明用几次，用过一次后只剩一次', () => {
+    const session = createSession({ statusNames: { 69616: { name: '成就の慧矢' } } });
+    const text = '敵の強化効果を1つ無効化◆成就の慧矢が6の時、1ターンに連続2回まで使用可能';
+    const archer = member('射手', { leader: 1, condition: { buff: [{ status: '69616' }], debuff: [] } });
+    const first = session.start(['敵の強化効果を2つ消去'], { player: { param: [archer] }, formation: ['0'], ability: { 1: { pos: 0, list: { 1: skill(101, '射将', text, 4) } } } });
+    const stepsOf = (view) => view.plan.steps.slice(0, -1).map(({ name, times, gains }) => [name, times, gains]);
+    assert.deepEqual(stepsOf(first), [['射将', 2, ['驱散强化 +2']]]);
+    assert.ok(first.party[0].skills[0].effects.includes('一回合能用 2 次'));
+    const ability = { 1: { pos: 0, list: { 1: skill(101, '射将', text, 4) } } };
+    assert.deepEqual(stepsOf(session.skill(101, [dispel], { ability })), [['射将', 1, ['驱散强化 +1']]]);
   });
 
   it('解不掉时给出承受攻击的手段，只列被点名的角色', () => {

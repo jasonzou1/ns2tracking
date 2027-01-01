@@ -169,7 +169,7 @@ function describeAction(event, action, { before, outcome }, choices) {
     }
     case 'ability': {
       const id = String(request?.ability_id ?? '');
-      const skill = before.skills.find((item) => item.id === id);
+      const skill = before.skills.find(({ abilityId }) => abilityId === id);
       const picked = toList(request?.ability_sub_param).map((value) => choices[id]?.[value] ?? (choices[id] ? null : nameAt(value)));
       return { kind: 'skill', id, name: skill?.name || normalizeText(request?.abilityName), by: outcome.used?.member ?? Number(request?.ability_character_num ?? 0), to: [...targets, ...picked.filter(Boolean)], ...auto };
     }

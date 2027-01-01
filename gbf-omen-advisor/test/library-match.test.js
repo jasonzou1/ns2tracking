@@ -121,8 +121,9 @@ describe('对攻击阶段的帮助', () => {
     // 「其他人」涨 30%，自己不涨。
     assert.deepEqual(help('All other allies gain Charge Bar +30%.').charge, { self: -30, party: 30 });
     assert.deepEqual(help('Gain Double Strike (Attacks twice each turn, Duration: 1 turn). All allies gain Guaranteed TA (Duration: 1 turn).'), {
-      charge: { self: 0, party: 0 }, ta: 'party', instantCa: null, multiAttack: { reach: 'self', count: 2 },
+      charge: { self: 0, party: 0 }, ta: 'party', instantCa: null, caRepeat: null, multiAttack: { reach: 'self', count: 2 },
     });
+    assert.equal(help('Gain C.A. Reactivation (1 time) (Charge attack reactivates (1 time), Duration: Indefinite).').caRepeat, 'self');
   });
   it('有条件的、付出的代价不算', () => {
     assert.deepEqual(help('Consume 50% of charge bar. When HP is 50% or below: Gain Charge Bar +30%.').charge, { self: 0, party: 0 });

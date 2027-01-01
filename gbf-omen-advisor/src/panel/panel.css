@@ -327,6 +327,12 @@ pre {
   font-size: 12px;
 }
 
+.times {
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 12px;
+}
+
 .guessed {
   padding: 0 5px;
   border: 1px dashed var(--muted);

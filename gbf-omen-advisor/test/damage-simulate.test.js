@@ -81,6 +81,8 @@ describe('模拟引擎', () => {
     assert.deepEqual(totalsOf([actor({ charge: 100, repeats: 1 })], { turns: 2 }), [2_020, 2_120]);
     assert.deepEqual(totalsOf([actor({ charge: 200, chargeMax: 200, attackCount: 2, repeats: 1 })]), [3_030], '只送一次');
     assert.deepEqual(totalsOf([actor({ charge: 200, chargeMax: 200, attackCount: 2, repeats: Infinity })]), [4_040], '次次都送');
+    const again = (reach) => actor({ charge: 100, skills: [skill({ caRepeat: reach })] });
+    assert.deepEqual([totalsOf([again('self'), actor()]), totalsOf([again('others'), actor()])], [[2_120], [1_100]], '技能给的也只送一次');
     assert.deepEqual(totalsOf([actor({ canAttack: false })], { turns: 2 }), [0, 100]);
     assert.deepEqual(totalsOf([actor({ canAttack: false, charge: 100 })]), [1_000], '奥义照放');
   });

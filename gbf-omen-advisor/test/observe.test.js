@@ -5,7 +5,7 @@ import { createEvidence, observe } from '../src/core/damage/observe.js';
 import { createInference } from '../src/core/damage/potency.js';
 import { fingerprint, readParty } from '../src/core/party.js';
 import { makeClues } from './clues.js';
-import { abilityResponse, chargeAttack, deckResponse, hit, startResponse } from './fixtures.js';
+import { abilityResponse, chargeAttack, deckResponse, hit, skillId, startResponse } from './fixtures.js';
 
 const PARTY = readParty(deckResponse(), 1);
 /** 普攻：每一击写成 [攻击本身, ...追击]。 */
@@ -35,13 +35,13 @@ function fight(actions, { evidence = createEvidence(), party = PARTY, raid = 900
 describe('记下可以反推倍率的数字', () => {
   it('同一个人的普攻和技能配成一条线索，追击不算进普攻', () => {
     const { skills, cas } = fight([attackWith(normal(1, [100_000, 20_000], [98_000, 19_600]), normal(2, [50_000])), skillWith(202, [400_000])]);
-    assert.deepEqual(skills['202'].clues, [{ battle: '90001', grid: fingerprint(PARTY), normal: [100_000, 98_000], hits: [400_000], times: 1, gap: 0 }]);
+    assert.deepEqual(skills[skillId(202)].clues, [{ battle: '90001', grid: fingerprint(PARTY), normal: [100_000, 98_000], hits: [400_000], times: 1, gap: 0 }]);
     assert.deepEqual(cas, {});
   });
 
   it('先用技能、后普攻也配得上', () => {
     const { skills } = fight([skillWith(202, [400_000]), attackWith(normal(1, [100_000]))]);
-    assert.deepEqual(skills['202'].clues.map(({ normal: values }) => values), [[100_000]]);
+    assert.deepEqual(skills[skillId(202)].clues.map(({ normal: values }) => values), [[100_000]]);
   });
 
   it('奥义按角色记；主角的跟着队伍走，不知道是哪支队伍就不记', () => {
@@ -54,7 +54,7 @@ describe('记下可以反推倍率的数字', () => {
 
   it('只和增减益最接近的普攻比，差太多就不比', () => {
     const actions = [attackWith(normal(1, [100_000])), attackWith(normal(1, [150_000])), skillWith(202, [600_000])];
-    const clueWith = (...statuses) => fight(actions, { statuses }).skills['202']?.clues[0];
+    const clueWith = (...statuses) => fight(actions, { statuses }).skills[skillId(202)]?.clues[0];
     // 第 2 次普攻时敌人身上是 [1]，用技能时是 [1, 2]：和第 2 次只差一个。
     const { normal: values, gap } = clueWith(['1'], ['1', '2']);
     assert.deepEqual([values, gap], [[150_000], 1]);
@@ -68,35 +68,35 @@ describe('记下可以反推倍率的数字', () => {
     assert.deepEqual(fight([base, skillWith(202, [400_000], { attr: 0 })]).skills, {});
     const mixed = (plain) => [base, ['ability_result', { ability_id: '202' }, [{ cmd: 'damage', to: 'boss', color: '1', list: [hit(400_000), hit(plain, { attr: 0 })] }]]];
     assert.deepEqual(fight(mixed(100_000)).skills, {});
-    assert.deepEqual(fight(mixed(10_000)).skills['202'].clues[0].hits, [400_000]);
+    assert.deepEqual(fight(mixed(10_000)).skills[skillId(202)].clues[0].hits, [400_000]);
     // 差得不多的是浮动和暴击，算同一种。
-    assert.equal(fight([base, skillWith(202, [400_000, 270_000, 260_000])]).skills['202'].clues[0].times, 3);
+    assert.equal(fight([base, skillWith(202, [400_000, 270_000, 260_000])]).skills[skillId(202)].clues[0].times, 3);
   });
 
   it('技能之后跟着触发的被动不混进来', () => {
     const cast = (name, value) => [{ cmd: 'ability', pos: 1, to: 'player', name }, { cmd: 'damage', to: 'boss', color: '1', list: [hit(value)] }];
     const use = ['ability_result', { ability_id: '202' }, [...cast('業火', 400_000), ...cast('被动', 90_000)]];
-    assert.deepEqual(fight([attackWith(normal(1, [100_000])), use]).skills['202'].clues[0].hits, [400_000]);
+    assert.deepEqual(fight([attackWith(normal(1, [100_000])), use]).skills[skillId(202)].clues[0].hits, [400_000]);
   });
 
   it('一回合出手几次，每次单独记；奥义之后的普攻也用得上', () => {
     const { cas, skills } = fight([attackWith(chargeAttack(1, 450_000), normal(1, [100_000])), skillWith(202, [400_000])]);
     assert.deepEqual(cas['pid-術士'].clues.map(({ normal: values, hits }) => [values, hits]), [[[100_000], [450_000]]]);
-    assert.deepEqual(skills['202'].clues.map(({ normal: values }) => values), [[100_000]]);
+    assert.deepEqual(skills[skillId(202)].clues.map(({ normal: values }) => values), [[100_000]]);
   });
 
   it('一场战斗最多留 3 条，换一场接着加，总共留最近 8 条', () => {
     const evidence = createEvidence();
     const useMany = [attackWith(normal(1, [100_000])), ...Array.from({ length: 5 }, () => skillWith(202, [400_000]))];
     fight(useMany, { evidence, raid: 1 });
-    assert.equal(evidence.skills['202'].clues.length, 3);
+    assert.equal(evidence.skills[skillId(202)].clues.length, 3);
     for (const raid of [2, 3, 4]) fight(useMany, { evidence, raid });
-    assert.deepEqual(evidence.skills['202'].clues.map(({ battle }) => battle), ['2', '2', '3', '3', '3', '4', '4', '4']);
+    assert.deepEqual(evidence.skills[skillId(202)].clues.map(({ battle }) => battle), ['2', '2', '3', '3', '3', '4', '4', '4']);
   });
 
   it('线索没有变化时不改时间，不用重新反推', () => {
     const evidence = fight([attackWith(normal(1, [100_000])), skillWith(202, [400_000]), attackWith(normal(2, [50_000])), attackWith(chargeAttack(1, 450_000))]);
-    assert.deepEqual([evidence.skills['202'].at, evidence.cas['pid-術士'].at], [90002, 90004]);
+    assert.deepEqual([evidence.skills[skillId(202)].at, evidence.cas['pid-術士'].at], [90002, 90004]);
   });
 
   it('武器盘只存一份，没有线索提到之后就丢掉', () => {
@@ -118,7 +118,7 @@ describe('记下可以反推倍率的数字', () => {
       fight([attackWith(normal(1, ...swings)), skillWith(202, slash[i].hits), attackWith(chargeAttack(1, burst[i].hits[0]))], { evidence, raid: i });
     });
     const inferred = createInference()(evidence, { 'a.png': 'magna', 'b.png': 'cap' });
-    const skill = inferred('skills', '202');
+    const skill = inferred('skills', skillId(202));
     assert.deepEqual([skill.count, skill.hits, skill.isRough], [3, 5, false]);
     assert.ok(Math.abs(skill.multiplier / 100 - 1) <= 0.08, `技能 ${skill.multiplier}%`);
     const ca = inferred('cas', 'pid-術士');

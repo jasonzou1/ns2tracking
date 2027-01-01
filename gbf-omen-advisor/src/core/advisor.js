@@ -1,7 +1,7 @@
 /**
  * 顾问：把战斗状态、预兆进度、取舍和求解结果整理成面板可以直接显示的内容。
  */
-import { isSkillReady } from './battle-state.js';
+import { effectOf, isSkillReady, skillKey } from './battle-state.js';
 import { describeWait, viewDanger, viewGuide, viewLevel, viewThreat, viewUpcoming } from './briefing.js';
 import { forecastDamage } from './damage/forecast.js';
 import { findBoss } from './guide.js';
@@ -13,7 +13,7 @@ import { KINDS } from './omen-parser.js';
 import { justAttack, viewAttack, viewOutlook } from './outlook.js';
 import { effectsIn } from './omen-comment.js';
 import { evaluateOmen } from './progress.js';
-import { DEFENSES, parseSkill } from './skill-parser.js';
+import { DEFENSES } from './skill-parser.js';
 import { evaluatePlan } from './solver.js';
 import { assess, decide, planAhead } from './strategy.js';
 import { findNumbers, nameKey } from './text.js';
@@ -106,20 +106,21 @@ function stepOrder({ type, effect }) {
   return effect.hits > 0 ? 3 : 2;
 }
 
-/** 这个行动对各条件大约推进多少；对攻击阶段的帮助也写上。 */
-function explainGain(candidate, conditions) {
+/** 这个行动用 `times` 次，对各条件大约推进多少；对攻击阶段的帮助也写上。 */
+function explainGain(candidate, conditions, times) {
   const gains = conditions.flatMap(({ condition }, i) => {
-    const gain = candidate.gain[i];
+    const gain = candidate.gain[i] * times;
     return gain > 0 ? `${describeCondition(condition)} +${formatValue(condition, gain)}` : [];
   });
   return [...new Set([...gains, ...describeBoost(candidate.effect)])];
 }
 
-function viewStep(state, candidate, conditions) {
+function viewStep(state, candidate, conditions, times) {
   const step = {
     type: candidate.type,
     iconType: candidate.item?.iconType ?? null,
-    gains: explainGain(candidate, conditions),
+    times,
+    gains: explainGain(candidate, conditions, times),
     guessed: candidate.basis === 'text',
   };
   switch (candidate.type) {
@@ -152,7 +153,7 @@ function viewPlanSteps(state, solution) {
   const { plan, average, conditions } = solution;
   const chosen = average.candidates.filter(({ key }) => plan.keys.includes(key)).sort((a, b) => stepOrder(a) - stepOrder(b));
   return [
-    ...chosen.map((candidate) => viewStep(state, candidate, conditions)),
+    ...chosen.map((candidate) => viewStep(state, candidate, conditions, plan.keys.filter((key) => key === candidate.key).length)),
     ...viewToggle(state, plan.caOn),
     viewAttackStep(state, evaluatePlan(average, plan)),
   ];
@@ -184,10 +185,10 @@ function membersToGuard(state, omens) {
 }
 
 /** 解不掉或没把握时，还能靠什么扛过去。 */
-function viewMitigation(state, omens, plannedKeys) {
+function viewMitigation({ state, statusNames }, omens, plannedKeys) {
   const skills = state.skills.flatMap((skill) => {
-    const { defenses } = parseSkill(skill.text, skill.iconType);
-    if (defenses.length === 0 || plannedKeys.includes(`skill:${skill.id}`) || !isSkillReady(state, skill)) return [];
+    const { defenses } = effectOf(state, skill, statusNames);
+    if (defenses.length === 0 || plannedKeys.includes(skillKey(skill)) || !isSkillReady(state, skill)) return [];
     const actor = state.members[skill.member].name;
     return { actor, name: skill.name, labels: defenses.map((defense) => DEFENSES[defense]) };
   });
@@ -255,7 +256,7 @@ function viewNotes(omens, { action, solution, targets, rivals, hold }, isGuess) 
 /** 没打算解的预兆，说明为什么扛更划算。 */
 const ENDURE_TEXT = {
   level: () => ['这个不用专门解', '不值得花技能，扛过去就好。'],
-  expensive: ({ solution }) => ['这次扛过去更划算', `要解得用掉 ${solution.plan.keys.length} 个技能或召唤，为它不值得。`],
+  expensive: ({ solution }) => ['这次扛过去更划算', `要解得用掉 ${new Set(solution.plan.keys).size} 个技能或召唤，为它不值得。`],
   reserved: ({ rivals }) => ['先扛这次，技能留给后面', `要解就得用掉${rivalKeeps(rivals)}，留给${describeRivals(rivals)}更值。`],
 };
 
@@ -307,11 +308,12 @@ function viewSolve(state, decision, isGuess) {
   };
 }
 
-function viewPlan({ state }, omens, decision) {
+function viewPlan(context, omens, decision) {
+  const { state } = context;
   const isGuess = isGuesswork(decision.solution);
   const plan = decision.action === 'endure' ? viewEndure(state, decision, omens) : viewSolve(state, decision, isGuess);
   const plannedKeys = decision.action === 'endure' ? [] : (decision.solution.plan?.keys ?? []);
-  const mitigation = NEEDS_MITIGATION.has(plan.verdict) ? viewMitigation(state, omens, plannedKeys) : null;
+  const mitigation = NEEDS_MITIGATION.has(plan.verdict) ? viewMitigation(context, omens, plannedKeys) : null;
   return {
     ...plan,
     // 扛的时候，防御已经写在步骤里了。
@@ -339,7 +341,7 @@ function viewPlanOutlook(context, omens, { action, solution, hold }, ahead) {
 
 const DAMAGE = { kind: 'damage', source: 'any' };
 
-function viewSkills({ state, learned, preferences }) {
+function viewSkills({ state, learned, preferences, statusNames }) {
   return state.formation.flatMap((index) => {
     const member = state.members[index];
     if (!member) return [];
@@ -354,7 +356,7 @@ function viewSkills({ state, learned, preferences }) {
           iconType: skill.iconType,
           ready: isSkillReady(state, skill),
           recast: skill.recast,
-          effects: describeEffect(parseSkill(skill.text, skill.iconType)),
+          effects: describeEffect(effectOf(state, skill, statusNames)),
           observed: samples.length,
           damage: damage > 0 ? formatValue(DAMAGE, damage) : '',
           preference: preferences[skill.id] ?? null,

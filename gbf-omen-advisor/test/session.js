@@ -20,7 +20,7 @@ export function createSession(settings = {}) {
   let now = 0;
   const step = (endpoint, request, response) => {
     now += 1;
-    const result = reduceBattle(context.state, { endpoint, request, response });
+    const result = reduceBattle(context.state, { endpoint, request, response }, context.statusNames);
     if (result.outcome) learn(context.learned, result.outcome, now);
     if (result.state) recordOmens(context.book, result, now);
     context.state = result.state;

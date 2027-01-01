@@ -39,6 +39,7 @@ export function createRandom(seed) {
  * @property {{self: number, party: number}} charge
  * @property {import('../skill-parser.js').Reach|null} ta
  * @property {import('../skill-parser.js').Reach|null} instantCa
+ * @property {import('../skill-parser.js').Reach|null} [caRepeat] 下一次奥义再发动一次
  * @property {{reach: import('../skill-parser.js').Reach, count: number}|null} [multiAttack] 这回合出手几次
  *
  * @typedef {Boost & {recast: number, recastMax: number}} TeamSkill recast 是还要几回合才能用
@@ -90,7 +91,7 @@ function playTurn({ actors, chain, openers = [] }, fight, { caOn, random, isFirs
     const me = fight[i];
     const sureTa = Boolean(isFirst && actor.sureTa) || used.some((use) => isForMe(use.skill.ta, use, i));
     let isCharged = used.some((use) => isForMe(use.skill.instantCa, use, i));
-    let repeats = (isFirst && actor.repeats) || 0;
+    let repeats = Math.max((isFirst && actor.repeats) || 0, Number(used.some((use) => isForMe(use.skill.caRepeat, use, i))));
     const release = () => {
       const damage = actor.ca(random);
       deal(damage, tally.actors[i], 'ca');

@@ -127,11 +127,13 @@ export function describeMove({ cas, attacks, isTriple }) {
 }
 
 /** 会影响攻击阶段的效果。 */
-export function describeBoost({ charge, instantCa, ta, extraAttack, multiAttack }) {
+export function describeBoost({ charge, chainGauge, instantCa, caRepeat, ta, extraAttack, multiAttack }) {
   const labels = [];
   if (charge.party > 0) labels.push(`全队奥义槽 +${charge.party}%`);
   if (charge.self > 0) labels.push(`自身奥义槽 +${charge.self}%`);
+  if (chainGauge > 0) labels.push(`FC 槽 +${chainGauge}%`);
   if (instantCa) labels.push('立即可放奥义');
+  if (caRepeat) labels.push('奥义再发动一次');
   if (ta) labels.push('必定三连击');
   if (extraAttack) labels.push('追加普攻');
   if (multiAttack) labels.push(`再攻击（一回合出手 ${multiAttack.count} 次）`);
@@ -145,8 +147,11 @@ export function describeEffect(effect) {
   if (effect.debuffs > 0) labels.push(`弱体 ${effect.debuffs}`);
   if (effect.dispels > 0) labels.push(effect.dispels >= ALL_BUFFS ? '驱散全部' : `驱散 ${effect.dispels}`);
   labels.push(...describeBoost(effect));
+  if (effect.readiesSkills) labels.push('其他技能立即可用');
   if (effect.heal) labels.push('回复');
   labels.push(...effect.defenses.map((defense) => DEFENSES[defense]));
   if (effect.cancelsOmen) labels.push('直接解除预兆');
+  if (effect.perTurn > 1) labels.push(`一回合能用 ${effect.perTurn} 次`);
+  if (effect.again > 0) labels.push(`还能接着再用 ${effect.again} 次`);
   return labels;
 }

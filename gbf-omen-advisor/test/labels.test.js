@@ -66,5 +66,7 @@ describe('文案', () => {
     assert.deepEqual(describe('敵に5回光属性ダメージ', 1), ['5 次伤害']);
     assert.deepEqual(describe('敵の強化効果を1つ無効化', 4), ['驱散 1']);
     assert.deepEqual(describe('味方全体の奥義ゲージUP(30%)', 3), ['全队奥义槽 +30%']);
+    assert.deepEqual(describe('フェイタルチェインゲージUP(100%)/奥義再発動(1回)/他のアビリティが即時使用可能になる', 3), ['FC 槽 +100%', '奥义再发动一次', '其他技能立即可用']);
+    assert.deepEqual(describe('自分に追撃効果/1ターンに2回まで使用可能', 3), ['一回合能用 2 次']);
   });
 });

@@ -7,6 +7,7 @@ import { addContribution, createContribution, skillUseOf } from './contribution.
 import { EnemyTurnRecorder } from './enemy-turn.js';
 import { LEADER_NAME } from './party.js';
 import { hitsOnBosses, tallyScenario, toEntries, toList } from './scenario.js';
+import { skillUserOf } from './skill-notes.js';
 import { parseSkill, reaches } from './skill-parser.js';
 import { namedStatuses } from './status-names.js';
 import { normalizeText } from './text.js';
@@ -25,7 +26,7 @@ export const ACTIONS = {
 };
 
 /** FC 槽攒到 100 就能放（上限可能是 200）。 */
-const FATAL_CHAIN_GAUGE = 100;
+export const FATAL_CHAIN_GAUGE = 100;
 
 /** 表示战斗已经结束的指令：打赢了、别人先打完了、时间到。 */
 const BATTLE_OVER = new Set(['win', 'finished', 'time_up']);
@@ -140,16 +141,25 @@ function readSeals(condition) {
 const readStatuses = (condition) =>
   [...toList(condition?.buff), ...toList(condition?.debuff)].flatMap((item) => (item?.status ? [String(item.status)] : []));
 
+/**
+ * 认技能要看编号加名字。游戏会重复使用编号：主角自己选的技能不管是哪个，都是 8000～8002；变了样的技能也还是原来的编号。
+ */
+export const skillIdentity = (abilityId, name) => `${abilityId}:${name}`;
+
 function readSkills(rawAbility) {
   return toList(rawAbility).flatMap((character) =>
     toEntries(character?.list).flatMap(([slot, variants]) => {
       const raw = toList(variants)[0];
       if (!raw?.['ability-id']) return [];
+      const abilityId = String(raw['ability-id']);
+      const name = normalizeText(raw['ability-name']);
       return {
-        id: String(raw['ability-id']),
+        id: skillIdentity(abilityId, name),
+        /** 游戏里的编号，同一时刻不会重复。 */
+        abilityId,
         member: number(character.pos),
         slot,
-        name: normalizeText(raw['ability-name']),
+        name,
         text: String(raw['text-data'] ?? ''),
         iconType: number(raw['icon-type']),
         /** 图标的编号，写在样式名里。 */
@@ -247,6 +257,8 @@ function startBattle(previous, response, names) {
     clearedThisTurn: sameTurn?.clearedThisTurn ?? [],
     /** 这场战斗里解除过的预兆的名字。 */
     cleared: earlier?.cleared ?? [],
+    /** 技能编号 → 这回合用过几次；有的技能一回合能用两次。 */
+    usedThisTurn: sameTurn?.usedThisTurn ?? {},
     /** 最近几回合开始时各个敌人的 HP 百分比，用来估计掉血速度。 */
     trail: earlier?.trail ?? [],
     /** 敌人最近几次照常普攻的样子。 @type {import('./enemy-turn.js').EnemyTurn[]} */
@@ -413,6 +425,15 @@ function readGuard(raw) {
 
 /* ---------- 现在能用什么 ---------- */
 
+/** 技能现在用出来是什么效果。推算以后的局面时，不知道那时身上有什么状态。 */
+export function effectOf(state, skill, statusNames) {
+  const member = state.isLater ? null : state.members[skill.member];
+  return parseSkill(skill.text, skill.iconType, member ? skillUserOf(member, statusNames) : undefined);
+}
+
+/** 从现在起，这回合还能用几次这个技能（就绪的前提下）。 */
+export const usesLeft = (state, { id }, { perTurn, again }) => Math.max(1, perTurn - (state.usedThisTurn?.[id] ?? 0)) + again;
+
 export function isSkillReady(state, skill) {
   const member = state.members[skill.member];
   const isFree = skill.recast === 0 && skill.isUnlocked;
@@ -431,8 +452,8 @@ export function isFatalChainReady(state) {
   return state.chainGauge >= FATAL_CHAIN_GAUGE;
 }
 
-/** 每个行动的固定标识：`skill:编号`、`summon:编号`、`fatalChain`。 */
-export const skillKey = ({ id }) => `skill:${id}`;
+/** 每个行动的标识，在当前局面里不会重复：`skill:编号`、`summon:编号`、`fatalChain`。 */
+export const skillKey = ({ abilityId }) => `skill:${abilityId}`;
 export const summonKey = ({ key }) => `summon:${key}`;
 export const FATAL_CHAIN_KEY = 'fatalChain';
 
@@ -464,6 +485,7 @@ export function projectState(state, turns, { spent = new Map(), releaseNow = fal
     turn: state.turn + turns,
     /** 身上的状态到时候多半不一样了，见 traits.js。 */
     isLater: true,
+    usedThisTurn: {},
     skills: state.skills.map(coolDown(skillKey)),
     summons: state.summons.map(coolDown(summonKey)),
     summonEnabled: true,
@@ -478,12 +500,13 @@ export function projectState(state, turns, { spent = new Map(), releaseNow = fal
 
 /* ---------- 行动结果 ---------- */
 
-/** 这次行动用的是哪个技能 / 召唤石，在状态更新之前查出来。 */
-function findUsed(state, action, request) {
+/** 这次行动用的是哪个技能 / 召唤石，在状态更新之前查出来；`sureTa` 是它让谁必定三连击。 */
+function findUsed(state, action, request, names) {
   if (action === 'ability') {
-    const id = String(request?.ability_id ?? '');
-    const skill = state.skills.find((candidate) => candidate.id === id);
-    return skill ? { type: 'skill', id, iconType: skill.iconType, recastMax: skill.recastMax, member: skill.member, text: skill.text } : null;
+    const skill = state.skills.find(({ abilityId }) => abilityId === String(request?.ability_id ?? ''));
+    if (!skill) return null;
+    const { id, iconType, recastMax, member } = skill;
+    return { type: 'skill', id, iconType, recastMax, member, sureTa: effectOf(state, skill, names).ta };
   }
   if (action === 'summon') {
     const summon = state.summons.find(({ key }) => key === String(request?.summon_id ?? ''));
@@ -495,9 +518,8 @@ function findUsed(state, action, request) {
 
 /** 接口不会直接说谁有「必定三连击」，用过相应技能的回合自己记一下。 */
 function rememberSureTa(state, used) {
-  const reach = used?.text ? parseSkill(used.text, used.iconType).ta : null;
   for (const index of state.formation) {
-    const isFor = reaches(reach, { isUser: index === used?.member, isLeader: index === 0 });
+    const isFor = reaches(used?.sureTa ?? null, { isUser: index === used?.member, isLeader: index === 0 });
     if (isFor && state.members[index]) state.members[index].sureTaTurn = state.turn;
   }
 }
@@ -513,7 +535,7 @@ function countAction(total, action, used) {
 
 function applyResult(previous, action, request, response, names) {
   const state = structuredClone(previous);
-  const used = findUsed(state, action, request);
+  const used = findUsed(state, action, request, names);
   if (request?.lock !== undefined) state.caLocked = flag(request.lock);
 
   const scenario = toList(response.scenario);
@@ -535,6 +557,8 @@ function applyResult(previous, action, request, response, names) {
 
   const isNewTurn = state.turn !== previous.turn;
   if (isNewTurn) extendTrail(state);
+  if (isNewTurn) state.usedThisTurn = {};
+  else if (isExecuted && used?.type === 'skill') state.usedThisTurn[used.id] = (state.usedThisTurn[used.id] ?? 0) + 1;
   const isResolved = ({ pos }) => cancelled.has(pos) || fired.has(pos);
   const pending = state.omens
     .filter((omen) => !isResolved(omen))

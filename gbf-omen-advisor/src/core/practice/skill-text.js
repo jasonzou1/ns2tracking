@@ -5,12 +5,14 @@
  * 认不出的句子放进「没模拟」，不会悄悄丢掉。
  */
 import {
+  chainGaugeIn,
   chargeIn,
   clausesOf,
   countDispels,
   countHits,
   defensesIn,
   isPlain,
+  mentionsCaRepeat,
   mentionsExtraAttack,
   mentionsHeal,
   mentionsInstantCa,
@@ -103,7 +105,6 @@ const TYPICAL_LEVELS = 10;
 const CLEANSE = /弱体(?:効果|效果)?(?:を)?(全て|すべて|全部|所有|全|\d+)?[^/]{0,3}(?:回復|解除|消去)|(?:清除|消除|解除|治[疗愈])[^/\d]{0,8}?(全部|所有|\d+)[^/\d]{0,4}(?:弱体|弱化|减益|DEBUFF)|(?:清除|消除|解除|治[疗愈])[^/]{0,8}(?:弱体|弱化|减益|DEBUFF)|\b(?:remov|clear|cleans)\w*[^/]{0,12}?(all|\d+)?\s*debuffs?\b/i;
 const RECAST_NOW = /(?:アビリティ|技能)[^/]*(?:即時使用可能|即使用可|立[即刻]可(?:以)?使用|冷却[^/]*(?:重置|清零))|\bskill(?:s)? (?:cooldown )?(?:reset|ready)/i;
 const RECAST_CUT = /(?:再使用間隔|使用間隔|冷却|CD)[^/]{0,6}?(\d+)\s*(?:ターン|回合|T)[^/]{0,4}(?:短縮|缩短|減|减)|(?:短縮|缩短|减少)[^/]{0,6}(?:冷却|CD|间隔)[^/\d]{0,4}(\d+)|\bcooldowns? (?:cut|reduced?)(?: by)? (\d+)/i;
-const GAUGE = /(?:フェイタルチェイン|チェイン)ゲージ[^/]*?(\d+)?%?|FC(?:槽|ゲージ)[^/]*?(\d+)?%|\bfated chain gauge[^/]*?(\d+)?%/i;
 const CT_DOWN = /チャージターン(?:を)?(\d)?[^/]{0,4}(?:減|消)|(?:減少|减少)[^/]{0,4}(?:充能|CT)(\d)?/i;
 const TURNS = /(\d+)(?:\.\d+)?\s*(?:ターン|回合|T(?![A-Za-z])|turns?\b)/i;
 const SECONDS = /(\d+)\s*(?:秒|s\b|sec)/i;
@@ -233,12 +234,13 @@ function onAllies(clause, target) {
   }
   if (cleanse) effects.push({ type: 'cleanse', target, count: countOf(cleanse) });
   if (mentionsInstantCa(clause)) effects.push({ type: 'status', status: 'caReady', target });
+  if (mentionsCaRepeat(clause)) effects.push({ type: 'status', status: 'caAgain', target });
   if (mentionsSureTa(clause)) effects.push({ type: 'status', status: 'sureTa', target, ...numbersIn(clause, 'sureTa') });
   if (RECAST_NOW.test(clause)) effects.push({ type: 'recast', target, amount: -ALL });
   const cut = RECAST_CUT.exec(clause);
   if (cut) effects.push({ type: 'recast', target, amount: -Number(firstOf(cut)) });
-  const gauge = GAUGE.exec(clause);
-  if (gauge) effects.push({ type: 'gauge', amount: Number(firstOf(gauge) ?? 10) });
+  const gauge = chainGaugeIn(clause);
+  if (gauge > 0) effects.push({ type: 'gauge', amount: gauge });
   // 「必ずトリプルアタック」已经认出来了，不要再当成三连率。
   return effects.length > 0 ? effects : buffsIn(clause, target);
 }
@@ -263,19 +265,25 @@ function effectsIn(clause, side, { target, among }) {
   return side !== 'enemy' || defensesIn(clause).length > 0 ? limited(onAllies(clause, target)) : [];
 }
 
-/** 逐句读，认不出的写成「没模拟」。 */
+/** 逐句读，认不出的和条件说不准的写成「没模拟」。 */
 function readClauses(rawText, iconType) {
   const effects = [];
+  const skipped = new Set();
   let repeat = 1;
   let aim = { target: 'self' };
-  for (const { clause, side, mentioned } of clausesOf(rawText, iconType)) {
+  for (const { clause, side, mentioned, holds, note } of clausesOf(rawText, iconType)) {
     if (EMPTY.test(clause)) continue;
+    if (!holds) {
+      skipped.add(note);
+      continue;
+    }
     if (mentioned && mentioned !== 'enemy') aim = aimOf(clause, side);
     repeat = Math.max(repeat, repeatIn(clause));
     const found = effectsIn(clause, side, aim);
     effects.push(...(found.length > 0 || repeatIn(clause) > 1 ? found : [{ type: 'note', text: clause.trim() }]));
   }
-  return effects.map((effect) => (effect.type === 'damage' ? { ...effect, hits: effect.hits * repeat } : effect));
+  const played = effects.map((effect) => (effect.type === 'damage' ? { ...effect, hits: effect.hits * repeat } : effect));
+  return [...played, ...[...skipped].map((text) => ({ type: 'note', text }))];
 }
 
 /**

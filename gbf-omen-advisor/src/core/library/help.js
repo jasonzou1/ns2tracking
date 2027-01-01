@@ -1,5 +1,5 @@
 /**
- * 技能对攻击阶段的帮助：涨多少奥义槽、谁必定三连击、谁马上能放奥义、谁多打几轮。
+ * 技能对攻击阶段的帮助：涨多少奥义槽、谁必定三连击、谁马上能放奥义、谁的奥义会再发动一次、谁多打几轮。
  * 格式和 ../skill-parser.js 从日文说明里读出来的一样，计算器两边都能用。
  */
 
@@ -13,7 +13,7 @@ const unconditional = (effects) => effects.flatMap((effect) => (effect.type !== 
 
 /**
  * @param {object[]} effects 读好的效果
- * @returns {Pick<import('../skill-parser.js').SkillEffect, 'charge'|'ta'|'instantCa'|'multiAttack'>}
+ * @returns {Pick<import('../skill-parser.js').SkillEffect, 'charge'|'ta'|'instantCa'|'caRepeat'|'multiAttack'>}
  */
 export function helpOf(effects) {
   const sure = unconditional(effects);
@@ -35,6 +35,7 @@ export function helpOf(effects) {
     charge,
     ta: reachOf('sureTa'),
     instantCa: reachOf('caReady'),
+    caRepeat: reachOf('caAgain'),
     multiAttack: thrice ? { reach: thrice, count: 3 } : twice ? { reach: twice, count: 2 } : null,
   };
 }

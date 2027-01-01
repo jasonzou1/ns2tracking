@@ -92,6 +92,10 @@ export function abilities(recasts = {}) {
   };
 }
 
+const SKILLS = Object.values(abilities()).flatMap(({ list }) => Object.values(list).flat());
+/** 插件里认技能用的编号加名字，例如 `101:五連斬`。 */
+export const skillId = (id) => `${id}:${SKILLS.find((raw) => raw['ability-id'] === String(id))['ability-name']}`;
+
 export function startResponse(overrides = {}) {
   return {
     raid_id: 90001,

@@ -32,6 +32,7 @@ const DUMMY_DEFENSE = 10;
  * @property {{self: number, party: number}} charge
  * @property {import('../skill-parser.js').Reach|null} ta
  * @property {import('../skill-parser.js').Reach|null} instantCa
+ * @property {import('../skill-parser.js').Reach|null} [caRepeat] 下一次奥义再发动一次
  * @property {{reach: import('../skill-parser.js').Reach, count: number}|null} [multiAttack]
  * @property {(import('./strikes.js').Potency & {hits: number})|null} potency 倍率、上限、打几下；不知道的是 null
  * @property {number} damage 不知道倍率时用这个数：实战里的平均伤害

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { FATAL_CHAIN_KEY, isFatalChainReady, isReady, isSkillReady, projectState, readySummons, reduceBattle } from '../src/core/battle-state.js';
 import { measure } from '../src/core/contribution.js';
-import { abilities, attack, abilityResponse, bossTurn, hit, member, omen, startResponse } from './fixtures.js';
+import { abilities, abilityResponse, attack, bossTurn, hit, member, omen, skillId, startResponse } from './fixtures.js';
 
 const start = (overrides) => reduceBattle(null, { endpoint: 'start', request: null, response: startResponse(overrides) });
 const useSkill = (state, id, scenario, status) =>
@@ -43,11 +43,11 @@ describe('战斗状态', () => {
     const { state } = start({ special_skill_indicate: [omen(['敵に30回ダメージ'])] });
     const scenario = [{ cmd: 'damage', to: 'boss', list: Array.from({ length: 5 }, () => hit(1, { hp: 599_000_000 })) }];
     const { state: after, outcome } = useSkill(state, 101, scenario, { recasts: { 101: 5 } });
-    assert.equal(after.skills.find(({ id }) => id === '101').recast, 5);
+    assert.equal(after.skills.find(({ abilityId }) => abilityId === '101').recast, 5);
     assert.equal(after.bosses[0].hp, 599_000_000);
     assert.equal(hits(after.omens[0].sinceShown), 5);
     assert.equal(after.omens[0].sinceShown.skillUse.total, 1);
-    assert.equal(outcome.used.id, '101');
+    assert.equal(outcome.used.id, skillId(101));
     assert.equal(hits(state.omens[0].sinceShown), 0, '不修改旧状态');
   });
 
@@ -138,6 +138,15 @@ describe('战斗状态', () => {
     assert.deepEqual(counts(reloaded), [2, 3, 1, 1], '刷新页面后还记得是几次');
     assert.deepEqual(counts(projectState(strong, 1)), [1, 1, 1, 1], '只管这一回合');
     assert.deepEqual(counts(attackWith(strong, [bossTurn, has(0), has(1), has(2)], { turn: 6 }).state), [1, 1, 1, 1]);
+  });
+
+  it('记下这回合每个技能用过几次，刷新页面不丢，到下一回合清空', () => {
+    const strike = [{ cmd: 'damage', to: 'boss', list: [hit(1)] }];
+    const [once, twice, refused] = [[101, strike], [101, strike], [102, []]].reduce((states, [id, scenario]) => [...states, useSkill(states.at(-1) ?? start().state, id, scenario).state], []);
+    assert.deepEqual([once, twice, refused].map(({ usedThisTurn }) => usedThisTurn), [1, 2, 2].map((times) => ({ [skillId(101)]: times })), '没成功的不算');
+    const reloaded = reduceBattle(refused, { endpoint: 'start', request: null, response: startResponse() }).state;
+    assert.deepEqual(reloaded.usedThisTurn, { [skillId(101)]: 2 });
+    assert.deepEqual(attackWith(reloaded, [attack(0, 1)], { turn: 6 }).state.usedThisTurn, {});
   });
 
   it('奥义开关与防御按玩家的操作更新', () => {
@@ -283,7 +292,7 @@ describe('这场战斗的经过', () => {
 
 describe('推算之后的局面', () => {
   const { state } = start({ summon_enable: 0, chain_burst_gauge: 100 });
-  const recastOf = ({ skills }, wanted) => skills.find(({ id }) => id === wanted).recast;
+  const recastOf = ({ skills }, wanted) => skills.find(({ abilityId }) => abilityId === wanted).recast;
 
   it('CD 按回合减少，召唤次数恢复', () => {
     const cooling = { ...state, skills: state.skills.map((skill) => ({ ...skill, recast: 3 })) };
@@ -327,7 +336,7 @@ describe('可用判断', () => {
       },
       formation: ['0', '1', '2'],
     });
-    const ready = state.skills.filter((skill) => isSkillReady(state, skill)).map(({ id }) => id);
+    const ready = state.skills.filter((skill) => isSkillReady(state, skill)).map(({ abilityId }) => abilityId);
     assert.deepEqual(ready, ['102', '103', '301', '302']);
   });
 
@@ -337,7 +346,7 @@ describe('可用判断', () => {
     ability[1].list[1] = [{ ...locked, requirement_result_flag: false }];
     ability[1].list[2] = [{ ...ability[1].list[2][0], requirement_result_flag: true }];
     const { state } = start({ ability });
-    const readyOf = (wanted) => isSkillReady(state, state.skills.find(({ id }) => id === wanted));
+    const readyOf = (wanted) => isSkillReady(state, state.skills.find(({ abilityId }) => abilityId === wanted));
     assert.deepEqual(['101', '102', '103'].map(readyOf), [false, true, true]);
   });
 

@@ -13,6 +13,7 @@ function renderStep(step) {
     {},
     step.slot && skillIcon(step.iconType, String(step.slot)),
     h('strong', {}, step.name),
+    step.times > 1 && h('span', { className: 'times' }, `用 ${step.times} 次`),
     step.actor && h('span', { className: 'actor' }, step.actor),
     step.gains.length > 0 && h('span', { className: 'gains' }, step.gains.join(' · ')),
     step.guessed && h('span', { className: 'guessed', title: '还没有实战记录，按说明文字估计' }, '估'),

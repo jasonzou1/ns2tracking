@@ -4,8 +4,8 @@ import { reduceBattle } from '../src/core/battle-state.js';
 import { createContribution } from '../src/core/contribution.js';
 import { createLearned, learn } from '../src/core/learner.js';
 import { evaluateOmen } from '../src/core/progress.js';
-import { CA_TOGGLE_COST, evaluatePlan, isSatisfied, previewActions, sketch, solve, solveProblem } from '../src/core/solver.js';
-import { abilities, abilityResponse, attack, hit, member, omen, startResponse } from './fixtures.js';
+import { CA_TOGGLE_COST, evaluatePlan, isSatisfied, previewActions, REPEAT_COST, sketch, solve, solveProblem } from '../src/core/solver.js';
+import { abilities, abilityResponse, attack, hit, member, omen, skill, skillId, startResponse } from './fixtures.js';
 
 const party = (charges) => ({
   param: ['剣士', '術士', '歌姫', '盾騎士'].map((name, i) => member(name, { recast: String(charges[i]), leader: i === 0 ? 1 : 0 })),
@@ -89,8 +89,8 @@ describe('求解器', () => {
 
   it('「保留」的技能只在非用不可时才动用', () => {
     const texts = ['敵の強化効果を1つ消去'];
-    assert.deepEqual(skillsOf(solveFor(texts, { preferences: { 203: 'avoid' } })), ['203']);
-    const hits = solveFor(['敵に9回ダメージを与える'], { preferences: { 101: 'avoid' } });
+    assert.deepEqual(skillsOf(solveFor(texts, { preferences: { [skillId(203)]: 'avoid' } })), ['203']);
+    const hits = solveFor(['敵に9回ダメージを与える'], { preferences: { [skillId(101)]: 'avoid' } });
     assert.deepEqual(skillsOf(hits), ['102']);
   });
 
@@ -107,7 +107,7 @@ describe('求解器', () => {
 
   it('驱散技能在敌人没有强化时用过，不会因此被当成不能驱散', () => {
     const learned = createLearned();
-    learned.skills['203'] = { at: 1, samples: [createContribution()] };
+    learned.skills[skillId(203)] = { at: 1, samples: [createContribution()] };
     const solution = solveFor(['敵の強化効果を1つ消去'], { learned });
     assert.deepEqual([solution.verdict, skillsOf(solution)], ['safe', ['203']]);
   });
@@ -189,6 +189,55 @@ describe('粗算', () => {
   });
 });
 
+describe('带条件的技能', () => {
+  const NAMES = { 69616: { name: '成就の慧矢' }, '7837_7': { name: '霊符' }, 3332: { name: '神気煥発' } };
+  /** 一个人，带一个技能和几个状态；别的手段都没有。 */
+  const alone = (text, statuses, { iconType = 1, chainGauge = 30, more = [], ...settings } = {}) =>
+    prepare([settings.need ?? '敵の強化効果を1つ消去'], {
+      player: { param: [member('剣士', { leader: 1, condition: { buff: statuses.map((status) => ({ status })), debuff: [] } })] },
+      formation: ['0'],
+      ability: { 1: { pos: 0, list: { 1: skill(101, '五連斬', text, iconType), ...Object.fromEntries(more.map((ability, i) => [i + 2, ability])) } } },
+      summon_enable: 0,
+      chain_burst_gauge: chainGauge,
+      options: { statusNames: NAMES, ...settings.options },
+      ...settings,
+    });
+  const planFor = ({ context, omens }) => solve(context, omens).plan?.keys ?? null;
+
+  it('一回合能用两次的，一次不够就用两次；这回合用过一次的只剩一次', () => {
+    const text = '敵の強化効果を1つ無効化◆成就の慧矢が6の時、1ターンに連続2回まで使用可能';
+    const need = '敵の強化効果を2つ消去';
+    const twice = ['skill:101', 'skill:101'];
+    assert.deepEqual(planFor(alone(text, ['69616'], { iconType: 4, need })), twice);
+    assert.deepEqual(planFor(alone(text, ['69616'], { iconType: 4 })), ['skill:101'], '一次就够的不多用');
+    assert.equal(planFor(alone(text, [], { iconType: 4, need })), null);
+    const { context, omens } = alone(text, ['69616'], { iconType: 4, need });
+    const state = { ...context.state, usedThisTurn: { [skillId(101)]: 1 } };
+    assert.equal(planFor({ context: { ...context, state }, omens }), null);
+  });
+
+  it('消费层数就能再用的，层数够几次就能用几次', () => {
+    const text = '敵の強化効果を1つ無効化◆霊符を3消費してこのアビリティが再度使用可能になる';
+    const plan = (need) => planFor(alone(text, ['7837_7'], { iconType: 4, need: `敵の強化効果を${need}つ消去` }));
+    assert.deepEqual([plan(3)?.length, plan(4)], [3, null], '7 层够再用两次');
+  });
+
+  it('FC 槽不够时，先用补槽的技能', () => {
+    const text = '味方全体に被ダメージ無効(1回)/フェイタルチェインゲージUP(100%)';
+    const need = 'フェイタルチェインを1回発動';
+    assert.deepEqual(planFor(alone(text, [], { iconType: 3, need }))?.toSorted(), ['fatalChain', 'skill:101']);
+    assert.deepEqual(planFor(alone(text, [], { iconType: 3, need, chainGauge: 100 })), ['fatalChain'], '槽够了就不用');
+    assert.equal(planFor(alone('味方全体に被ダメージ無効(1回)', [], { iconType: 3, need })), null);
+  });
+
+  it('条件不满足、不会追加普攻时，以前记录里的普攻不算', () => {
+    const text = '敵に3回光属性ダメージ◆神気煥発効果中、ターン経過無しで通常攻撃を実行';
+    const learned = learnFrom(['ability_result', { ability_id: '101' }, [{ cmd: 'damage', to: 'boss', list: [hit(1_000_000)] }, attack(0, 1, 1, 400_000)]]);
+    const damage = (statuses) => previewActions(alone(text, statuses, { learned }).context, ['skill:101'])[0].damage;
+    assert.deepEqual([damage([]), damage(['3332'])], [1_000_000, 1_400_000]);
+  });
+});
+
 /* ---------- 与穷举对照 ---------- */
 
 /** 可复现的伪随机数。 */
@@ -206,18 +255,24 @@ function randomProblem(random) {
   const maybe = (options) => options[random(options.length)];
   const candidates = Array.from({ length: 3 + random(6) }, (_, i) => ({
     key: `c${i}`,
-    type: random(4) === 0 ? 'summon' : 'skill',
+    type: maybe(['summon', 'skill', 'skill', 'skill']),
     pos: random(4),
     cost: 0.5 + random(40) / 10,
     gain: random(4) === 0 ? vector(1) : vector(6),
+    uses: 1,
     effect: {
       charge: { self: maybe([0, 0, 30]), party: maybe([0, 0, 0, 10]) },
+      chainGauge: maybe([0, 0, 0, 0, 50, 100]),
       instantCa: maybe([null, null, null, 'self']),
+      caRepeat: maybe([null, null, null, null, 'self', 'others']),
       ta: maybe([null, null, null, 'self', 'party', 'others', 'leader']),
       extraAttack: maybe([null, null, null, null, 'self', 'party']),
       multiAttack: maybe([null, null, null, null, { reach: 'self', count: 2 }, { reach: 'others', count: 2 }, { reach: 'party', count: 3 }]),
     },
   }));
+  for (const candidate of candidates) if (candidate.type === 'skill') candidate.uses = maybe([1, 1, 1, 1, 1, 2, 3]);
+  // 有的题里 FC 槽要先补上才能用。
+  if (random(3) === 0) Object.assign(candidates[0], { type: 'fatalChain', uses: 1, needsGauge: maybe([0, 40, 100]) });
   const members = Array.from({ length: 1 + random(4) }, (_, pos) => ({
     pos,
     isLeader: pos === 0,
@@ -245,15 +300,24 @@ function randomProblem(random) {
   };
 }
 
+/** 每个行动用 0 次到最多次，全部组合一遍。 */
+function everyChoice([first, ...others]) {
+  if (!first) return [[]];
+  const rest = everyChoice(others);
+  return Array.from({ length: first.uses + 1 }, (_, times) => new Array(times).fill(first)).flatMap((copies) => rest.map((more) => [...copies, ...more]));
+}
+
 function cheapestByBruteForce(problem, caOnNow) {
   let best = Infinity;
-  for (let mask = 0; mask < 1 << problem.candidates.length; mask += 1) {
-    const chosen = problem.candidates.filter((_, i) => mask & (1 << i));
+  for (const chosen of everyChoice(problem.candidates)) {
     if (chosen.filter(({ type }) => type === 'summon').length > 1) continue;
+    const { needsGauge = 0 } = chosen.find(({ type }) => type === 'fatalChain') ?? {};
+    if (chosen.reduce((sum, { effect }) => sum + effect.chainGauge, 0) < needsGauge) continue;
+    const different = new Set(chosen);
+    const direct = [...different].reduce((sum, { cost }) => sum + cost, 0) + (chosen.length - different.size) * REPEAT_COST;
     for (const caOn of [true, false]) {
-      const cost = chosen.reduce((sum, candidate) => sum + candidate.cost, 0) + (caOn === caOnNow ? 0 : CA_TOGGLE_COST);
-      const { total } = evaluatePlan(problem, { keys: chosen.map(({ key }) => key), caOn });
-      if (cost < best && isSatisfied(problem, total)) best = cost;
+      const cost = direct + (caOn === caOnNow ? 0 : CA_TOGGLE_COST);
+      if (cost < best && isSatisfied(problem, evaluatePlan(problem, { keys: chosen.map(({ key }) => key), caOn }).total)) best = cost;
     }
   }
   return best;

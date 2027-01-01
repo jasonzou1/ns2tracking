@@ -235,7 +235,7 @@ export function decide(context, omens, ahead) {
 
   const isSurvivable = targets.every(({ threat }) => threat.outcome === 'safe' || threat.outcome === 'guard');
   const limit = isSurvivable || !isKey(level) ? budget : Infinity;
-  const priceOf = ({ keys, cost }) => cost - SAVING_COST * keys.filter((key) => saving.has(key)).length;
+  const priceOf = ({ keys, cost }) => cost - SAVING_COST * [...new Set(keys)].filter((key) => saving.has(key)).length;
   const isAffordable = ({ plan }, most = limit) => Boolean(plan) && priceOf(plan) <= most;
 
   // 能不动用留给后面的东西最好；不行先放开奥义，最后才放开技能。

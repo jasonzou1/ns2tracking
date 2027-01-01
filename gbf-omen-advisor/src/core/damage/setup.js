@@ -84,8 +84,8 @@ function potencyOf(book, key, hits, { potencies, inferred }, listed) {
 }
 
 function toTeamSkill({ id, name, text, iconType, recastMax }, listed, known) {
-  const { charge, ta, instantCa, multiAttack, hits } = parseSkill(text, iconType);
-  const skill = { id, name, recastMax, charge, ta, instantCa, multiAttack, damage: 0 };
+  const { charge, ta, instantCa, caRepeat, multiAttack, hits } = parseSkill(text, iconType);
+  const skill = { id, name, recastMax, charge, ta, instantCa, caRepeat, multiAttack, damage: 0 };
   const strength = potencyOf('skills', id, Math.max(1, hits), known, listed?.potency);
   if (strength.basis !== 'typical') return { ...skill, ...strength };
   const samples = known.learned.skills[id]?.samples ?? [];
@@ -110,8 +110,8 @@ function listedAs(id, character, { library, matches = {} }) {
 }
 
 /** 资料库里的技能，没带进过战斗的角色用它。 */
-function toListedSkill({ name, potency, recastMax, charge, ta, instantCa, multiAttack }, id, known) {
-  const skill = { id, name, recastMax, charge, ta, instantCa, multiAttack, damage: 0 };
+function toListedSkill({ name, potency, recastMax, charge, ta, instantCa, caRepeat, multiAttack }, id, known) {
+  const skill = { id, name, recastMax, charge, ta, instantCa, caRepeat, multiAttack, damage: 0 };
   return potency ? { ...skill, ...potencyOf('skills', id, potency.hits, known, potency) } : { ...skill, potency: null, basis: 'none', found: null };
 }
 
