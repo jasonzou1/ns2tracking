@@ -24,6 +24,7 @@
 ### 只写了「没模拟」，想做成真的生效
 
 - 伤害随层数增加：Manamel (Halloween) 1 技能、Europa (Summer) 奥义。
+- 敌人身上某个状态到了几级时，普攻附带的伤害。Percival (Grand) 灼伤 7 级以上的 1000% 伤害就是这种，没有它伤害会偏低很多。
 - 形态切换：Narmaya、Dorothy and Claudia（含泳装）、Yuisis、Threo、Romeo。
 - 随形态、次数变化的技能：Robomi、Tsubasa、Vira (风)、Feower。
 - 「消耗全部某某」没写数量：Erika、Fraux、Percival (Grand)、Lecia (水)、Beatrix (土)、Kyojuro。
