@@ -37,7 +37,7 @@ npm test
 | 想改什么 | 改哪里 |
 | --- | --- |
 | Boss 的预兆、应对、译名 | `src/data/bosses/`，写法见 `src/data/notation.js` 开头的说明。测试会检查每一条的格式，并确认它在对应的局面里认得出来 |
-| 敌人的防御值 | `src/data/boss-defense.js` |
+| 敌人的防御值、单次伤害封顶 | `src/data/boss-defense.js`、`src/data/boss-ceiling.js` |
 | 角色、武器、召唤石、武器技能的数值 | 不要手改 `src/data/wiki/` 里的文件，重新生成，见下面 |
 | 武器技能各档叫什么、怎么叠加 | `src/core/damage/skill-kinds.js` |
 | 角色的日文名 | `src/data/japanese-names.js` |
