@@ -1,6 +1,6 @@
 /**
  * 导入游戏图片的卡片，侧边栏和练习场共用，样式在 import-card.css。
- * 图片从玩家自己选的缓存文件夹里读，不联网。
+ * 图片从玩家自己选的缓存文件夹里读，不联网；缺的要不要向服务器要，是最下面的开关。
  */
 import { cacheFolderOf, describeProgress, describeResult } from '../core/cache/guide.js';
 import { IMAGE_LABELS } from '../core/cache/image-key.js';
@@ -60,10 +60,29 @@ const renderHelp = (where) =>
   h(
     'ul',
     { className: 'import-help' },
+    h(
+      'li',
+      {},
+      h('strong', {}, '缺很多图：'),
+      `缓存里只有看过的图，而且所有网站合用${where ? `，最多约 ${where.most}` : ''}，满了就删旧的。每次导入会累加，玩一阵再导入一次，会慢慢变全。`,
+      where?.larger && ['想让浏览器多留一些：右键它的快捷方式，选「属性」，在「目标」最后加一个空格和下面这段；完全关掉浏览器，再从这个快捷方式打开。最多会占 2 GB 硬盘。', copyable(where.larger, '复制', 'import-larger')],
+    ),
     where &&
       h('li', {}, h('strong', {}, '文件被占用：'), `先复制下面这行，再关掉浏览器，${where.run}。跑完打开浏览器，在这里选「下载」里的 gbf-cache。`, copyable(where.command, '复制命令', 'import-command')),
     h('li', {}, h('strong', {}, '不在那个位置：'), '浏览器里有几个用户的话，「Default」可能是「Profile 1」「Profile 2」。在地址栏打开 chrome://version，看「个人资料路径」最后一截是什么，把位置里的「Default」换成它。'),
     h('li', {}, h('strong', {}, '图片已经另外存好了：'), '普通的图片文件夹也可以，只要文件名是游戏的编号，例如 3040036000_01.jpg。'),
+  );
+
+/* ---------- 缺的图 ---------- */
+
+/** 打开之前要说清楚会发生什么。 */
+const serverSwitch = (pictures) =>
+  h(
+    'div',
+    { className: 'import-server' },
+    h('label', {}, h('input', { type: 'checkbox', checked: pictures.isOnDemand, dataset: { focusKey: 'import-server' }, onchange: ({ target }) => pictures.turnOnDemand(target.checked) }), '缺的图向游戏的图片服务器要'),
+    detail('本机没有的图，看到哪张要哪张。这是插件唯一会联网的地方：服务器看得到你的 IP 和要了哪张图，也看得出不是游戏页面要的；账号和战斗资料不会发出去。Tarou 也是这样取图的，但是没有人能保证完全没事，介意的话不要打开。'),
+    detail('这样来的图不存进图片库，把卡片存成图片的时候也画不进去。'),
   );
 
 /* ---------- 卡片 ---------- */
@@ -144,6 +163,7 @@ export function createImportCard(pictures, onChange) {
       zone,
       line,
       foldable(sections, 'help', '读不出来、找不到图？', renderHelp(where)),
+      serverSwitch(pictures),
       total > 0 && foldable(sections, 'counts', '都有哪些', facts(counts.map(([kind, count]) => [LABELS[kind] ?? kind, count])), controls(riskyButton('清空图片', 'import-clear', clear))),
       note('图片的版权属于游戏公司，只存在这台电脑上，请不要传给别人。'),
     );

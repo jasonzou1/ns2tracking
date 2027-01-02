@@ -12,12 +12,12 @@
  * @typedef {{name: string, picture: Picture|null}} Person
  */
 
-/** 皮肤的编号写成 `skin/3710178000_01_s1`，文件名里没有前面那截。 */
-const clean = (name) => String(name ?? '').replace(/^skin\//, '');
+/** 皮肤的编号写成 `skin/3710178000_01_s1`，别的都是数字开头。 */
+const IS_NUMBERED = /^(?:skin\/)?\d/;
 
 /** 一个编号都没有时是 null。 @returns {Picture|null} */
 function pictureOf(kind, names, or = null) {
-  const known = [...new Set(names.map(clean).filter((name) => /^\d/.test(name)))];
+  const known = [...new Set(names.map((name) => String(name ?? '')).filter((name) => IS_NUMBERED.test(name)))];
   if (known.length === 0) return or;
   return { kind, names: known, ...(or && { or }) };
 }
@@ -44,7 +44,7 @@ export const bossPicture = ({ images = [], image, questId }) => pictureOf('enemy
 /** @param {string} [icon] 图标的编号，例如 `2516_3` */
 export const skillPicture = (icon) => pictureOf('ability', [icon]);
 /** 编号后面的数字是层数或级别。没有这一级的图时用不分级的，不拿别的级别代替。编号里的横线在文件名里没有。 @param {string} id */
-export const statusPicture = (id) => pictureOf('status', [id, id.replaceAll('-', ''), id.split(/[_-]/)[0]]);
+export const statusPicture = (id) => pictureOf('status', [id.replaceAll('-', ''), id.split(/[_-]/)[0]]);
 /** 职业图标。 @param {string|number|null} id */
 export const jobPicture = (id) => pictureOf('job', [id]);
 

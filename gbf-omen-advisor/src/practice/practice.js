@@ -11,7 +11,7 @@ import { hideTip, openTips } from './tooltip.js';
 const holder = document.getElementById('screen');
 let shown = null;
 
-const app = await openPractice(() => shown?.screen.refresh());
+const app = await openPractice(() => shown && refresh());
 openTips();
 
 const start = () => {
@@ -34,6 +34,12 @@ function show(id) {
   shown = TABS.find((tab) => tab.id === id);
   buttons.forEach((button, i) => (button.ariaCurrent = String(TABS[i] === shown)));
   holder.replaceChildren(shown.screen.root);
+  refresh();
+}
+
+function refresh() {
+  // 打开了向服务器要图的开关，就不能说完全不联网。
+  document.querySelector('.offline').textContent = app.pictures.isOnDemand ? '全部在本机运算，缺的图向游戏的图片服务器要' : '全部在本机运算，不连游戏服务器';
   shown.screen.refresh();
 }
 

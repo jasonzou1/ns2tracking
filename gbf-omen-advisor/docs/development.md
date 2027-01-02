@@ -22,11 +22,17 @@ npm test
 
 ## 图片
 
-插件不下载图片。玩家选中浏览器的缓存文件夹，`src/core/cache/` 认出几种缓存的格式，挑出用得到的图，`src/images/` 存进 IndexedDB。侧边栏和练习场共用这一份，一边导入了，另一边马上会更新。
+玩家选中浏览器的缓存文件夹，`src/core/cache/` 认出几种缓存的格式，挑出用得到的图，`src/images/` 存进 IndexedDB。侧边栏和练习场共用这一份，一边导入了，另一边马上会更新。
 
 `src/core/` 里的页面内容只说「这是什么种类、可能是哪几个编号」（`pictures.js`），有没有这张图、怎么显示由 `src/panel/game-image.js` 管。一张都没有时，页面和只有文字时完全一样，所以新加内容不用另外处理没有图片的情况。
 
 网页上的 `<img>` 用不了游戏页面的缓存：浏览器按网站把缓存分开，扩展里写游戏的图片地址会重新下载一遍，所以走的是导入这条路。
+
+缺的图可以向游戏的图片服务器要，这是整个插件唯一会联网的地方，要守住几条：
+
+- 只有 `src/images/server.js` 里写着地址，清单的安全策略也只放行它，而且只能当图片显示（`connect-src` 仍然是 `'none'`）。`test/read-only.test.js` 守着这几条。
+- 开关存在 `chrome.storage.local` 的 `pictures` 里，默认关着；关着的时候一个请求都不会有。
+- 本机有的不去要，快要看到的才去要，要不到的这次就不再要。每种图在服务器上的位置见 `image-key.js` 的 `pathOf` 和 `on-server.js`。
 
 ## 版面
 
@@ -92,11 +98,11 @@ src/core/record/           战斗记录：每回合做了什么、每个人打�
 src/core/practice/         练习场：资料格式、编队、提示、文字说明
 src/core/practice/battle/  练习场的战斗引擎：给它编队和种子，一条指令得出下一个战况
 src/core/pictures.js       每样东西该用游戏里的哪张图
-src/core/cache/            从浏览器的缓存文件里找游戏图片，guide.js 是给玩家看的导入说明
+src/core/cache/            从浏览器的缓存文件里找游戏图片，guide.js 是给玩家看的导入说明，on-server.js 说缺的图在服务器上是哪张
 src/data/bosses/           各 Boss 的攻略
 src/data/wiki/             角色、武器、召唤石的资料，整理自 gbf.wiki
 src/data/                  防御值、武器技能、神器技能、日文名等
-src/images/                导入的图片：存取，和导入用的卡片（侧边栏、练习场共用）
+src/images/                图片：存取、向服务器要，和导入用的卡片（侧边栏、练习场共用）
 src/panel/                 侧边栏：panel.js 是入口，render-*.js 是这回合怎么打
 src/panel/game-image.js    显示图片，没有时用字代替
 src/panel/columns.js       拉宽之后分栏

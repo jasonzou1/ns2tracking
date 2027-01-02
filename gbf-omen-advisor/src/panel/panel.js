@@ -5,7 +5,7 @@ import { openCalculator, redrawCalculator } from './calculator/index.js';
 import { completePages } from '../core/pages/index.js';
 import { textSizeOf } from '../core/pages/display.js';
 import { h } from './dom.js';
-import { loadPictures } from './game-image.js';
+import { isOnDemand, loadPictures } from './game-image.js';
 import { openNoticeBar } from './notice-bar.js';
 import { artifacts } from './pages/artifacts.js';
 import { battle } from './pages/battle.js';
@@ -33,7 +33,10 @@ showSize(await chrome.storage.local.get('display'));
 /* ---------- 切换页面 ---------- */
 
 const host = createHost(pageRoot, { send, open: (id) => open(TABS.find((tab) => tab.id === id)) });
-await loadPictures(() => (host.refresh(), redrawCalculator()));
+/** 打开了向服务器要图的开关，就不能说什么都不发送。 */
+const showPromise = () => (document.querySelector('footer').textContent = `只读取游戏发来的数据，不替你操作，${isOnDemand() ? '除了向图片服务器要缺的图，' : '也'}不向游戏发送任何东西。`);
+await loadPictures(() => (showPromise(), host.refresh(), redrawCalculator()));
+showPromise();
 
 /** 没有写 `page` 的，自己管自己的显示。 */
 const TABS = [

@@ -11,21 +11,31 @@ const BROWSERS = {
   Chromium: { windows: 'Chromium', mac: 'Chromium', linux: 'chromium' },
 };
 
-/** 每种系统：缓存在哪，怎么在选文件夹的窗口里填进去，怎么复制一份出来。 */
+/** 让浏览器的缓存放得更多的启动参数，这是它认得的最大值，约 2 GB。 */
+const LARGER = '--disk-cache-size=2147483647';
+
+/**
+ * 每种系统：缓存在哪，怎么在选文件夹的窗口里填进去，怎么复制一份出来；
+ * 缓存最多放多少，Windows 上太小，要教怎么放大。
+ */
 const SYSTEMS = {
   Windows: {
+    most: '320 MB',
+    larger: LARGER,
     folderOf: ({ windows }) => `%LOCALAPPDATA%\\${windows}\\User Data\\Default\\Cache\\Cache_Data`,
     paste: '粘贴到窗口最上面的地址栏，按回车，再点右下角的按钮',
     commandOf: ({ windows }) => `robocopy "%LOCALAPPDATA%\\${windows}\\User Data\\Default\\Cache\\Cache_Data" "%USERPROFILE%\\Downloads\\gbf-cache" /R:0 /W:0`,
     run: '按 Win + R，粘贴，按回车',
   },
   macOS: {
+    most: '1.25 GB',
     folderOf: ({ mac }) => `~/Library/Caches/${mac}/Default/Cache/Cache_Data`,
     paste: '按 ⌘ ⇧ G，粘贴，按回车，再点右下角的按钮',
     commandOf: ({ mac }) => `cp -R "$HOME/Library/Caches/${mac}/Default/Cache/Cache_Data" "$HOME/Downloads/gbf-cache"`,
     run: '打开「终端」，粘贴，按回车',
   },
   Linux: {
+    most: '1.25 GB',
     folderOf: ({ linux }) => `~/.cache/${linux}/Default/Cache/Cache_Data`,
     paste: '按 Ctrl + L，粘贴，按回车',
     commandOf: ({ linux }) => `cp -R "$HOME/.cache/${linux}/Default/Cache/Cache_Data" "$HOME/Downloads/gbf-cache"`,
@@ -38,15 +48,15 @@ const FAKE_BRAND = /not.*brand/i;
 
 /**
  * @param {{platform?: string, brands?: {brand: string}[]}} [agent] navigator.userAgentData
- * @returns {{folder: string, paste: string, command: string, run: string}|null} 不认得这个浏览器或者系统时是 null
+ * @returns {{folder: string, paste: string, command: string, run: string, most: string, larger?: string}|null} 不认得这个浏览器或者系统时是 null
  */
 export function cacheFolderOf({ platform = '', brands = [] } = {}) {
   const names = brands.map(({ brand }) => brand).filter((brand) => !FAKE_BRAND.test(brand));
   const name = names.find((brand) => brand !== 'Chromium') ?? names[0];
   if (!Object.hasOwn(SYSTEMS, platform) || !Object.hasOwn(BROWSERS, name ?? '')) return null;
-  const { folderOf, commandOf, paste, run } = SYSTEMS[platform];
+  const { folderOf, commandOf, ...rest } = SYSTEMS[platform];
   const browser = BROWSERS[name];
-  return { folder: folderOf(browser), paste, command: commandOf(browser), run };
+  return { ...rest, folder: folderOf(browser), command: commandOf(browser) };
 }
 
 /** @typedef {{seen: number, found: number, saved: number, broken: number}} Progress 看过几项、找到几张、新存了几张、几处读不出来 */

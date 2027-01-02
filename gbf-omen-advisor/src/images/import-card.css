@@ -57,3 +57,14 @@
 .import-zone.over {
   border-color: var(--gold, var(--accent));
 }
+
+.import-server {
+  margin-top: 12px;
+}
+
+.import-server > label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}

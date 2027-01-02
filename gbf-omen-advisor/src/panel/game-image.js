@@ -1,9 +1,9 @@
 /**
- * 侧边栏里的游戏图片：头像、技能图标、召唤石……都从玩家导入的浏览器缓存里取，不会从网上下载。
+ * 侧边栏里的游戏图片：头像、技能图标、召唤石……从玩家导入的浏览器缓存里取；缺的要不要向服务器要，看玩家的开关。
  *
  * 一张都找不到时什么也不加，版面和只有文字时一样；一组里只缺几张时用名字里的一个字占位，免得对不齐。
  */
-import { SQUARE } from '../core/cache/image-index.js';
+import { pickFrom, SQUARE } from '../core/cache/image-index.js';
 import { createImportCard } from '../images/import-card.js';
 import { openPictures } from '../images/pictures.js';
 import { card, h } from './dom.js';
@@ -47,10 +47,12 @@ export async function loadPictures(onChange) {
   isLate = true;
 }
 
+/** 缺的图向游戏的图片服务器要，玩家自己打开的。 */
+export const isOnDemand = () => store?.isOnDemand === true;
 /** 可以导入，但还一张都没有。 */
-export const lacksPictures = () => store?.index.isEmpty === true;
+export const lacksPictures = () => store?.index.isEmpty === true && !isOnDemand();
 
-const find = (picture, sizes = SQUARE) => (store && picture ? store.index.pick(picture, sizes) : null);
+const find = (picture, sizes = SQUARE) => (store && picture ? pickFrom(store.finder, picture, sizes) : null);
 
 /** 「天元·六色之理」取后半截的头一个字。 */
 const initialOf = (name) => [...name.split('·').at(-1)][0] ?? '?';

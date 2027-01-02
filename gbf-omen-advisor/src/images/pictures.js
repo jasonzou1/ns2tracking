@@ -1,10 +1,13 @@
 /**
- * 从玩家的浏览器缓存里导入的游戏图片：存进本机的数据库，要显示时再取出来。不会从网上下载任何图片。
+ * 从玩家的浏览器缓存里导入的游戏图片：存进本机的数据库，要显示时再取出来。
+ * 本机没有的，玩家打开了开关才向游戏的图片服务器要，见 server.js。
  */
 import { createImageIndex } from '../core/cache/image-index.js';
+import { withServer } from '../core/cache/on-server.js';
 import { findImages } from '../core/cache/read-cache.js';
 import { CUSTOM } from '../core/practice/faces.js';
 import { openDatabase } from './database.js';
+import { openServer } from './server.js';
 
 /** 一次写进去这么多张，太多会卡住页面。 */
 const BATCH = 50;
@@ -15,9 +18,9 @@ const CHANNEL = 'gbf-pictures';
 
 /** @typedef {{blob: Blob, quality: number}} Stored */
 
-/** @param {() => void} [onChange] 别的页导入或者删掉了图片 */
+/** @param {() => void} [onChange] 图片多了、少了，要重新显示 */
 export async function openPictures(onChange = () => {}) {
-  const { images: table } = await openDatabase();
+  const [{ images: table }, server] = await Promise.all([openDatabase(), openServer(onChange)]);
   let index = createImageIndex(await table.keys());
   /** 图片的键 → 显示用的地址 */
   const urls = new Map();
@@ -58,18 +61,27 @@ export async function openPictures(onChange = () => {}) {
   }
 
   return {
+    /** 导入过的。 */
     get index() {
       return index;
     },
+    /** 找一张图用它：缺的图会不会向服务器要，看开关。 @returns {import('../core/cache/image-index.js').Finder} */
+    get finder() {
+      return server.isOn ? withServer(index, server.missing) : index;
+    },
+    /** 缺的图向服务器要。 */
+    get isOnDemand() {
+      return server.isOn;
+    },
+    turnOnDemand: server.turn,
     /** 已经取出来过的马上就有地址，不会闪一下。 @param {string} key @param {HTMLImageElement} image */
     show(key, image) {
       const known = urls.get(key);
       if (known) image.src = known;
-      else load(key).then((url) => url && (image.src = url));
+      else if (index.has(key)) load(key).then((url) => url && (image.src = url));
+      else server.show(key, image);
       return image;
     },
-    /** 图片本身，没有时是 null。 @param {string} key @returns {Promise<Blob|null>} */
-    read: async (key) => (await table.get(key))?.blob ?? null,
     /**
      * 从选中的文件里找出游戏的图片存起来。
      * @param {import('../core/cache/read-cache.js').CacheFile[]} files

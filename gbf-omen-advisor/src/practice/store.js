@@ -121,7 +121,7 @@ export async function openPractice(onChange) {
     /** 每次都重新找，这样导入图片、指定图片之后马上就能看到。 */
     faces: () =>
       createFaces({
-        index: pictures.index,
+        index: pictures.finder,
         chosen: settings.faces,
         own: app.own,
         library: app.library,

@@ -79,7 +79,13 @@ function paintImage(context, image, box, { objectFit, objectPosition, borderTopL
   context.beginPath();
   context.roundRect(box.left, box.top, box.width, box.height, pixels(borderTopLeftRadius));
   context.clip();
-  context.drawImage(image, box.left + (box.width - width * scale) * x, box.top + (box.height - height * scale) * y, width * scale, height * scale);
+  if (image.src.startsWith('blob:')) {
+    context.drawImage(image, box.left + (box.width - width * scale) * x, box.top + (box.height - height * scale) * y, width * scale, height * scale);
+  } else {
+    // 向服务器要来的，浏览器不让读内容，画上去整张图都存不了，只能留一个空格子。
+    context.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--line');
+    context.fill();
+  }
   context.restore();
 }
 

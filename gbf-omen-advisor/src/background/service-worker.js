@@ -133,9 +133,9 @@ const HANDLERS = {
   setPriority: (entry) => setEntry('priorities', entry),
   /** 面板上改了某一块页面资料，例如加一条神器规则。 */
   edit: (change) => put(editPages(data, change, Date.now())),
-  /** 换成备份里的。伤害计算页和练习场的设置由它们自己管，这里只是代为保存。 */
+  /** 换成备份里的。伤害计算页、练习场和图片的设置由它们自己管，这里只是代为保存。 */
   restore({ data: backup }) {
-    const blank = { ...createKnowledge(), ...SETTINGS, ...emptyPages(), calculator: {}, practice: {} };
+    const blank = { ...createKnowledge(), ...SETTINGS, ...emptyPages(), calculator: {}, practice: {}, pictures: {} };
     const saved = upgradeKnowledge(restorable(backup, blank));
     put({ ...saved, ...completePages({ ...data, ...saved }) });
     isViewStale = true;

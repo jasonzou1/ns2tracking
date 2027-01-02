@@ -15,7 +15,7 @@ export const faceKey = (kind, id) => `${kind} ${entryIn(id) ?? id}`;
 
 /**
  * @param {object} parts
- * @param {ReturnType<typeof import('../cache/image-index.js').createImageIndex>} parts.index
+ * @param {import('../cache/image-index.js').Finder} parts.index
  * @param {Record<string, string>} parts.chosen 玩家指定的：faceKey → 图片的键
  * @param {ReturnType<typeof import('./own.js').belongingsOf>|null} [parts.own]
  * @param {ReturnType<typeof import('../library/library.js').createLibrary>|null} [parts.library]
@@ -70,7 +70,7 @@ export function createFaces({ index, chosen, own = null, library = null, bosses 
     /** 打这个 Boss 时的背景。 */
     background(boss) {
       const name = bosses[boss]?.background;
-      return name ? index.find('background', [name]) : null;
+      return name ? index.exact('background', name) : null;
     },
   };
 }
