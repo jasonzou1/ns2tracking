@@ -32,7 +32,8 @@ showSize(await chrome.storage.local.get('display'));
 
 /* ---------- 切换页面 ---------- */
 
-const host = createHost(pageRoot, { send, open: (id) => open(TABS.find((tab) => tab.id === id)) });
+const windowId = await watchWindow(send);
+const host = createHost(pageRoot, { send, windowId, open: (id) => open(TABS.find((tab) => tab.id === id)) });
 /** 打开了向服务器要图的开关，就不能说什么都不发送。 */
 const showPromise = () => (document.querySelector('footer').textContent = `只读取游戏发来的数据，不替你操作，${isOnDemand() ? '除了向图片服务器要缺的图，' : '也'}不向游戏发送任何东西。`);
 await loadPictures(() => (showPromise(), host.refresh(), redrawCalculator()));
@@ -58,7 +59,7 @@ const buttons = TABS.map((tab) => h('button', { type: 'button', title: tab.title
 /** 练习场要宽一点的地方，开在新的标签页里。 */
 const practice = h('a', { className: 'button', href: '../practice/index.html', target: '_blank', title: '练习场：不连游戏，用任何角色、武器盘、召唤石和 Boss 打一场（开在新标签页）' }, '练习');
 const bigger = h('button', { type: 'button', title: '在单独的大窗口里打开，可以拉宽、放到另一个屏幕上', onclick: openWindow }, '大窗');
-bigger.hidden = await watchWindow(send);
+bigger.hidden = windowId === null;
 document.querySelector('nav').append(...buttons, practice, bigger);
 
 function open(tab) {

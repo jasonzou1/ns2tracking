@@ -8,7 +8,7 @@ import { reduceBattle } from '../core/battle-state.js';
 import { createEvidence, observe } from '../core/damage/observe.js';
 import { createLearned, learn } from '../core/learner.js';
 import { bringUp, emptyFights, follow, frontOf, hearIn, isFrontResult, putAway, raidFor, raidHeardBy, raidIn } from '../core/live/fights.js';
-import { emptyProbe, noteLink, noteMessage, noteStranger } from '../core/live/probe.js';
+import { emptyProbe, noteError, noteLink, noteMessage, noteStranger } from '../core/live/probe.js';
 import { readPush } from '../core/live/push.js';
 import { recordOmens } from '../core/omen-book.js';
 import { listParties } from '../core/pages/current.js';
@@ -77,10 +77,21 @@ export function createBrain(stored, session) {
   const touch = (raidId) => stale.add(raidId === raidIn(data) ? FRONT : raidId);
   const touchAll = () => [FRONT, ...Object.keys(data.parked)].forEach((raidId) => stale.add(raidId));
 
+  /** 原始数据已经在诊断记录里，把错误显示出来，方便导出后定位。 */
+  const errorView = (error) => ({ phase: 'error', message: String(error?.stack ?? error) });
+  function viewOf(fight) {
+    try {
+      return buildView({ ...data, ...fight });
+    } catch (error) {
+      return errorView(error);
+    }
+  }
+
   function refreshViews() {
     for (const raidId of stale) {
-      if (raidId === FRONT) put({ view: buildView(data) });
-      else if (data.parked[raidId]) put({ parked: { ...data.parked, [raidId]: { ...data.parked[raidId], view: buildView({ ...data, ...data.parked[raidId] }) } } });
+      const fight = data.parked[raidId];
+      if (raidId === FRONT) put({ view: viewOf({}) });
+      else if (fight) put({ parked: { ...data.parked, [raidId]: { ...fight, view: viewOf(fight) } } });
     }
     stale.clear();
   }
@@ -151,11 +162,16 @@ export function createBrain(stored, session) {
 
   /* ---------- 服务器推来的 ---------- */
 
+  /** 推送的格式还没有全部见过，有一条读不懂时不能连累建议，也不能连累后面的。 */
   function onPush({ items }, { tab }) {
     for (const { at, payload } of items) {
       const { report, name, body } = parseRecord(payload) ?? {};
-      if (report) saveProbe(noteLink(data.probe, report, at), at);
-      else if (typeof name === 'string') onNews(name, parseJson(body), tab, at);
+      try {
+        if (report) saveProbe(noteLink(data.probe, report, at), at);
+        else if (typeof name === 'string') onNews(name, parseJson(body), tab, at);
+      } catch (error) {
+        saveProbe(noteError(data.probe, error, at), at);
+      }
     }
   }
 
@@ -235,9 +251,8 @@ export function createBrain(stored, session) {
         handlers[message.type](message, from, now);
         refreshViews();
       } catch (error) {
-        // 原始数据已经在诊断记录里，把错误显示出来，方便导出后定位。
         stale.clear();
-        put({ view: { phase: 'error', message: String(error?.stack ?? error) } });
+        put({ view: errorView(error) });
       }
     },
     /** 取走改过的部分，拿去存。 @returns {Changes} */

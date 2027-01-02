@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { BACKUP_FORMAT, readBackup, restorable } from '../src/core/backup.js';
-import { formatAgo, formatDuration, formatLeft, formatMoment } from '../src/core/clock.js';
+import { formatAgo, formatDuration, formatLeft, formatMoment, formatSince } from '../src/core/clock.js';
 import { formatLarge } from '../src/core/labels.js';
 import { display, firstBounds, SIZES, textSizeOf } from '../src/core/pages/display.js';
 import { describeReports, emptyPages, STORES } from '../src/core/pages/index.js';
@@ -17,6 +17,7 @@ const HOUR = 60 * MINUTE;
 
 test('时间的写法', () => {
   assert.deepEqual([30 * SECOND, 5 * MINUTE, 3 * HOUR, 50 * HOUR].map((passed) => formatAgo(NOON - passed, NOON)), ['刚刚', '5 分钟前', '3 小时前', '2 天前']);
+  assert.deepEqual([4 * SECOND, 12 * SECOND, MINUTE, 2 * HOUR].map((passed) => formatSince(NOON - passed, NOON)), ['刚刚', '12 秒前', '1 分钟前', '2 小时前']);
   assert.deepEqual([10 * SECOND, 59 * MINUTE + 1, HOUR, 65 * MINUTE].map(formatLeft), ['1 分', '1 小时', '1 小时', '1 小时 5 分']);
   assert.deepEqual([0, 65 * SECOND, HOUR + 2 * MINUTE + 9 * SECOND].map(formatDuration), ['0:00', '1:05', '1:02:09']);
   assert.match(formatMoment(NOON, NOON), /^\d\d:\d\d$/);

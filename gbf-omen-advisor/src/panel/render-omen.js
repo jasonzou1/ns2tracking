@@ -23,8 +23,8 @@ function renderRuleForm(goal, { send }) {
   );
   const save = () => setRule({ condition: MANUAL_CONDITIONS[Number(meaning.value)], numberIndex: Number(number.value) });
   return h(
-    'div',
-    { className: 'rule-form' },
+    'fieldset',
+    { className: 'rule-form', dataset: { key: goal.key } },
     h('label', {}, '它要求的是', meaning),
     goal.numbers.length > 1 && h('label', {}, '目标数量', number),
     h(
@@ -117,7 +117,7 @@ export function renderOmen(omen, actions) {
       h(
         'label',
         { className: 'any-mode' },
-        h('input', { type: 'checkbox', checked: omen.mode === 'any', onchange: setAny }),
+        h('input', { type: 'checkbox', defaultChecked: omen.mode === 'any', dataset: { focusKey: `any:${omen.key}` }, onchange: setAny }),
         '满足任意一条就行',
       ),
     omen.threat && renderThreat(omen.threat, omen.key, actions),

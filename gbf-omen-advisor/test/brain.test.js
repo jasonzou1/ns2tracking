@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { createBrain, emptySession } from '../src/background/brain.js';
 import { createEvidence } from '../src/core/damage/observe.js';
+import { raidsOn } from '../src/core/live/fights.js';
 import { emptyPages } from '../src/core/pages/index.js';
 import { notices } from '../src/core/pages/notices.js';
 import { gameMessage } from './battle-fixtures.js';
@@ -91,6 +92,18 @@ describe('队友打了之后', () => {
     const desk = createDesk();
     desk.push(FIRST, 1, bossNews(percent(50)));
     assert.deepEqual([desk.data.live, desk.data.state, desk.data.probe.kinds.bossUpdate.count], [null, null, 1]);
+  });
+
+  it('读推送时出了错，不连累建议和后面的消息，只记下错在哪里', () => {
+    const desk = createDesk();
+    desk.enter(A, FIRST, 0);
+    const { view, statusNames } = desk.data;
+    desk.data.statusNames = null;
+    const { local } = desk.push(FIRST, 1, bossNews(percent(70), { debuff: [{ status: '1020' }] }), mvp({ 甲: 5 }));
+    desk.data.statusNames = statusNames;
+    assert.equal(desk.data.view, view);
+    assert.equal(pointsIn(desk.data.live, '甲'), 5);
+    assert.match(local.probe.error.text, /TypeError/);
   });
 
   it('内容读不懂时什么都不变', () => {
@@ -192,6 +205,26 @@ describe('两个窗口各打各的', () => {
     desk.push(SECOND, 9, bossNews(percent(50)));
     desk.push(SECOND, 10, bossNews(percent(45)));
     assert.equal(hpOf(desk.data), 45);
+  });
+
+  it('每个窗口的面板看自己窗口里的那一场，单独开着的看最近出手的', () => {
+    const desk = openBoth();
+    const shownOn = (window, pick) => raidsOn(desk.data, window, pick);
+    assert.deepEqual([shownOn(10), shownOn(20), shownOn(null), shownOn(99)].map(({ shown }) => shown), [A, B, B, B]);
+    assert.deepEqual(shownOn(10).others, [B]);
+    desk.hit(A, FIRST, 20, { hp: 85 });
+    assert.deepEqual([shownOn(10), shownOn(20), shownOn(null)].map(({ shown }) => shown), [A, B, A]);
+  });
+
+  it('点了看另一场就看另一场，换了一场打之后不算数；标签页去打别的了，留下的那场不算在这个窗口里', () => {
+    const desk = openBoth();
+    const pick = { raidId: A, instead: B };
+    assert.deepEqual(raidsOn(desk.data, 20, pick), { shown: A, own: B, others: [B] });
+    desk.enter('90003', SECOND, 30);
+    assert.deepEqual(raidsOn(desk.data, 20, pick), { shown: '90003', own: '90003', others: [A, B] });
+    desk.send({ type: 'putAway', raidId: A }, { tab: null, window: null }, 31);
+    assert.equal(raidsOn(desk.data, null, { raidId: A, instead: '90003' }).shown, '90003', '已经收起来的');
+    assert.deepEqual(raidsOn(createDesk().data, 10), { shown: null, own: null, others: [] });
   });
 
   it('后台休眠后醒来，接着看', () => {

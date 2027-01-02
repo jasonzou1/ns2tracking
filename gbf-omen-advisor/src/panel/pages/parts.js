@@ -153,11 +153,11 @@ export function bars(items, format) {
 
 /** 选择框。 @param {[string, string][]} options 值和文字 */
 export const choose = (label, focusKey, options, value, onchange) =>
-  h('select', { ariaLabel: label, title: label, onchange: ({ target }) => onchange(target.value), dataset: { focusKey } }, options.map(([key, text]) => h('option', { value: key, selected: key === value }, text)));
+  h('select', { ariaLabel: label, title: label, onchange: ({ target }) => onchange(target.value), dataset: { focusKey } }, options.map(([key, text]) => h('option', { value: key, defaultSelected: key === value }, text)));
 
 /** 输入框，按回车或离开时才算数。 */
 export const field = (label, focusKey, value, onchange, props = {}) =>
-  h('input', { value: value ?? '', ariaLabel: label, placeholder: label, onchange: ({ target }) => onchange(target.value), dataset: { focusKey }, ...props });
+  h('input', { defaultValue: value ?? '', ariaLabel: label, placeholder: label, onchange: ({ target }) => onchange(target.value), dataset: { focusKey }, ...props });
 
 /** 翻页。 @param {{page: number, pages: number}} state */
 export function pager({ page, pages }, onChange) {

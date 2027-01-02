@@ -9,7 +9,7 @@ import { listOf } from '../pages/read.js';
 import { readPlayer } from '../record/room.js';
 import { toList } from '../scenario.js';
 import { familyOf, statusesOf } from '../status-names.js';
-import { othersIn } from './personal.js';
+import { namePersonal, othersIn } from './personal.js';
 import { rankingIn } from './push.js';
 
 /** Boss 变了和贡献涨了可能分两条来，隔这么久以内算同一件事。 */
@@ -29,6 +29,7 @@ const MAX_FEED = 60;
  * @typedef {{id: string, name: string}} Status 名字是当时认得的，不认识的是空的
  *
  * @typedef {object} Deed 发生的一件事
+ * @property {number} id 第几件，接连几次合成一条的还是原来的编号
  * @property {'hit'|'join'|'gauge'|'chat'|'over'} kind
  * @property {number} at
  * @property {string[]} by       谁做的；'hit' 是推断的，推断不出来时是空的
@@ -58,6 +59,7 @@ const MAX_FEED = 60;
  * @property {Record<number, Record<string, import('./personal.js').Personal[]>>} marks 第几个敌人 → 参战者 → 敌人身上只对他算数的状态
  * @property {Sample[]} track
  * @property {Deed[]} feed         最近的在前
+ * @property {number} noted        一共记过几件事
  * @property {Pending|null} pending 只听到一半的事
  * @property {number} listed       上一次的排名里有几个人，还没收到过是 0
  * @property {boolean} isTopOnly   游戏只报前几名：有人挤进了名单，名单却没有变长
@@ -124,8 +126,7 @@ function newPersonal(before, after, names) {
     for (const [owner, all] of Object.entries(owners)) {
       const had = before[pos]?.[owner] ?? [];
       const found = all.filter(({ family }) => !had.some((other) => other.family === family));
-      const marks = Object.fromEntries(found.map(({ id, family }) => [id, family === id ? {} : { family }]));
-      if (found.length > 0) (added[owner] ??= []).push(...statusesOf({ statuses: Object.keys(marks), marks }, names).map(({ id, name }) => ({ id, name })));
+      if (found.length > 0) (added[owner] ??= []).push(...namePersonal(found, names));
     }
   }
   return Object.entries(added);
@@ -133,7 +134,7 @@ function newPersonal(before, after, names) {
 
 /* ---------- 发生了什么 ---------- */
 
-const note = (live, deed) => ({ ...live, feed: [deed, ...live.feed].slice(0, MAX_FEED) });
+const note = (live, deed) => ({ ...live, noted: live.noted + 1, feed: [{ id: live.noted + 1, ...deed }, ...live.feed].slice(0, MAX_FEED) });
 
 const LISTS = ['debuffs', 'buffs', 'lost', 'locals'];
 /** @returns {Change} */
@@ -227,7 +228,7 @@ const conditionsAfter = (response) => toList(response.scenario).filter(({ cmd, t
  */
 export function openLive(known, response, state, honor, now) {
   const earlier = known?.raidId === state.raidId ? settle(known) : null;
-  const blank = { raidId: state.raidId, me: state.me, openedAt: now, heardAt: null, members: [], marks: {}, track: [], feed: [], pending: null, listed: 0, isTopOnly: false, isOver: false };
+  const blank = { raidId: state.raidId, me: state.me, openedAt: now, heardAt: null, members: [], marks: {}, track: [], feed: [], noted: 0, pending: null, listed: 0, isTopOnly: false, isOver: false };
   const opened = { ...blank, ...earlier, me: state.me, isOver: state.ended };
   opened.members = listOf(response.multi_raid_member_info).map(readPlayer).filter(({ id }) => id).reduce(put, opened.members);
   const mine = opened.members.find(({ id }) => id === state.me);

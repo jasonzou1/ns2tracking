@@ -8,6 +8,8 @@ export const DAMAGE_PER_POINT = 100;
 
 /** 不知道这个敌人什么时候出预兆时，按这几条线分阶段。 */
 const QUARTERS = [75, 50, 25];
+/** 这么久没涨贡献的，说一声。 */
+const IDLE_MS = 3 * 60_000;
 /** 速度看最近这么久；刚进来不到这么久的，还看不出来。 */
 const PACE_MS = 60_000;
 const SHORTEST_MS = 15_000;
@@ -21,6 +23,22 @@ const SHORTEST_MS = 15_000;
  * @property {number} total
  * @property {(Standing & {toNext: number|null, toPrevious: number|null})|null} mine 离前一名、后一名差多少
  */
+
+/** 这么多人以内全列出来；再多就只列前几名，和自己前后的人。 */
+const [MAX_SHORT, MAX_TOP] = [8, 5];
+
+/** 先看哪些人：前几名、自己、差一点就追上的和快被追上的。 @param {Standing[]} rows @returns {{shown: Standing[], rest: Standing[]}} */
+export function pickRows(rows) {
+  const mine = rows.findIndex(({ isMe }) => isMe);
+  const isShown = (i) => rows.length <= MAX_SHORT || i < MAX_TOP || (mine >= 0 && Math.abs(i - mine) <= 1);
+  return { shown: rows.filter((_, i) => isShown(i)), rest: rows.filter((_, i) => !isShown(i)) };
+}
+
+/** 多久没涨贡献了。还在涨的、没报过贡献所以说不准的是 null。 @param {import('./live.js').Live} live @param {import('./live.js').Member} member */
+export function idleOf({ openedAt, listed, isOver }, { points, movedAt, joinedAt }, now) {
+  const idle = now - (movedAt ?? joinedAt ?? openedAt);
+  return points !== null && listed > 0 && !isOver && idle >= IDLE_MS ? idle : null;
+}
 
 /** @param {import('./live.js').Live} live @returns {Standings} */
 export function standingsOf({ members, me, marks }) {

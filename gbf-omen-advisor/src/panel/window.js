@@ -17,12 +17,13 @@ export async function openWindow() {
 }
 
 /**
- * 这个页面是不是开在单独的窗口里；是的话，记住玩家调的大小和位置。
+ * 面板开在浏览器的哪个窗口里。开在单独的窗口里时是 null，这时记住玩家调的大小和位置。
  * @param {(message: object) => void} send
+ * @returns {Promise<number|null>}
  */
 export async function watchWindow(send) {
   const { id, type } = await chrome.windows.getCurrent();
-  if (type !== 'popup') return false;
+  if (type !== 'popup') return id;
   chrome.storage.session.set({ panelWindow: id });
   let timer;
   chrome.windows.onBoundsChanged.addListener(({ id: changed, state, left, top, width, height }) => {
@@ -30,5 +31,5 @@ export async function watchWindow(send) {
     clearTimeout(timer);
     timer = setTimeout(() => send({ type: 'edit', store: 'display', action: 'setBounds', payload: { left, top, width, height } }), SETTLE_MS);
   });
-  return true;
+  return null;
 }

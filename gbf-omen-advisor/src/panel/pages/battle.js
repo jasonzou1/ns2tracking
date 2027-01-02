@@ -3,11 +3,14 @@
  * 面板窄的时候从上往下排，拉宽之后并排，见 pages.css 的「战斗」。
  */
 import { formatCount } from '../../core/labels.js';
+import { fightIn, raidsOn } from '../../core/live/fights.js';
 import { card, h, withOriginal } from '../dom.js';
 import { gameImage, lacksPictures } from '../game-image.js';
 import { renderAdvice } from '../render-advice.js';
 import { renderBuffs } from '../render-buffs.js';
-import { renderData, roomCard } from './battle-data.js';
+import { renderData } from './battle-data.js';
+import { othersRow } from './battle-others.js';
+import { roomCard, teamCard } from './battle-team.js';
 import { button, controls, countdown, waiting } from './parts.js';
 
 /* ---------- 最上面一条：敌人的情况，往下翻也一直看得到 ---------- */
@@ -86,18 +89,23 @@ const errorCard = ({ message }) =>
 /** @type {import('./host.js').Page} */
 export const battle = {
   id: 'battle',
-  keys: ['room', 'battles', 'players', 'pins', 'notices', 'statusNames', 'display'],
-  live: ['view', 'state'],
+  keys: ['room', 'battles', 'players', 'pins', 'notices', 'statusNames', 'display', 'probe'],
+  live: ['view', 'state', 'live', 'seat', 'parked'],
   hasOwnLayout: true,
-  render(data, ui) {
-    const { view = { phase: 'waiting' }, state, battles } = data;
-    if (view.phase === 'error') return [errorCard(view)];
+  render(saved, ui) {
+    if (saved.view?.phase === 'error') return [errorCard(saved.view)];
+    const all = { parked: {}, ...saved };
+    const raids = raidsOn(all, ui.windowId, ui.local.pick);
+    const data = { ...all, ...(raids.shown && fightIn(all, raids.shown)) };
+    const { view, state, battles } = data;
     const hint = pictureHint(data, ui);
-    if (view.phase === 'waiting') return [hint, roomCard(data, ui), waiting('等待战斗数据', '进入战斗后这里会自动显示。已经在战斗里的话，刷新一下游戏页面。')];
+    const others = othersRow(all, raids, ui);
+    if (!view || view.phase === 'waiting') return [others, hint, roomCard(data, ui), waiting('等待战斗数据', '进入战斗后这里会自动显示。已经在战斗里的话，刷新一下游戏页面。')];
+    if (view.phase === 'error') return [others, errorCard(view)];
     const record = battles.find(({ raidId }) => raidId === state.raidId);
-    const parts = { ...renderAdvice(view, ui), data: [renderBuffs(view), ...(record ? renderData(data, record, ui) : [roomCard(data, ui)])] };
+    const parts = { ...renderAdvice(view, ui), data: [renderBuffs(view), ...(record ? renderData(data, record, ui) : [teamCard(data, ui)])] };
     // 没有预兆的回合，最要紧的是后面的预兆要留什么，从上往下排时放在数据前面。
     const order = view.omens.length > 0 ? ['now', 'data', 'later'] : ['now', 'later', 'data'];
-    return [topBar(view, data, ui.now), hint, h('div', { className: 'battle' }, order.map((part) => h('div', { className: `part-${part}` }, parts[part])))];
+    return [topBar(view, data, ui.now), others, hint, h('div', { className: 'battle' }, order.map((part) => h('div', { className: `part-${part}` }, parts[part])))];
   },
 };

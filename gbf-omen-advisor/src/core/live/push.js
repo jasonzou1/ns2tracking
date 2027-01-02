@@ -23,9 +23,6 @@ import { normalizeText } from '../text.js';
  * @property {{by: string, name: string, text: string, isStamp: boolean}|null} chat
  */
 
-/** 认得的名字。除此之外的都算没见过。 */
-export const KNOWN_NEWS = ['bossUpdate', 'mvpUpdate', 'memberJoin', 'uniqueGaugeUp', 'battleFinish', 'chatAdd', 'raidPost', 'raidGet'];
-
 const idOf = (value) => (value === null || value === undefined ? '' : String(value));
 
 /** `boss1_hp`、`boss2_condition` 这样的字段，编号从 1 开始。 */

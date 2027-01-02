@@ -43,6 +43,8 @@ const IN_BATTLE = new Set(['start', ...Object.keys(ACTIONS), 'guard_setting', 's
 /** @param {Record<string, any>} data @returns {Fight} */
 export const frontOf = (data) => Object.fromEntries(FIGHT_KEYS.map((key) => [key, data[key] ?? null]));
 export const raidIn = ({ state, room }) => state?.raidId ?? (room?.raidId || null);
+/** @returns {Fight} 现在这一场，或者放在一边的 */
+export const fightIn = (data, raidId) => (raidId === raidIn(data) ? frontOf(data) : data.parked[raidId]);
 
 /**
  * 这个事件说的是哪一场。开战时的数据里写着；之后就看是从哪个标签页来的，看不出来才用请求里写的。
@@ -109,6 +111,23 @@ export function putAway(data, raidId) {
   if (!Object.hasOwn(data.parked, raidId)) return {};
   const { [raidId]: _, ...parked } = data.parked;
   return { parked };
+}
+
+/**
+ * 面板上看哪一场：自己这个窗口里在打的；这个窗口里没有，就看最近出手的那一场。
+ * @param {Record<string, any>} data
+ * @param {number|null} window 面板在哪个窗口里，单独开着的是 null
+ * @param {{raidId: string, instead: string}} [pick] 玩家点了要看的那一场；换了一场打之后就不算数了
+ * @returns {{shown: string|null, own: string|null, others: string[]}} own 是没有点过时该看的
+ */
+export function raidsOn(data, window, pick) {
+  const front = raidIn(data);
+  const all = [...(front === null ? [] : [front]), ...Object.keys(data.parked)];
+  const seatOf = (raidId) => fightIn(data, raidId).seat;
+  const here = all.filter((raidId) => window !== null && seatOf(raidId)?.window === window && seatOf(raidId).tab !== null);
+  const own = here.sort((a, b) => seatOf(b).at - seatOf(a).at)[0] ?? front;
+  const shown = pick?.instead === own && all.includes(pick.raidId) ? pick.raidId : own;
+  return { shown, own, others: all.filter((raidId) => raidId !== shown) };
 }
 
 /* ---------- 队友的数据 ---------- */

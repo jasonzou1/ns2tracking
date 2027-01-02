@@ -2,6 +2,7 @@
  * 敌人身上的有些状态只对某一个参战者算数：只对自己有效的弱体、每个人各自的计数。数据里写着是谁的。
  */
 import { toList } from '../scenario.js';
+import { statusesOf } from '../status-names.js';
 
 /** 账号都是一串数字。没写的是 false 或者空的。 */
 const isAccount = (id) => /^[1-9]\d+$/.test(id);
@@ -31,4 +32,10 @@ export function othersIn(condition, me) {
     (marks[owner] ??= []).push({ id, family: isCounted ? String(item.personal_status) : id });
   }
   return marks;
+}
+
+/** 写上名字，不认识的名字是空的。 @param {Personal[]} list @param {import('../status-names.js').StatusNames} names @returns {{id: string, name: string}[]} */
+export function namePersonal(list, names) {
+  const marks = Object.fromEntries(list.map(({ id, family }) => [id, family === id ? {} : { family }]));
+  return statusesOf({ statuses: Object.keys(marks), marks }, names).map(({ id, name }) => ({ id, name }));
 }

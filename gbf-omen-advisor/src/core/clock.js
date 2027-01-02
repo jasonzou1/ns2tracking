@@ -14,6 +14,12 @@ export function formatAgo(at, now) {
   return `${Math.floor(passed / DAY)} 天前`;
 }
 
+/** 刚刚发生的事，一分钟以内写到秒，例如「12 秒前」。 */
+export function formatSince(at, now) {
+  const seconds = Math.floor((now - at) / 1000);
+  return seconds >= 5 && seconds < 60 ? `${seconds} 秒前` : formatAgo(at, now);
+}
+
 /** 还剩多久，例如「1 小时 5 分」。不足一分钟的算一分钟。 */
 export function formatLeft(milliseconds) {
   const minutes = Math.max(1, Math.ceil(milliseconds / MINUTE));

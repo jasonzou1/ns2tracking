@@ -1,10 +1,10 @@
 /**
- * 战斗页上的数据：这一场打得怎么样、敌我身上有什么状态、房间里都有谁。
+ * 战斗页上的数据：这一场打得怎么样、队友打了多少、敌我身上有什么状态。
  */
 import { formatDuration } from '../../core/clock.js';
 import { turnsLeft } from '../../core/gained.js';
 import { formatCount, formatDamage } from '../../core/labels.js';
-import { jobPicture, personOf, statusPicture } from '../../core/pictures.js';
+import { personOf, statusPicture } from '../../core/pictures.js';
 import { sortStatuses } from '../../core/pages/pins.js';
 import { toNumber } from '../../core/pages/read.js';
 import { summarizeBattle } from '../../core/record/battles.js';
@@ -13,6 +13,7 @@ import { statusesOf } from '../../core/status-names.js';
 import { foldable, h } from '../dom.js';
 import { gameImage, withImages } from '../game-image.js';
 import { damageChart } from './battle-parts.js';
+import { teamCard } from './battle-team.js';
 import { controls, copyButton, detail, field, note, titled, toggle } from './parts.js';
 
 /* ---------- 这一场的数字 ---------- */
@@ -21,7 +22,7 @@ import { controls, copyButton, detail, field, note, titled, toggle } from './par
 const tiles = (items) => h('dl', { className: 'tiles wrap' }, items.map(([name, value]) => h('div', {}, h('dt', {}, name), h('dd', {}, value))));
 
 const honorField = ({ questId }, { honor }, edit) =>
-  h('label', { className: 'inline' }, '贡献到多少提醒 ', field('不提醒', 'honor', honor[questId], (value) => edit('notices', 'setHonor', { questId, value: toNumber(value) ?? 0 }), { inputMode: 'numeric', size: 12 }));
+  h('label', { className: 'inline' }, '贡献到多少提醒 ', field('不提醒', `honor:${questId}`, honor[questId], (value) => edit('notices', 'setHonor', { questId, value: toNumber(value) ?? 0 }), { inputMode: 'numeric', size: 12 }));
 
 function fightCard({ state, room, notices }, record, { damage, elapsed, speed }, { now, edit }) {
   const own = room?.raidId === state.raidId ? room : null;
@@ -101,29 +102,6 @@ function statusCard(data, ui) {
   );
 }
 
-/* ---------- 房间里的人 ---------- */
-
-function playerList(list, marked, { edit }) {
-  const row = (player) => {
-    const mark = marked.find(({ id }) => id === player.id);
-    const tags = [player.rank && `Rank ${player.rank}`, player.element, player.isHost && '房主', player.isDead && '倒下了', player.group !== null && `第 ${player.group} 组`].filter(Boolean);
-    return h(
-      'li',
-      { className: player.isDead ? 'faded' : '' },
-      h('span', {}, gameImage(jobPicture(player.job), '', { className: 'symbol' }), ' ', player.name, ' ', h('span', { className: 'muted' }, tags.join(' · ')), mark && h('small', {}, [mark.rating > 0 && '★'.repeat(mark.rating), mark.comment].filter(Boolean).join(' ') || '标记过')),
-      toggle(mark ? '已标记' : '标记', `mark:${player.id}`, Boolean(mark), () => (mark ? edit('players', 'remove', player.id) : edit('players', 'mark', player)), { ariaLabel: `${mark ? '取消标记' : '标记'} ${player.name}` }),
-    );
-  };
-  return h('ul', { className: 'rows' }, list.map(row));
-}
-
-/** 房间里（或准备室里）都有谁。不知道时是 null。 */
-export function roomCard({ room, players }, ui) {
-  const list = room?.lobby ?? room?.players ?? [];
-  if (list.length === 0) return null;
-  return titled(room.lobby ? '准备室里的人' : '房间里的人', null, ui.now, playerList(list, players, ui), !room.lobby && note('是进房间（或刷新页面）时的名单，之后才来的人看不到。'));
-}
-
 /* ---------- 入口 ---------- */
 
 /** @param {import('../../core/record/battles.js').BattleRecord} record 正在打的这一场 @returns {(Node|null)[]} */
@@ -132,8 +110,8 @@ export function renderData(data, record, ui) {
   const latest = record.turns.flatMap(({ actions }) => actions).findLast(({ kind }) => kind === 'attack');
   return [
     fightCard(data, record, summary, ui),
+    teamCard(data, ui),
     titled('伤害', null, ui.now, damageChart(summary, ui, 'live'), latest?.strike && note(`最近一次攻击：${describeStrike(latest.strike)}`)),
     statusCard(data, ui),
-    roomCard(data, ui),
   ];
 }

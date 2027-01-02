@@ -37,6 +37,55 @@ export function keepFocus(container, change) {
 
 export const replaceContent = (container, ...nodes) => keepFocus(container, () => container.replaceChildren(...nodes));
 
+/** 只用来装别的东西的元素，里面的可以一样一样地换。 */
+const SHELLS = new Set(['DIV', 'SECTION', 'HEADER', 'UL', 'OL', 'LI', 'DL', 'P', 'TABLE', 'TBODY', 'TR', 'DETAILS']);
+
+const isSameShell = (known, next) => SHELLS.has(known.nodeName) && known.cloneNode().isEqualNode(next.cloneNode());
+
+const keyOf = (node) => node?.dataset?.key;
+
+/** 让 `old` 变成 `next` 的样子。 @returns {Node} 留在页面上的那个 */
+function settle(old, next) {
+  if (old.isEqualNode(next)) return old;
+  if (!isSameShell(old, next)) {
+    old.replaceWith(next);
+    return next;
+  }
+  update(old, [...next.childNodes]);
+  return old;
+}
+
+function update(container, nodes) {
+  const keyed = new Map([...container.childNodes].filter(keyOf).map((node) => [keyOf(node), node]));
+  let at = container.firstChild;
+  for (const next of nodes) {
+    const key = keyOf(next);
+    // 没有编号的按先后对，有编号的找同一个编号的，挪到现在的位置上。
+    const old = key ? keyed.get(key) : keyOf(at) ? null : at;
+    if (!old) {
+      container.insertBefore(next, at);
+      continue;
+    }
+    if (old !== at) container.insertBefore(old, at);
+    at = settle(old, next).nextSibling;
+  }
+  while (at) {
+    const rest = at.nextSibling;
+    at.remove();
+    at = rest;
+  }
+}
+
+/**
+ * 和 replaceContent 一样，但没变的部分留着原来的元素：正停在上面看的说明不会消失，选了一半的表单也还在。给一秒更新好几次的页面用。
+ *
+ * 比的是标签、属性和文字，所以有两条规矩：
+ * 一、按钮、输入框管的是哪一项，要写在 `data-*` 里，不然换了一项还留着原来的；
+ * 二、输入框现在的值用 `defaultValue`、`defaultChecked`、`defaultSelected` 写，这样才比得出来。
+ * 会从中间插进来、会换位置的，写上 `data-key`（同一层里不能重复），按它对上号。
+ */
+export const updateContent = (container, ...nodes) => keepFocus(container, () => update(container, nodes));
+
 /** 折叠区，重新显示后保持原来的展开状态。玩家展开或收起时会调用 `onToggle`。 */
 export function foldable({ openSections, onToggle }, id, title, ...children) {
   const ontoggle = ({ target: { open } }) => {
@@ -69,7 +118,7 @@ export function levelPicker(level, name, id, { send }) {
   return h(
     'select',
     { className: `level ${level.value}`, ariaLabel: `「${name}」的重要程度`, dataset: { focusKey: `level:${id}:${level.key}` }, onchange },
-    h('option', { value: '', selected: selected === '' }, automatic),
-    Object.entries(LEVELS).map(([value, { label }]) => h('option', { value, selected: selected === value }, label)),
+    h('option', { value: '', defaultSelected: selected === '' }, automatic),
+    Object.entries(LEVELS).map(([value, { label }]) => h('option', { value, defaultSelected: selected === value }, label)),
   );
 }

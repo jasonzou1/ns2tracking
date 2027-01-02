@@ -33,10 +33,11 @@ const MAX_KINDS = 40;
  * @property {Record<string, number>} names   消息外面那层的名字 → 听到几次
  * @property {Record<string, Heard>} kinds    消息里面的每一样
  * @property {Record<string, Heard>} strangers 没见过的战斗接口
+ * @property {{text: string, at: number}|null} error 最近一次读不懂时出的错
  */
 
 /** @type {Probe} */
-export const emptyProbe = () => ({ link: null, names: {}, kinds: {}, strangers: {} });
+export const emptyProbe = () => ({ link: null, names: {}, kinds: {}, strangers: {}, error: null });
 
 function plain(value, key) {
   const type = typeof value;
@@ -104,3 +105,6 @@ export function noteStranger(probe, { path, request, response }, at) {
   const { book, isNews } = add(probe.strangers, name, { request, response }, '', at);
   return { probe: { ...probe, strangers: book }, isNews };
 }
+
+/** 读推送时出了错：只记错在哪一行代码，不记消息本身。 @returns {{probe: Probe, isNews: boolean}} */
+export const noteError = (probe, error, at) => ({ probe: { ...probe, error: { text: String(error?.stack ?? error).slice(0, 600), at } }, isNews: true });
