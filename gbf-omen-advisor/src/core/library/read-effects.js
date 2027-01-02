@@ -44,17 +44,20 @@ import { asStatus, CONDITION_HEAD, CONDITION_TAIL, EL, readCondition, readNeeds,
 
 const each = (targets, make) => targets.map((who) => ({ ...make(who), ...who }));
 
-/** 「up to 4 hits」等等；上限写「合计」时换算成每一下。 */
+/** 上限写「合计」时换算成每一下。 */
 function capOf(texts, hits) {
   const text = texts.join('; ');
   const total = /~?(\d+)(?: total)/i.exec(text)?.[1];
-  const single = /DMG cap(?: of|ped at)?:? ?~?(\d+)(?! ?total)/i.exec(text)?.[1] ?? /~(\d{4,})/.exec(text)?.[1];
+  const single = /DMG cap(?: of|ped at)?:? ?~?(\d+)\b(?! ?total)/i.exec(text)?.[1] ?? /~(\d{4,})/.exec(text)?.[1];
   if (single && Number(single) !== Number(total)) return Number(single);
   return total ? Math.round(Number(total) / hits) : undefined;
 }
 
+/** 「12-hit Water DMG (4800% total)」：倍率写在括号里，是几下合计的。 */
+const multiplierOf = (texts, hits) => Number(/(\d+)% total/i.exec(texts.join('; '))?.[1]) / hits || undefined;
+
 const DAMAGE = new RegExp(
-  `^(?:(?:also |then |now |caster |instantly )*deals? (?:also )?|also |up to )?(?:(\\d+)(?:-(\\d+))?-hits?,? (?:of )?)?(?:(\\d+)%(?: ?[-–] ?(\\d+)%)?,? ?)?(?:(\\d{4,}) )?(massive|unworldly|huge|big|heavy)? ?(bonus )?(${EL}|plain|(?:superior |all-)?elemental)? ?(bonus )?DMG\\b(?! (?:cap|dealt|taken|cut|is|up|down|amplified|increased|further|based on foe's)\\b)(.*)$`,
+  `^(?:(?:also |then |now |caster |instantly )*deals? (?:also )?|also |up to )?(?:(\\d+)(?:-(\\d+))?-hits?,? (?:of )?)?(?:(\\d+)%(?: ?[-–] ?(\\d+)%)?,? ?)?(?:(\\d{4,}) )?(massive|unworldly|huge|big|heavy)? ?(bonus )?(${EL}|plain|(?:superior |all-)?elemental)? ?(bonus )?DMG\\b(?! (?:cap|dealt|taken|cut|is|up|down|amplified|increased|further|effect|by|based on foe's)\\b)(.*)$`,
   'i',
 );
 
@@ -69,7 +72,8 @@ function readDamage(sentence, groups, reader) {
   const element = elementWord?.toLowerCase();
   const isPlain = element === 'plain';
   const count = Number(moreHits ?? hits ?? 1);
-  const cap = capOf(groupsIn(rest, groups), count);
+  const details = groupsIn(rest, groups);
+  const cap = capOf(details, count);
   const target = /\ball foes\b/i.test(tail) ? 'foes' : 'foe';
   const share = /(?:based on|equal to|for) (\d+)%(?:-\d+%)? of (?:(?:the |a |all )?foes?'?s?|its|their) (current|max|total)? ?HP/i.exec(tail);
   const base = compact({ type: 'damage', target, hits: count > 1 ? count : undefined, element: isPlain || element?.includes('elemental') ? undefined : element, plain: isPlain || undefined, size: size?.toLowerCase() });
@@ -77,11 +81,11 @@ function readDamage(sentence, groups, reader) {
     ? { [/max|total/i.test(share[2] ?? '') ? 'maxHp' : 'currentHp']: Number(share[1]), cap }
     : isPlain && !low
       ? { amount: flatAmount ? Number(flatAmount) : cap }
-      : { multiplier: low && Number(low), most: high && Number(high), cap };
+      : { multiplier: low ? Number(low) : multiplierOf(details, count), most: high && Number(high), cap };
   const effect = compact({ ...base, ...amounts });
   if (share || !/\bbased on\b/i.test(tail)) return [effect];
   const words = `DMG varies ${/\bbased on\b.*$/i.exec(rest)[0]}`;
-  const [most] = /(?<=Max: )\d+(?= hits)/i.exec(groupsIn(rest, groups).join('; ')) ?? [];
+  const [most] = /(?<=Max: )\d+(?= hits)/i.exec(details.join('; ')) ?? [];
   if (!hits && most) effect.hits = 1;
   return grow(words, groups, [effect], reader) ? [effect] : [effect, { type: 'remark', text: unfold(words, groups) }];
 }

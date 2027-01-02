@@ -2,7 +2,7 @@
  * 把自己的东西搬进练习场：打过的战斗里见过的角色、主角现在的技能、带过的召唤石，和读到的编队。
  *
  * 资料库认得的角色用资料库里的倍率；不认得的（包括主角）按游戏里的日文说明写，
- * 倍率用计算页填过的或者实战反推的，再没有就按常见的算。
+ * 倍率用计算页填过的、游戏数据里写着的或者实战反推的，再没有就按常见的算。
  */
 import { seenAs } from '../damage/setup.js';
 import { elementOf } from '../elements.js';
@@ -34,7 +34,7 @@ const TYPICAL_LEADER = { attack: 9_000, hp: 2_200 };
  * @property {boolean} isListed 用的是资料库
  * @property {number} at
  *
- * @typedef {(book: 'cas'|'skills', key: string) => {multiplier: number, cap: number}|null} Known 填过的或者反推的倍率
+ * @typedef {(book: 'cas'|'skills', key: string) => {multiplier: number, cap: number, hits?: number}|null} Known 填过的、游戏数据里写着的或者反推的倍率；写着打几下的才有 hits
  *
  * @typedef {object} LeaderKit 主角每支队伍带的技能、主手武器都不一样，所以跟着编队存
  * @property {import('../party.js').Skill[]} skills
@@ -47,8 +47,9 @@ const typeOf = (iconType) => Object.keys(SKILL_TYPES).find((type) => SKILL_TYPES
 function withPotency(skill, potency) {
   const index = skill.effects.findIndex(({ type }) => type === 'damage');
   if (!potency || index < 0) return skill;
-  const { multiplier, cap } = potency;
-  return { ...skill, effects: skill.effects.map(({ isGuess: _, ...effect }, i) => (i === index ? { ...effect, multiplier, cap } : { ...effect, ...(_ && { isGuess: _ }) })) };
+  const { multiplier, cap, hits } = potency;
+  const exact = { multiplier, cap, ...(hits && { hits }) };
+  return { ...skill, effects: skill.effects.map(({ isGuess: _, ...effect }, i) => (i === index ? { ...effect, ...exact } : { ...effect, ...(_ && { isGuess: _ }) })) };
 }
 
 /** 按日文说明写成的角色。 @param {Known} known @param {{multiplier: number, cap: number}|null} ca 奥义的倍率 */

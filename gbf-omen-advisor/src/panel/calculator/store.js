@@ -8,6 +8,7 @@ import { createEvidence } from '../../core/damage/observe.js';
 import { createInference } from '../../core/damage/potency.js';
 import { choicesOf, composeSetups, editsFor } from '../../core/damage/setup.js';
 import { createLearned } from '../../core/learner.js';
+import { abilities, completeRoster, writtenPotencies } from '../../core/pages/abilities.js';
 import { current, currentParty, listParties } from '../../core/pages/current.js';
 import { upgradeKnowledge } from '../../core/upgrade.js';
 import { openLibrary } from '../library.js';
@@ -29,7 +30,7 @@ const defaultSettings = () => ({
   skillLevel: 15,
 });
 
-const WATCHED = { parties: [], current: current.initial, roster: {}, learned: createLearned(), evidence: createEvidence() };
+const WATCHED = { parties: [], current: current.initial, roster: {}, abilities: abilities.initial, learned: createLearned(), evidence: createEvidence() };
 
 /**
  * @param {(changed: string[]) => void} onChange 后台写入了新的数据，或者资料库读好了
@@ -85,8 +86,19 @@ export function putPotency(book, key, field, value) {
 }
 
 /** 拼一支队伍时要知道的东西，见 setup.js 的 Known。 */
-export function knownFrom({ roster, learned, evidence, infer, library, settings: { icons, traits, potencies, matches } }) {
-  return { icons, traits, potencies, roster, learned, inferred: infer(evidence, icons), library: library?.source ?? null, matches, battle: evidence.battle };
+export function knownFrom({ roster, abilities: pages, learned, evidence, infer, library, settings: { icons, traits, potencies, matches } }) {
+  return {
+    icons,
+    traits,
+    potencies,
+    roster: completeRoster(roster, pages),
+    written: writtenPotencies(pages),
+    learned,
+    inferred: infer(evidence, icons),
+    library: library?.source ?? null,
+    matches,
+    battle: evidence.battle,
+  };
 }
 
 /** 由数据算出界面要用的东西。 */
@@ -96,7 +108,7 @@ export function derive(model) {
   const choices = choicesOf(parties);
   const party = choices.find(({ id }) => id === model.selected) ?? choices[0];
   const known = knownFrom(model);
-  const { inferred } = known;
+  const { inferred, written, roster } = known;
   const setupsOf = (choice) => composeSetups(choice, editsFor(choice, edits[choice.id]), known);
   const setups = setupsOf(party);
   const boss = LIBRARY.find(({ id }) => id === enemy.id) ?? null;
@@ -124,6 +136,9 @@ export function derive(model) {
     },
     situation: { level: skillLevel, hpPercent, aura: party.aura },
     inferred,
+    written,
+    /** 见过的角色，连同只看过详细页的。 */
+    roster,
     // 按实战估计的带着当时的增益，和按武器盘算的放在一起比不公平。
     canCompare: !party.isPartial && parties.some((other) => other !== party && !other.isPartial),
     /** 各队对比用：每支队伍都用改动之前的样子，选中的这支用改动之后的。每队都要反推倍率，展开了才算。 */

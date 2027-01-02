@@ -72,6 +72,17 @@ describe('编队', () => {
 
 /* ---------- 角色 ---------- */
 
+/** 技能的倍率在游戏数据里的写法：两下 400%，另外还有一种不打伤害的作用。 */
+const DAMAGE_FIELDS = {
+  type: 'loop_damage,loss',
+  attribute: '11,',
+  param_min: '400,10',
+  param_max: '400,10',
+  param_free2: '',
+  frequency: '',
+  ...Object.fromEntries([[300_000, 50], [400_000, 30], [500_000, 5], [1_000_000, 1]].flatMap(([line, keep], i) => [[`damage_limit${i + 1}`, `${line},`], [`damage_deduction${i + 1}`, `${keep},`]])),
+};
+
 describe('自己的角色', () => {
   const visit = (more = {}) => ({
     endpoint: 'character',
@@ -81,7 +92,10 @@ describe('自己的角色', () => {
       master: { id: '3040000001', name: '剣士', attribute: 1 },
       npc_arousal_form: 2,
       has_npcaugment_constant: true,
-      ability: { 1: { icon_type: '1', user_full_auto_setting_flag: 1 }, 2: { icon_type: '3', user_full_auto_setting_flag: 0 } },
+      ability: {
+        1: { action_id: 990011, name: '一閃', comment: '敵に火属性ダメージ', icon_type: '1', class_name: '12_1', recast: 7, user_full_auto_setting_flag: 1, ...DAMAGE_FIELDS },
+        2: { action_id: 990021, name: '構え', comment: '自分の攻撃UP', icon_type: '3', class_name: '34_3', recast: 5, user_full_auto_setting_flag: 0, type: 'attack_up', param_min: '30' },
+      },
       artifact: { skill1_info: { skill_id: 10015, name: '攻撃力', level: 5, effect_value: '+1200' }, skill2_info: null },
       ...more,
     },

@@ -65,6 +65,19 @@ describe('技能说明', () => {
     ]);
   });
 
+  it('倍率和上限写成几下合计的，换算成一下', () => {
+    const damage = (text) => effectsOf(text).filter(({ type }) => type === 'damage').map(({ hits, multiplier, cap }) => [hits, multiplier, cap]);
+    assert.deepEqual(damage('12-hit Water damage to a foe (4800% total / Damage cap: ~4,600,000 total).'), [[12, 400, 383_333]]);
+    assert.deepEqual(damage('24-hit Light damage to random foes (Damage cap: ~5,180,000 total).'), [[24, undefined, 215_833]]);
+    assert.deepEqual(damage('6-hit, 300% Fire damage to a foe (Damage cap: ~100,000 per hit ~600,000 total).'), [[6, 300, 100_000]]);
+  });
+
+  it('说追击变强的句子不是另一份伤害', () => {
+    const text = '300% Earth damage to a foe (Damage cap: ~400,000). Gain Urge (30% Bonus Earth DMG, 1 time, Duration: 1 turn). At level 55: Bonus Earth DMG effect increased to 50%.';
+    assert.deepEqual(effectsOf(text).filter(({ type }) => type === 'damage'), [{ type: 'damage', target: 'foe', element: 'earth', multiplier: 300, cap: 400_000 }]);
+    assert.deepEqual(effectsOf('Gain 10%-35% Bonus Earth DMG (Duration: 3 turns). (Boost to specs upon each cast. Bonus Earth DMG by casts: 1: 10%, 2: 15%.)').filter(({ type }) => type === 'damage'), []);
+  });
+
   it('弱体接在伤害后面，对象和伤害一样；写明的命中率和秒数照抄', () => {
     const [, status] = effectsOf('300% Dark damage to all foes. Inflict 25% DEF Down (Strength: 25%, Base Accuracy: 80%, Duration: 180 seconds).');
     assert.deepEqual(status, { type: 'status', status: 'defDown', target: 'foes', value: 25, rate: 80, seconds: 180 });

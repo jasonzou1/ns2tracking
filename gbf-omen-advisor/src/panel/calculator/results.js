@@ -119,7 +119,7 @@ export function renderRanking({ useful, useless }, { level, hpPercent }, unknown
 
 /* ---------- 倍率记录 ---------- */
 
-/** 从实战反推出来的倍率，每个角色一个折叠区。没展开的 `rows` 是 null。 */
+/** 读到的、从实战反推出来的倍率，每个角色一个折叠区。没展开的 `rows` 是 null。 */
 export function renderKnown(characters, ui) {
   const rowsOf = (rows) => rows.map(({ name, multiplier, cap, basis }) => [[name, h('br', {}), h('span', { className: 'muted' }, basis)], multiplier, cap]);
   return card(
@@ -128,7 +128,7 @@ export function renderKnown(characters, ui) {
     h(
       'p',
       { className: 'detail' },
-      '战斗里打出的伤害会自动拿来反推倍率，新角色也一样：打过普攻，再放一次奥义或用一次技能就有。',
+      '在游戏里点开一次角色的详细页，技能的倍率就照游戏数据里写着的记下来。没点开过的、还有奥义，用战斗里打出的伤害反推：打过普攻，再放一次奥义或用一次技能就有。',
     ),
     characters.length === 0 && h('p', { className: 'note' }, '现在还没有记录。'),
     characters.map(({ id, name, titles, rows }) =>
@@ -141,6 +141,6 @@ export function renderKnown(characters, ui) {
     ),
     characters.some(({ rows }) => rows?.some(({ isRough }) => isRough)) &&
       h('p', { className: 'warn' }, '「武器盘没认全」的倍率会偏高，因为武器技能的加成也混在里面。在「武器盘」里指定那几项合计是什么，就会重新算。'),
-    h('p', { className: 'note' }, '伤害离上限越远，倍率看得越清楚；一直打满的话只看得出上限。想测准一个角色，可以带弱一点的武器盘打训练木人。'),
+    h('p', { className: 'note' }, '反推的时候，伤害离上限越远，倍率看得越清楚；一直打满的话只看得出上限。想测准一个角色，可以带弱一点的武器盘打训练木人。'),
   );
 }

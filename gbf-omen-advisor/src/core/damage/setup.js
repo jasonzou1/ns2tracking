@@ -51,6 +51,7 @@ export const choicesOf = (parties) => [...parties, BLANK_PARTY];
  * @property {Record<string, Partial<typeof TYPICAL_TRAITS>>} traits 玩家填过的角色数值，键见 traitsKey
  * @property {Record<'cas'|'skills', Record<string, Partial<Potency>>>} potencies 玩家填过的倍率和上限，键同反推的线索
  * @property {ReturnType<ReturnType<typeof import('./potency.js').createInference>>} inferred 实战反推的倍率
+ * @property {ReturnType<typeof import('../pages/abilities.js').writtenPotencies>} [written] 游戏数据里写着的技能倍率
  * @property {import('../learner.js').Learned} learned
  * @property {ReturnType<typeof import('../library/source.js').createSource>|null} [library] 资料库；还没读进来是 null
  * @property {Record<string, {entry?: string, version?: string}>} [matches] 玩家选过的：角色 id → 资料库里的编号和奥义版本，见 source.js
@@ -58,8 +59,8 @@ export const choicesOf = (parties) => [...parties, BLANK_PARTY];
  *
  * @typedef {import('./strikes.js').Potency} Potency
  *
- * @typedef {'typed'|'library'|'inferred'|'measured'|'typical'|'none'} Basis 倍率是怎么知道的：
- *   玩家填的、资料库里查到的、实战反推的、反推不了所以用实战平均、还没用过所以按常见的猜、不打伤害
+ * @typedef {'typed'|'written'|'library'|'inferred'|'measured'|'typical'|'none'} Basis 倍率是怎么知道的：
+ *   玩家填的、游戏数据里写着的、资料库里查到的、实战反推的、反推不了所以用实战平均、还没用过所以按常见的猜、不打伤害
  */
 
 /** 武器盘变了之后，以前填的合计就不适用了；换上的角色照旧。 @returns {Edits} */
@@ -75,15 +76,17 @@ export function editsFor(party, saved) {
 }
 
 /**
- * 奥义或技能有多强：玩家填的优先，其次是资料库里的、反推的，再没有就按常见的猜。填了一半的，另一半照旧。
+ * 奥义或技能有多强：玩家填的优先，其次是游戏数据里写着的、资料库里的、反推的，再没有就按常见的猜。填了一半的，另一半照旧。
  * @param {object|null} [listed] 资料库里查到的
  */
-function potencyOf(book, key, hits, { potencies, inferred }, listed) {
-  const [typed, found] = [potencies[book][key], inferred(book, key)];
-  const basis = (typed && 'typed') || (listed && 'library') || (found && 'inferred') || 'typical';
-  const base = listed ?? { ...typicalPotency(book, hits), hits, ...found };
-  const { multiplier, cap, hits: times, more, flat } = { ...base, ...typed };
-  return { potency: { multiplier, cap, hits: times, ...(more && { more }), ...(flat && { flat }) }, basis, found };
+function potencyOf(book, key, hits, { potencies, inferred, written = () => null }, listed) {
+  const [typed, exact, found] = [potencies[book][key], book === 'skills' ? written(key) : null, inferred(book, key)];
+  const basis = (typed && 'typed') || (exact && 'written') || (listed && 'library') || (found && 'inferred') || 'typical';
+  // 固定伤害不在那几个字段里，照资料库的。
+  const base = (exact && { ...exact, flat: listed?.flat }) ?? listed ?? { ...typicalPotency(book, hits), hits, ...found };
+  const { multiplier, cap, hits: times, more, flat, curve } = { ...base, ...typed };
+  const isOwnCap = typed?.cap !== undefined;
+  return { potency: { multiplier, cap, hits: times, ...(curve && !isOwnCap && { curve }), ...(more && { more }), ...(flat && { flat }) }, basis, found };
 }
 
 function toTeamSkill({ id, name, text, iconType, recastMax }, listed, known) {

@@ -3,6 +3,7 @@
  */
 import { battles } from '../record/battles.js';
 import { room } from '../record/room.js';
+import { abilities } from './abilities.js';
 import { artifacts } from './artifacts.js';
 import { characters } from './characters.js';
 import { current } from './current.js';
@@ -59,7 +60,7 @@ export const STORES = {
   // 主页、抽卡、活动
   wallet, points, goals, daily, raids, skips, expedition, elixirs, events, war, gacha, profile,
   // 编队、神器、武器、肉鸽
-  parties, current, snapshots, characters, loadouts, artifacts, weapons, dungeon,
+  parties, current, snapshots, characters, abilities, loadouts, artifacts, weapons, dungeon,
   // 战斗
   room, battles, drops, players, pins, encounters,
   // 别的页面要用来对上号的

@@ -354,8 +354,8 @@ function libraryInput(slot, party, library, ui) {
   return labeled('从资料里找', input, { className: 'wide' });
 }
 
-function renderMember(slot, face, current, { roster, library }, ui) {
-  const { party, setups } = current;
+function renderMember(slot, face, current, { library }, ui) {
+  const { party, setups, roster } = current;
   const member = setups.now.members[slot];
   const original = party.members[slot];
   const key = traitsKey(member.id, party);
@@ -426,7 +426,7 @@ export function renderLineup(current, model, ui) {
     h(
       'p',
       { className: 'detail' },
-      '认得出的角色，奥义、技能的倍率和连击率直接用资料库里的；认不出的从实战里反推，越用越准。自己填了就用自己填的，清空恢复自动。有条件才变强的部分没有算进去。',
+      '在游戏里点开过详细页的角色，技能的倍率用游戏数据里写着的，最准。其他的用资料库里的，资料库里没有的从实战里反推。自己填了就用自己填的，清空恢复自动。有条件才变强的部分没有算进去。',
     ),
     model.library && libraryNames(model.library.library),
     faces.map((face, slot) => renderMember(slot, face, current, model, ui)),

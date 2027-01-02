@@ -1,6 +1,7 @@
 /**
  * 把数据存成文件，或者从文件读回来。都在这台电脑上，不经过网络。
  */
+import { abilities as pageAbilities, describeAbilities } from '../../core/pages/abilities.js';
 import { describeReports, REPORTS_KEY } from '../../core/pages/index.js';
 import { BACKUP_FORMAT, readBackup } from '../../core/backup.js';
 import { h } from '../dom.js';
@@ -29,8 +30,8 @@ function link(label, focusKey, fileName, read) {
 export const diagnosticsLink = () =>
   link('下载诊断文件', 'diagnostics', 'gbf-omen-advisor-log.json', async () => {
     const { log = [], view = null } = await chrome.storage.session.get(['log', 'view']);
-    const { [REPORTS_KEY]: reports = {} } = await chrome.storage.local.get(REPORTS_KEY);
-    return { version, view, pages: describeReports(reports), events: log.map((line) => JSON.parse(line)) };
+    const { [REPORTS_KEY]: reports, abilities } = await chrome.storage.local.get({ [REPORTS_KEY]: {}, abilities: pageAbilities.initial });
+    return { version, view, pages: describeReports(reports), abilities: describeAbilities(abilities), events: log.map((line) => JSON.parse(line)) };
   });
 
 export const backupLink = () => link('备份全部资料', 'backup', 'gbf-omen-advisor-backup.json', async () => ({ format: BACKUP_FORMAT, version, data: await chrome.storage.local.get(null) }));

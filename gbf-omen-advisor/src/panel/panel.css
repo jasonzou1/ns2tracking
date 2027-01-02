@@ -628,7 +628,13 @@ input::placeholder {
 .weapons td input,
 .strengths td input {
   width: 100%;
+  padding-inline: 5px;
   text-align: right;
+}
+
+/* 上下箭头会盖住数字 */
+.strengths ::-webkit-inner-spin-button {
+  appearance: none;
 }
 
 /* 奥义和技能的倍率，名字下面写着是怎么知道的 */
@@ -638,6 +644,7 @@ input::placeholder {
 
 .strengths td {
   width: 23%;
+  white-space: nowrap;
 }
 
 .strengths tbody .muted {

@@ -31,7 +31,7 @@ const known = { names: emptyPages().names };
 describe('整理一支队伍', () => {
   const character = {
     endpoint: 'character',
-    response: { id: 3040000001, master: { id: '3040000001', name: '剣士', attribute: 1 }, npc_arousal_form: 2, ability: { 1: { user_full_auto_setting_flag: 1 }, 2: { user_full_auto_setting_flag: 0 } }, artifact: { skill1_info: { skill_id: 10015, name: '攻撃力', level: 5, effect_value: '+1200' } } },
+    response: { id: 3040000001, master: { id: '3040000001', name: '剣士', attribute: 1 }, npc_arousal_form: 2, ability: { 1: { action_id: 1, type: 'damage', user_full_auto_setting_flag: 1 }, 2: { action_id: 2, user_full_auto_setting_flag: 0 } }, artifact: { skill1_info: { skill_id: 10015, name: '攻撃力', level: 5, effect_value: '+1200' } } },
   };
   const { parties: [party], characters } = browse([visit(), character]);
   const view = viewParty(party, { ...known, characters });

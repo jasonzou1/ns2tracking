@@ -24,11 +24,12 @@ const SAMPLES = readPack(SAMPLE_PACK).pack;
 /** 敌人没有属性时，示例队伍用这种。 */
 const ANY_ELEMENT = 'dark';
 
-/** 玩家填过的、反推出来的倍率；填了一半的不用。 */
-function potencyFrom({ potencies, inferred }) {
+/** 玩家填过的、游戏数据里写着的、反推出来的倍率；填了一半的不用。 */
+function potencyFrom({ potencies, written, inferred }) {
   return (book, key) => {
-    const { multiplier, cap } = { ...inferred(book, key), ...potencies[book][key] };
-    return multiplier !== undefined && cap !== undefined ? { multiplier, cap } : null;
+    const exact = book === 'skills' ? written(key) : null;
+    const { multiplier, cap } = { ...inferred(book, key), ...exact, ...potencies[book][key] };
+    return multiplier !== undefined && cap !== undefined ? { multiplier, cap, ...(exact && { hits: exact.hits }) } : null;
   };
 }
 
@@ -67,7 +68,7 @@ export async function openPractice(onChange) {
     const known = knownFrom(model);
     const library = model.library?.library ?? null;
     const potencies = potencyFrom(known);
-    const own = belongingsOf({ roster: model.roster, summons: seen.summons, library, source: known.library, matches: known.matches, known: potencies });
+    const own = belongingsOf({ roster: known.roster, summons: seen.summons, library, source: known.library, matches: known.matches, known: potencies });
     const foes = [
       ...packs.flatMap(({ pack }) => pack.bosses.map((boss) => ({ id: boss.guide.id, name: boss.guide.zh, image: boss.image, build: () => packFoe(boss), isOwn: true }))),
       ...libraryFoes().map((foe) => ({ ...foe, isMet: Boolean(seen.bosses[foe.id]) })),

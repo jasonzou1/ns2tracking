@@ -40,7 +40,7 @@ async function start(root) {
   /** 后台写入新数据之后要做的更新。战斗中每次行动都会写，切到别的页时先记着，不去拖慢那一页。 */
   let pending = null;
   const model = await openStore((changed) => {
-    const isRebuild = pending === build || ['parties', 'current', 'roster', 'library'].some((key) => changed.includes(key));
+    const isRebuild = pending === build || ['parties', 'current', 'roster', 'abilities', 'library'].some((key) => changed.includes(key));
     pending = isRebuild ? build : refresh;
     if (!root.hidden) catchUp();
   });
@@ -102,9 +102,9 @@ async function start(root) {
   }
 
   function showResult() {
-    const { party, parties, setups, conditions, boss, inferred, canCompare, listTeams } = current;
+    const { party, parties, setups, conditions, boss, inferred, written, roster, canCompare, listTeams } = current;
     const isOpen = (id) => ui.openSections.has(id);
-    replaceContent(known, renderKnown(viewKnown({ ...model, parties, inferred }, (id) => isOpen(`calc-known:${id}`)), ui));
+    replaceContent(known, renderKnown(viewKnown({ parties, roster, evidence: model.evidence, inferred, written }, (id) => isOpen(`calc-known:${id}`)), ui));
     const result = setups.next.attack ? viewResult(setups, conditions, boss?.hp[0] ?? null) : null;
     replaceContent(summary, ...renderSummary(result, { turns: conditions.turns, isGuessed: setups.guessed !== null, isPartial: party.isPartial }).filter(Boolean));
     if (!result) return details.replaceChildren();

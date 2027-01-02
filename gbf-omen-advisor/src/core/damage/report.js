@@ -104,26 +104,30 @@ const describeExtra = ({ multiplier, hits, more = [], flat = 0 }) =>
 
 const BASIS_TEXT = { measured: '用实战里的平均伤害', typical: '没有实战记录，按常见的猜', none: '不打伤害' };
 
+/** 角色详细页的数据里写着的。 */
+const WRITTEN = '游戏数据里写着的';
+
 /** 倍率和上限是怎么知道的。 @param {{basis: import('./setup.js').Basis, found: import('./potency.js').Found|null}} strength */
 export function describeBasis({ basis, found, potency }) {
   const checked = found ? `反推是 ${found.multiplier}%` : null;
   if (basis === 'typed') return ['自己填的', checked].filter(Boolean).join(' · ');
-  if (basis === 'library') return ['资料', ...describeExtra(potency), checked].filter(Boolean).join(' · ');
+  if (basis === 'written' || basis === 'library') return [basis === 'written' ? WRITTEN : '资料', ...describeExtra(potency), checked].filter(Boolean).join(' · ');
   return basis === 'inferred' ? describeFound(found) : BASIS_TEXT[basis];
 }
 
 /**
- * 反推过倍率的角色，最近用过的排前面。
- * @param {object} data 队伍、见过的角色、线索和反推的结果
+ * 反推过倍率的、在游戏数据里读到倍率的角色，最近的排前面。
+ * @param {object} data 队伍、见过的角色、线索、反推的结果和读到的倍率
  * @param {(id: string) => boolean} isOpen 展开了的才去算倍率
  */
-export function viewKnown({ parties, roster, evidence, inferred }, isOpen) {
+export function viewKnown({ parties, roster, evidence, inferred, written = () => null }, isOpen) {
+  const exactOf = ({ book, key }) => (book === 'skills' ? written(key) : null);
   const chargeAttacks = (id) =>
     id === LEADER ? parties.map((party) => ({ book: 'cas', key: traitsKey(id, party), name: `奥义（${party.name}）` })) : [{ book: 'cas', key: id, name: '奥义' }];
   return Object.entries(roster)
-    .map(([id, { name, skills }]) => {
-      const entries = [...chargeAttacks(id), ...skills.map((skill) => ({ book: 'skills', key: skill.id, name: skill.name }))].filter(({ book, key }) => evidence[book][key]);
-      return { id, name, entries, at: Math.max(...entries.map(({ book, key }) => evidence[book][key].at)) };
+    .map(([id, { name, skills, at }]) => {
+      const entries = [...chargeAttacks(id), ...skills.map((skill) => ({ book: 'skills', key: skill.id, name: skill.name }))].filter((entry) => evidence[entry.book][entry.key] || exactOf(entry));
+      return { id, name, entries, at: Math.max(...entries.map(({ book, key }) => evidence[book][key]?.at ?? at)) };
     })
     .filter(({ entries }) => entries.length > 0)
     .sort((a, b) => b.at - a.at)
@@ -133,9 +137,16 @@ export function viewKnown({ parties, roster, evidence, inferred }, isOpen) {
       titles: list(entries.map((entry) => entry.name)),
       rows: isOpen(id)
         ? entries.map((entry) => {
-            const { multiplier, cap, hits, ...found } = inferred(entry.book, entry.key);
+            const [exact, found] = [exactOf(entry), inferred(entry.book, entry.key)];
+            const { multiplier, cap, hits } = exact ?? found;
             const times = hits > 1 ? ` × ${Math.round(hits * 10) / 10}` : '';
-            return { name: entry.name, multiplier: `${multiplier}%${times}`, cap: show(cap), basis: describeFound(found), isRough: found.isRough };
+            return {
+              name: entry.name,
+              multiplier: `${multiplier}%${times}`,
+              cap: show(cap),
+              basis: exact ? describeBasis({ basis: 'written', found, potency: { ...exact, hits: 1 } }) : describeFound(found),
+              isRough: !exact && found.isRough,
+            };
           })
         : null,
     }));
