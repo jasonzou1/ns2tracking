@@ -12,8 +12,8 @@ const SKILL_TYPE_LABELS = { damage: '伤害', heal: '回复', buff: '强化', de
 const short = (value) => String(Math.round(value * 10) / 10);
 
 function formatAmount(value) {
-  // 按显示精度取整后再选单位，免得 99999999 写成「10000 万」。
-  if (Math.round(value / 1e3) >= 1e5) return `${short(value / 1e8)} 亿`;
+  // 按显示精度取整后再选单位，免得 99999999 写成「10000 万」。不到 10 亿的多写一位，1.04 亿和 1 亿差了 400 万。
+  if (Math.round(value / 1e3) >= 1e5) return `${value < 1e9 ? Math.round(value / 1e6) / 100 : short(value / 1e8)} 亿`;
   if (value >= 1e4) return `${short(value / 1e4)} 万`;
   return String(Math.round(value));
 }

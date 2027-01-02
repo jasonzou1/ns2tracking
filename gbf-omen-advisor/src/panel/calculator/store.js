@@ -1,6 +1,7 @@
 /**
  * 计算器用的数据。队伍、角色和实战记录由后台写入，这里只读；玩家填的数值由面板保存。
  */
+import { BOSS_CEILING, DEFAULT_CEILING } from '../../data/boss-ceiling.js';
 import { BOSS_DEFENSE, DEFAULT_DEFENSE } from '../../data/boss-defense.js';
 import { LIBRARY } from '../../data/library.js';
 import { createEvidence } from '../../core/damage/observe.js';
@@ -60,7 +61,7 @@ export async function openStore(onChange, open = openLibrary) {
 
 /** 0.3.0 把奥义的倍率和上限跟攻击力、连击率记在一起，搬到现在的地方。 */
 function moveChargeAttacks({ traits, potencies }) {
-  const caps = { caEternal: 2_020_000, caTranscended: 2_320_000 };
+  const caps = { caEternal: 2_020_000, caTranscended: 2_305_000 };
   for (const [key, { caMultiplier, caCurve, ...others }] of Object.entries(traits)) {
     if (caMultiplier) putPotency(potencies.cas, key, 'multiplier', caMultiplier);
     if (caps[caCurve]) putPotency(potencies.cas, key, 'cap', caps[caCurve]);
@@ -99,7 +100,7 @@ export function derive(model) {
   const setupsOf = (choice) => composeSetups(choice, editsFor(choice, edits[choice.id]), known);
   const setups = setupsOf(party);
   const boss = LIBRARY.find(({ id }) => id === enemy.id) ?? null;
-  const defense = BOSS_DEFENSE[enemy.id];
+  const [defense, ceiling] = [BOSS_DEFENSE[enemy.id], BOSS_CEILING[enemy.id]];
   return {
     /** 现在用的队伍，不知道是 null。 */
     inUse: currentParty(model),
@@ -110,10 +111,13 @@ export function derive(model) {
     setups,
     boss,
     defense,
+    ceiling,
     conditions: {
       matchup: enemy.matchup,
       defense: enemy.defense ?? defense?.value ?? DEFAULT_DEFENSE,
       defenseDown: enemy.defenseDown,
+      taken: enemy.taken ?? 0,
+      ceiling: enemy.ceiling ?? ceiling ?? DEFAULT_CEILING,
       // 按实战估计的，当时的增益已经算在里面了。
       buffs: party.isPartial ? {} : buffs,
       turns,

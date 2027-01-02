@@ -40,10 +40,12 @@ function numbersOf(app, ui, foe, sources) {
       if (value === undefined || value === '') delete edits[key];
       else edits[key] = value;
     });
-  const control = (key, { min, max }) =>
-    key === 'element'
-      ? choose('属性', 'tune:element', elementOptions([['', `自动（${ELEMENTS[foe.element].label}）`], ['none', '无属性']]), edits.element ?? '', set('element'))
-      : numberField(TUNABLE[key].label, `tune:${key}`, { value: edits[key], placeholder: foe[key] ?? '没有', min, max }, set(key));
+  const pick = (key, label, options, now) => choose(label, `tune:${key}`, [['', edits[key] === undefined ? `自动（${now}）` : '自动'], ...options], edits[key] ?? '', set(key));
+  const control = (key, { label, options, min, max }) => {
+    if (key === 'element') return pick(key, label, elementOptions([['none', '无属性']]), ELEMENTS[foe.element].label);
+    if (options) return pick(key, label, Object.entries(options), options[foe[key]]);
+    return numberField(label, `tune:${key}`, { value: edits[key], placeholder: foe[key] ?? '没有', min, max }, set(key));
+  };
   return [
     h('div', { className: 'fields' }, Object.entries(TUNABLE).map(([key, item]) => row(item.label, control(key, item), [SOURCES[sources[key]], item.hint].filter(Boolean).join('。')))),
     Object.keys(edits).length > 0 && controls(button('全部恢复自动', 'tune-reset', () => ui.change(() => delete app.settings.tune[foe.id]))),

@@ -7,8 +7,8 @@ import * as n from '../src/data/notation.js';
 
 describe('文案', () => {
   it('伤害量带单位，次数直接写数字', () => {
-    const amounts = [999, 12_345, 30_000_000, 99_999_999, 123_456_789];
-    assert.deepEqual(amounts.map((value) => formatValue({ kind: 'damage' }, value)), ['999', '1.2 万', '3000 万', '1 亿', '1.2 亿']);
+    const amounts = [999, 12_345, 30_000_000, 99_999_999, 123_456_789, 999_999_999, 1_234_567_890];
+    assert.deepEqual(amounts.map((value) => formatValue({ kind: 'damage' }, value)), ['999', '1.2 万', '3000 万', '1 亿', '1.23 亿', '10 亿', '12.3 亿']);
     assert.deepEqual([3, 24.46].map((value) => formatValue({ kind: 'hits' }, value)), ['3', '24.5']);
   });
 

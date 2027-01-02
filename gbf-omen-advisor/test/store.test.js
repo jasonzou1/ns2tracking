@@ -41,7 +41,7 @@ describe('计算器的数据', () => {
   it('0.3.0 填过的奥义倍率和上限搬到新的地方，再打开一次也不会丢', async () => {
     const stored = { calculator: { traits: { a: { da: 30, caMultiplier: 500, caCurve: 'caTranscended' }, b: { caCurve: 'ca' } } } };
     fakeStorage(stored);
-    const expected = { cas: { a: { multiplier: 500, cap: 2_320_000 } }, skills: {} };
+    const expected = { cas: { a: { multiplier: 500, cap: 2_305_000 } }, skills: {} };
     const first = await openStore(() => {});
     assert.deepEqual(first.settings.potencies, expected);
     assert.deepEqual(first.settings.traits, { a: { da: 30 }, b: {} });
@@ -105,6 +105,19 @@ describe('计算器的数据', () => {
     const { party, canCompare, listTeams } = derive(model);
     assert.deepEqual([party.id, canCompare], [other.id, true]);
     assert.deepEqual(listTeams().map(({ name, isCurrent, setup }) => [name, isCurrent, setup.weapons.cap]), [[PARTY.name, false, undefined], ['水', true, 15]]);
+  });
+
+  it('防御值和单次伤害封顶跟着 Boss 走，没查到的先按常见的，自己改过的优先', async () => {
+    fakeStorage({ parties: [PARTY] });
+    const model = await openStore(() => {});
+    const values = (enemy) => {
+      Object.assign(model.settings.enemy, { defense: undefined, ceiling: undefined }, enemy);
+      const { conditions, ceiling } = derive(model);
+      return [conditions.defense, conditions.ceiling, ceiling];
+    };
+    assert.deepEqual(values({ id: 'wilnas' }).slice(1), ['low', 'low']);
+    assert.deepEqual(values({ id: 'belial' }).slice(1), ['high', undefined]);
+    assert.deepEqual(values({ id: 'wilnas', defense: 15, ceiling: 'none' }), [15, 'none', 'low']);
   });
 
   it('默认跟着现在用的队伍走；选了别的就看别的，不会存下来', async () => {

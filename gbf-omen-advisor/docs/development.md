@@ -83,10 +83,11 @@ src/core/briefing.js       攻略相关的面板内容
 src/core/outlook.js        预测这回合能打出多少伤害
 src/core/advisor.js        整理成战斗页的建议
 src/core/party.js          读编队页，记住角色有哪些技能
+src/core/battle-party.js   没看过编队页时，从战斗数据里拼出现在的队伍
 src/core/party-view.js     编队页的内容、两支队伍比较
 src/core/damage/           伤害计算：公式、上限、多回合模拟、反推倍率、配队和比较
 src/core/library/          资料库：读懂英文说明、和游戏里的角色对上号
-src/core/pages/            战斗以外的页面，每种资料一个文件，index.js 是总表
+src/core/pages/            战斗以外的页面，每种资料一个文件，index.js 是总表；current.js 记着现在用的是哪支队伍
 src/core/record/           战斗记录：每回合做了什么、每个人打了多少
 src/core/practice/         练习场：资料格式、编队、提示、文字说明
 src/core/practice/battle/  练习场的战斗引擎：给它编队和种子，一条指令得出下一个战况

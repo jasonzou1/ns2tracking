@@ -5,6 +5,7 @@
  *
  * 资料里没有的数值一律在 `assumed` 里写明，界面上能看到哪些是假设的，也能改。
  */
+import { BOSS_CEILING, DEFAULT_CEILING } from '../../data/boss-ceiling.js';
 import { BOSS_DEFENSE, DEFAULT_DEFENSE } from '../../data/boss-defense.js';
 import { BOSS_PROFILES } from '../../data/boss-profiles.js';
 import { LIBRARY } from '../../data/library.js';
@@ -48,6 +49,7 @@ const MARK = { on: 'foe', start: 0, startsRandom: false, min: 0, max: ALL, wraps
  * @property {number} hp
  * @property {number} attack    普攻一下打在有利属性的角色身上是多少
  * @property {number} defense
+ * @property {'low'|'high'|'none'} ceiling 单次伤害封顶
  * @property {number} resist
  * @property {string[]} immune
  * @property {number|null} ct
@@ -160,6 +162,7 @@ export function toFoe(guide, profile) {
   }));
   const required = moves.flatMap(({ variants }) => variants.flat().flatMap(({ statuses = [] }) => statuses));
   const defense = profile.defense ?? BOSS_DEFENSE[guide.id]?.value;
+  const ceiling = profile.ceiling ?? BOSS_CEILING[guide.id];
   return {
     id: guide.id,
     name: guide.zh,
@@ -168,6 +171,7 @@ export function toFoe(guide, profile) {
     hp,
     attack: profile.attack ?? DEFAULTS.attack,
     defense: defense ?? DEFAULT_DEFENSE,
+    ceiling: ceiling ?? DEFAULT_CEILING,
     resist: profile.resist ?? DEFAULTS.resist,
     // 预兆要求附加的弱体，敌人肯定吃。
     immune: (profile.immune ?? HARD_CONTROL).filter((id) => !required.includes(id)),
@@ -187,6 +191,7 @@ export function toFoe(guide, profile) {
       profile.element === undefined && '属性',
       profile.attack === undefined && '普攻伤害',
       defense === undefined && '防御值',
+      ceiling === undefined && '单次伤害封顶',
       profile.ct === undefined && 'CT',
       profile.resist === undefined && '弱体耐性',
     ].filter(Boolean),

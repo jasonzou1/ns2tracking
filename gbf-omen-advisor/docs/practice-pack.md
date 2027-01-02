@@ -143,6 +143,7 @@
 | `element` | 属性，`none` 是无属性 |
 | `attack` | 普攻一下打在有利属性的角色身上是多少，不写按 4,000 算 |
 | `defense`、`resist`、`immune` | 防御值、弱体耐性（%）、免疫哪些状态 |
+| `ceiling` | 我方一下最多打多少：`low` 是 660 万、`high` 是 1310 万、`none` 不封顶；不写按 1310 万算 |
 | `ct` | 几格，`null` 是没有 |
 | `normal` | 普攻：`target` 填 `single`、`random` 或 `all`，`hits` 几下，`da`、`ta` 连击率；`null` 是不普攻 |
 | `phases` | HP 降到 `below` 以下之后改成什么样 |

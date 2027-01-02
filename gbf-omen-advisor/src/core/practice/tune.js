@@ -1,7 +1,9 @@
 /**
  * Boss 的数值从哪来：玩家自己填的优先，其次是打过这个 Boss 时读到的，再其次是攻略里的，都没有才用假设的。
  */
-/** 可以改的数值。名字和 foes.js 的 assumed 一致。 */
+import { CEILING_LABELS } from '../damage/curves.js';
+
+/** 可以改的数值。名字和 foes.js 的 assumed 一致。`options` 是只能从这几种里选的。 */
 export const TUNABLE = {
   element: { label: '属性' },
   hp: { label: '最大 HP', min: 1 },
@@ -9,6 +11,7 @@ export const TUNABLE = {
   defense: { label: '防御值', min: 1, hint: '大多数高难 Boss 是 10～20' },
   ct: { label: 'CT', min: 1, hint: '几格满，满了出特殊技' },
   resist: { label: '弱体耐性', min: 0, hint: '百分比，0 是弱体一定能成功' },
+  ceiling: { label: '单次伤害封顶', options: CEILING_LABELS, hint: '我方一下最多打多少：方阵、六龙是 660 万，更难的大多是 1310 万' },
 };
 
 /** @typedef {'typed'|'seen'|'guide'|'assumed'} Source 玩家填的、打的时候读到的、攻略写的、假设的 */

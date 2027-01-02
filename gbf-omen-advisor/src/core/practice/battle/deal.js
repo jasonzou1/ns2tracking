@@ -3,8 +3,9 @@
  */
 import { critChanceOf } from '../../damage/calculator.js';
 import { combine } from '../../damage/bonuses.js';
+import { CEILINGS, CURVES } from '../../damage/curves.js';
 import { critFactor, echoDamage, hitBeforeCap, rollOf, strikeDamage } from '../../damage/formula.js';
-import { compound, normalStrike, skillStrike } from '../../damage/strikes.js';
+import { normalStrike, skillStrike } from '../../damage/strikes.js';
 import { ELEMENTS, matchupOf } from '../../elements.js';
 import { phaseAt } from '../foes.js';
 import { ally, bodyOf, foe, isLucky, pop, specOf } from './fight.js';
@@ -14,8 +15,8 @@ import { buffsOf, changeOf, critsOn, findFlag, gridOn, hasFlag, hpPercentOf, sha
 
 /** 敌人有的减伤只对一种来源有效。 */
 const SOURCE_CUTS = { attack: 'attackCut', skill: 'skillCut', ca: 'caCut' };
-/** 「攻击大幅 UP」：普攻每下的上限从约 44 万提高到约 116 万；奥义的上限 +30%，但攻击力的加成只有三分之二。 */
-const ASSASSIN = { reach: 1_160_000 / 440_000, caCap: 30, caShare: 2 / 3 };
+/** 「攻击大幅 UP」：普攻换一条衰减线，每下的上限从约 44 万提高到 116 万；奥义的上限 +30%，但攻击力的加成只有三分之二。 */
+const ASSASSIN = { caCap: 30, caShare: 2 / 3 };
 /** 「昏睡」每挨一下有这么大的几率醒（%）。 */
 const WAKE_CHANCE = 20;
 
@@ -106,18 +107,18 @@ function wake(fight, who, source) {
  * @param {string} hit.element
  * @param {number|null} hit.by
  * @param {boolean} [hit.plain]
- * @param {boolean} [hit.isFixed] 固定的伤害不吃「受到的伤害增加」
+ * @param {boolean} [hit.isSettled] 「受到的伤害增加」已经算在里面了，或者本来就不吃它
  * @param {boolean} [hit.isCrit]
- * @param {number} [hit.flat]     里面有多少是与伤加算。敌人的减伤减不掉它，除非减到 0；「受到的伤害增加」只放大技能和奥义的
+ * @param {number} [hit.flat]     里面有多少是与伤加算。敌人的减伤减不掉它，除非减到 0
  * @returns {number} 实际伤害
  */
-export function hurtFoe(fight, index, amount, { source, element, by, plain = false, isFixed = false, isCrit = false, flat = 0 }) {
+export function hurtFoe(fight, index, amount, { source, element, by, plain = false, isSettled = false, isCrit = false, flat = 0 }) {
   const who = foe(index);
   if (bodyOf(fight, who).hp <= 0) return 0;
   const cut = changeOf(fight, who, 'cut', element) + (SOURCE_CUTS[source] ? changeOf(fight, who, SOURCE_CUTS[source]) : 0);
-  const more = 1 + (isFixed ? 0 : changeOf(fight, who, 'taken')) / 100;
+  const more = 1 + (isSettled ? 0 : changeOf(fight, who, 'taken')) / 100;
   const left = 1 - Math.min(100, Math.max(0, cut)) / 100;
-  let value = left > 0 ? (amount - flat) * more * left + flat * (source === 'attack' ? 1 : more) : 0;
+  let value = left > 0 ? (amount - flat) * more * left + flat : 0;
 
   const [immune, fixed, cap] = ['nullify', 'takenFixed', 'takenCap'].map((flag) => findFlag(fight, who, flag));
   if (cap) value = Math.min(value, strengthOf(cap));
@@ -158,11 +159,17 @@ export function land(fight, aim, { echoes = [], ...strike }, hit) {
   const { unit, foe: index, element, strong, keen } = aim;
   const crit = rollCrit(fight, aim);
   const isCrit = crit > 1;
-  const amplify = compound(strike.amplify, strong);
-  const supplement = hit.plain || hit.isCounter ? 0 : strike.supplement + (isCrit ? keen.supplement : 0) + supplementOn(fight, index, hit.source);
-  const shot = { ...strike, raw: strike.raw * crit, supplement, amplify: isCrit ? compound(amplify, keen.amplify) : amplify };
+  const shot = {
+    ...strike,
+    raw: strike.raw * crit,
+    amplify: strike.amplify + strong + (isCrit ? keen.amplify : 0),
+    taken: changeOf(fight, foe(index), 'taken'),
+    supplement: hit.plain || hit.isCounter ? 0 : strike.supplement + (isCrit ? keen.supplement : 0) + supplementOn(fight, index, hit.source),
+    ceiling: CEILINGS[specOf(fight, foe(index)).ceiling],
+  };
+  const { supplement } = shot;
   const main = strikeDamage(shot, rollOf(fight.random));
-  const entry = { ...hit, element, by: unit };
+  const entry = { ...hit, element, by: unit, isSettled: true };
   const flat = shot.supplementFirst ? supplement * (1 + shot.amplify / 100) : supplement;
   let dealt = hurtFoe(fight, index, main, { ...entry, isCrit, flat });
   for (const echo of echoes) dealt += hurtFoe(fight, index, echoDamage(shot, main, echo), { ...entry, flat: shot.supplementFirst ? (flat * echo) / 100 : flat });
@@ -178,7 +185,7 @@ const stretch = (curve, times) => curve.map(([from, rate]) => [from * times, rat
  */
 export function landNormal(fight, aim, parts = 1) {
   const strike = normalStrike(aim.raw / parts, { ...aim.bonuses, echoes: aim.echoes.filter((echo) => echo > 0) });
-  const share = { ...strike, curve: stretch(strike.curve, (aim.sharp ? ASSASSIN.reach : 1) / parts) };
+  const share = { ...strike, curve: stretch(aim.sharp ? CURVES.sharp : strike.curve, 1 / parts) };
   let dealt = 0;
   for (let i = 0; i < parts; i += 1) dealt += land(fight, aim, share, { source: 'attack' });
   return dealt;

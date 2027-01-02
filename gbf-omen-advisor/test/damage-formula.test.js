@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { attenuate, curveFor, CURVES, measuredCaps, softCap, unattenuate } from '../src/core/damage/curves.js';
+import { attenuate, CEILINGS, curveFor, CURVES, measuredCaps, softCap, unattenuate } from '../src/core/damage/curves.js';
 import { chainDamage, hitBeforeCap, rawOf, strikeDamage } from '../src/core/damage/formula.js';
 import { chargeStrike, normalStrike, reachOf, skillStrike } from '../src/core/damage/strikes.js';
 
@@ -15,7 +15,7 @@ describe('伤害衰减', () => {
 
   it('奥义和连锁的上限', () => {
     for (const [name, cap] of Object.entries({ chain2: 1_160_000, chain3: 1_410_000, chain4: 1_685_000 })) near(softCap(CURVES[name]), cap);
-    assert.deepEqual(measuredCaps('ca'), [1_685_000, 2_020_000, 2_320_000]);
+    assert.deepEqual(measuredCaps('ca'), [1_685_000, 2_020_000, 2_305_000, 2_420_000, 2_527_500, 2_900_000, 3_370_000]);
   });
 
   it('技能的上限从低到高排，没实测过的按最接近的一条缩放', () => {
@@ -45,10 +45,9 @@ describe('普攻、奥义、技能各套用哪些加成', () => {
   const bonuses = { cap: 10, attackCap: 5, caCap: 20, skillCap: 30, amplify: 10, attackAmplify: 20, supplement: 1_000, caSupplement: 50_000, skillSupplement: 7_000, caDamage: 50, skillDamage: 20 };
   const potency = { multiplier: 400, cap: 635_000 };
 
-  it('普攻不吃奥义和技能的加成，两种与伤提升相乘', () => {
+  it('普攻不吃奥义和技能的加成，各种与伤提升相加', () => {
     const { raw, capUp, amplify, supplement } = normalStrike(100_000, bonuses);
-    assert.deepEqual([raw, capUp, supplement], [100_000, 15, 1_000]);
-    near(amplify, 32, 1e-9);
+    assert.deepEqual([raw, capUp, amplify, supplement], [100_000, 15, 30, 1_000]);
   });
 
   it('奥义伤害和倍率相乘，技能伤害加在倍率上；上限和与伤加算各用各的', () => {
@@ -63,11 +62,41 @@ describe('普攻、奥义、技能各套用哪些加成', () => {
     near(reachOf(normalStrike(600_000, { cap: 20 })), 1 / 1.2, 1e-9);
   });
 
-  it('由打出的伤害反推衰减之前的数，三种都对得上', () => {
-    for (const strike of [normalStrike(420_000, bonuses), chargeStrike(420_000, potency, bonuses), skillStrike(120_000, potency, bonuses)]) {
+  it('由打出的伤害反推衰减之前的数，三种都对得上，封了顶的也可以', () => {
+    const foe = { ceiling: 'low', taken: 30 };
+    const giant = { multiplier: 1_250, cap: 2_900_000 };
+    for (const strike of [normalStrike(420_000, bonuses), chargeStrike(420_000, potency, bonuses), skillStrike(120_000, potency, bonuses, foe), chargeStrike(300_000, giant, { ...bonuses, amplify: 40 }, foe)]) {
       near(rawOf(strikeDamage(strike), strike) / strike.raw, 1, 1e-3);
     }
     assert.equal(rawOf(500, normalStrike(0, bonuses)), 0, '比与伤加算还少时当作 0');
+  });
+});
+
+describe('单次伤害封顶', () => {
+  // 衰减后 983 万，加上 10 万再乘 2，没有封顶时是 1986 万。
+  const bonuses = { cap: 100, caCap: 100, amplify: 100, supplement: 100_000 };
+  const hit = (ceiling, more = {}) => strikeDamage(chargeStrike(10_000_000, { multiplier: 1_250, cap: 2_900_000 }, { ...bonuses, ...more }, { ceiling }));
+
+  it('分 660 万和 1310 万两种', () => {
+    near(softCap(CEILINGS.low), 6_600_000);
+    near(softCap(CEILINGS.high), 13_100_000);
+  });
+
+  it('与伤提升、与伤加算都算完之后才封；不知道有没有时不封', () => {
+    assert.deepEqual(['none', undefined, 'high', 'low'].map((ceiling) => hit(ceiling)), [19_860_000, 19_860_000, 13_100_049, 6_600_119]);
+  });
+
+  it('特殊奥义上限只推封顶，没打到封顶就没有用', () => {
+    // 1200 万、1400 万、1500 万三条线各乘 1.2。
+    assert.equal(hit('high', { specialCaCap: 20 }), 15_720_019);
+    assert.equal(hit('none', { specialCaCap: 20 }), 19_860_000);
+  });
+
+  it('普攻和技能也封，碰不到的不受影响', () => {
+    for (const strikeOf of [(raw, foe) => normalStrike(raw, {}, foe), (raw, foe) => skillStrike(raw, { multiplier: 100, cap: 635_000 }, {}, foe)]) {
+      assert.equal(strikeDamage(strikeOf(500_000, { ceiling: 'low' })), strikeDamage(strikeOf(500_000)));
+      assert.ok(strikeDamage(strikeOf(2_000_000_000, { ceiling: 'low' })) < 6_601_000);
+    }
   });
 });
 
@@ -113,6 +142,13 @@ describe('伤害公式', () => {
     assert.equal(at(80), at(50));
   });
 
+  it('敌人「受到的伤害增加」放大衰减之后的伤害，不放大与伤加算', () => {
+    const strike = { raw: 100_000, curve: CURVES.attack, amplify: 10, taken: 20, supplement: 5_000 };
+    assert.equal(strikeDamage(strike), 137_000);
+    // 奥义和技能的与伤加算也吃与伤提升。
+    assert.equal(strikeDamage({ ...strike, supplementFirst: true }), 137_500);
+  });
+
   // 实战记录里量到的：追击每一下是本体（不含与伤加算）的百分之几，再加上全额的与伤加算。
   it('普攻的追击各打一下，每一下都加满与伤加算', () => {
     const strike = { raw: 100_000, curve: CURVES.attack, supplement: 5_000 };
@@ -137,5 +173,6 @@ describe('伤害公式', () => {
     assert.equal(chainDamage([1e6, 1e6], 'even', { damageUp: 20 }), 600_000);
     // 与伤加算在最后加，不受相性影响。
     assert.equal(chainDamage([1e6, 1e6], 'even', { damageUp: 20, supplement: 30_000 }), 630_000);
+    assert.equal(chainDamage([1e6, 1e6], 'even', { damageUp: 20, taken: 50, supplement: 30_000, amplify: 50 }), 1_395_000);
   });
 });

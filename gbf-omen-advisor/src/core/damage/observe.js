@@ -4,8 +4,11 @@
  * 奥义或技能打出伤害时，找同一个人在同一场战斗里、增减益最接近的普攻，配成一条线索。
  * 敌人的防御、武器盘、增益对两边的影响一样，相除就抵消了，剩下的就是倍率。
  */
+import { BOSS_CEILING } from '../../data/boss-ceiling.js';
+import { findBoss } from '../guide.js';
 import { differences, situationAt } from '../learner.js';
 import { characterId, fingerprint, LEADER, traitsKey } from '../party.js';
+import { CEILINGS } from './curves.js';
 
 /** 一场战斗里最多拿多少次出手来配对，够打一二十个回合。 */
 const MAX_STRIKES = 80;
@@ -91,6 +94,12 @@ function sameKind(hits) {
   return isMost(main, hits) ? main : [];
 }
 
+/** 大到可能碰到封顶的数字，看不出衰减之前是多少。没查到这个 Boss 封在哪里时按低的算。 */
+function isCeiled(values, boss) {
+  const reaches = (ceiling) => Math.max(...values) > CEILINGS[ceiling][0][0];
+  return reaches('low') && reaches(BOSS_CEILING[findBoss(boss)?.guide.id] ?? 'low');
+}
+
 /** 被动、反应顺带打出的不是技能本身的伤害，不算。 */
 const hitsOf = (contributions, target, source) => contributions.toward(target).hits.filter((hit) => hit.source === source && !hit.extra);
 
@@ -100,7 +109,7 @@ function strikesIn(outcome, party) {
   const found = { normals: [], uses: [] };
   const describe = (index, target, values, nth = 0) => {
     const { enemyId, boss, self } = situationAt(outcome, index, target, nth);
-    return { owner: characterId(before.members[index]), enemyId, boss, self, values };
+    return { owner: characterId(before.members[index]), enemyId, boss, self, values: values.length > 0 && isCeiled(values, before.bosses[target]) ? [] : values };
   };
 
   if (action === 'attack') {

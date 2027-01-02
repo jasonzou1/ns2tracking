@@ -44,7 +44,7 @@ describe('反推倍率', () => {
       near(multiplier, 1_250, 0.06);
       assert.equal(cap, 2_900_000);
     }
-    assert.equal(inferFrom({ book: 'cas', multiplier: 800, cap: 2_320_000 }, HIGH).cap, 2_320_000);
+    assert.equal(inferFrom({ book: 'cas', multiplier: 800, cap: 2_305_000 }, HIGH).cap, 2_305_000);
   });
 
   it('全都暴击、有的暴击，都不会把倍率看错 1.5 倍', () => {

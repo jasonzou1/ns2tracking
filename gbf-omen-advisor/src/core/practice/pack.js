@@ -399,6 +399,8 @@ const bossFields = {
   /** 普攻一下，打在有利属性的角色身上是多少。 */
   attack: optional(positive),
   defense: optional(number({ min: 1 })),
+  /** 单次伤害封顶：660 万、1310 万，或者不封。 */
+  ceiling: optional(oneOf(['low', 'high', 'none'])),
   /** 弱体耐性，百分比。 */
   resist: optional(number()),
   /** 对这些弱体免疫。 */

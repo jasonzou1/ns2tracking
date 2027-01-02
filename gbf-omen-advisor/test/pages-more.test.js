@@ -127,7 +127,7 @@ describe('接战', () => {
     assert.deepEqual(says('200,000,000', '250,000,000'), ['good', '落后 5000 万', '我方更快，照现在的速度约 1 小时后追上。']);
     assert.deepEqual(says('300,000,000', '250,000,000'), ['good', '领先 5000 万', '照现在的速度能保持到结束。']);
     assert.deepEqual(says('330,000,000', '320,000,000')[0], 'good');
-    assert.deepEqual(says('100,000,000', '300,000,000'), ['bad', '落后 2 亿', '照现在的速度追不上。要在结束前追平，每小时得打 1.2 亿。']);
+    assert.deepEqual(says('100,000,000', '300,000,000'), ['bad', '落后 2 亿', '照现在的速度追不上。要在结束前追平，每小时得打 1.18 亿。']);
     assert.deepEqual(says('300,000,000', '300,000,000'), ['warn', '打平', '我方更快。']);
     // 领先，但是对方更快。
     const behind = describeOutlook(viewAfter(visit('200,000,000', '100,000,000'), visit('210,000,000', '200,000,000', NOON + HOUR)), NOON + HOUR);
@@ -172,6 +172,32 @@ describe('自己的资料页', () => {
     assert.deepEqual(rows.map(({ label, items }) => [label, items.length]), [['自由', 1], ['火', 2]]);
     assert.deepEqual(rows[0].items[0].picture, { kind: 'summon', names: ['2040000001'] });
     assert.equal(supportsAsText(profile), '自由：Lv250 自由石\n火：Lv200 火石、Lv100 火石二');
+  });
+
+  // 照一位玩家的诊断文件里的结构写的：友招在模板里，自由四格，每种属性两格，空着的没有编号。
+  it('友招整块写在模板里的也认得', () => {
+    const slot = (place, name, rank) =>
+      `<div id="js-fix-summon${place}" class="btn-fix-image" data-location-href="summon/${place}" data-setid="1" data-masterid="2040000001" data-quality="99" data-image-id="2040000001_02"><img class="img-fix-summon" src="x.jpg" /></div><div class="prt-fix-spec"><div id="js-fix-summon${place}-name" class="prt-fix-name">${name}</div><div id="js-fix-summon${place}-info" class="prt-fix-info bless-${rank}-style">说明<br>两行</div></div>`;
+    const empty = '<div class="btn-fix-image" data-location-href="summon/list"></div><div class="prt-fix-info"></div>';
+    const template = `<script type="text/template" id="tpl-summon"><div class="prt-fix-support-wrap <%=obj.summon_list.shift().viewClassName%>"><div class="prt-fix-support">${slot('00', 'Lv250 自由石', 'rank1')}${slot('03', 'Lv200 自由石四', 'rank2')}</div></div><div class="prt-fix-support-wrap <%=obj.summon_list.shift().viewClassName%>">${slot('10', 'Lv200 火石', 'rank4')}${empty}</div><div>${slot('61', 'Lv250 暗石', 'rank3')}</div></script>`;
+    const { profile, pageReports } = browse([{ ...page, response: contentPage(`<img class="img-pc" data-image-name="100401"><span class="txt-user-name">我</span><div id="prt-support-summon-list"></div>${template}`) }]);
+    assert.deepEqual(profile.supports, [
+      { row: 0, column: 0, name: 'Lv250 自由石', image: '2040000001_02', rank: 'rank1' },
+      { row: 0, column: 3, name: 'Lv200 自由石四', image: '2040000001_02', rank: 'rank2' },
+      { row: 1, column: 0, name: 'Lv200 火石', image: '2040000001_02', rank: 'rank4' },
+      { row: 6, column: 1, name: 'Lv250 暗石', image: '2040000001_02', rank: 'rank3' },
+    ]);
+    assert.deepEqual(viewSupports(profile)[0].items[0].picture, { kind: 'summon', names: ['2040000001_02'] });
+    assert.ok(!pageReports.profile.missing.includes('友招'));
+  });
+
+  it('一个都没放和读不出来分得开', () => {
+    const open = (html) => browse([{ ...page, response: contentPage(`<span class="txt-user-name">我</span>${html}`) }]);
+    const missesSupports = (data) => (missingIn(data).profile ?? []).includes('友招');
+    const empty = open('<script type="text/template" id="tpl-summon"><div class="btn-fix-image" data-location-href="summon/list"></div></script>');
+    assert.deepEqual([empty.profile.supports, missesSupports(empty)], [[], false]);
+    const strange = open('<script type="text/template" id="tpl-summon"><div class="lis-summon"></div></script>');
+    assert.deepEqual([strange.profile.supports, viewSupports(strange.profile), missesSupports(strange)], [null, [], true]);
   });
 
   it('友招另外加载的，只看自己的', () => {

@@ -120,6 +120,23 @@ describe('练习场：武器技能在战斗里', () => {
     near(dealt({ crit: 100, critSupplement: 30_000 }), crit + 30_000);
   });
 
+  it('敌人「受到的伤害增加」放大衰减之后的伤害，不放大与伤加算', () => {
+    const cursed = { boss: { rules: [{ on: 'battleStart', effects: [{ type: 'status', status: 'takenUp', target: 'self', value: 50, turns: null }] }] } };
+    const base = dealt({});
+    near(dealt({}, undefined, cursed), base * 1.5);
+    near(dealt({ supplement: 30_000 }, undefined, cursed), base * 1.5 + 30_000);
+  });
+
+  it('单次伤害封顶看打的是谁，特殊奥义上限推的是它', () => {
+    const charge = (battle) => { battle.state.units[0].charge = 100; return battle.attack(); };
+    const huge = { attack: 50_000_000, ca: { multiplier: 1_250, cap: 3_370_000 } };
+    const most = (mods, ceiling) => dealt({ caAmplify: 400, ...mods }, charge, { unit: huge, boss: { ceiling } }) / 10_000;
+    near(most({}, 'low'), 660, 0.01);
+    near(most({}, 'high'), 1_310, 0.01);
+    near(most({ specialCaCap: 10 }, 'high'), 1_441, 0.01);
+    assert.ok(most({}, 'none') > 1_500);
+  });
+
   it('第三下的追击只加在三连击的第三下，奥义追击只加在奥义上', () => {
     const triple = { unit: { ta: 100 } };
     near(dealt({ thirdEcho: 60 }, undefined, triple), dealt({}, undefined, triple) * (1 + 0.6 / 3), 0.03);

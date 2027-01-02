@@ -5,7 +5,7 @@
  * 已经在实际的编队页上见过：might、stamina、e_atk、da_rate、ta_rate、windoptimus、hp、turn_dmg。
  * 其余的写法是按同样的规律推测的。
  */
-import { BONUSES, combine, IRRELEVANT } from './bonuses.js';
+import { BONUSES, IRRELEVANT, join } from './bonuses.js';
 
 /**
  * 攻刃、浑身、背水后面的数字是技能的种类。哪个数字是哪一类是推测的：全是神石武器的盘里只有 01、03、04，
@@ -76,12 +76,12 @@ export function recognizeIcon(icon) {
  */
 export function readEffects(effects, icons) {
   /** @type {import('./bonuses.js').Totals} */
-  let weapons = {};
+  const weapons = {};
   const unknown = [];
   for (const { icon, value } of effects) {
     const key = icons[icon] ?? recognizeIcon(icon);
     if (!key) unknown.push({ icon, value });
-    else if (key !== IRRELEVANT) weapons = combine(weapons, { [key]: value });
+    else if (key !== IRRELEVANT) weapons[key] = join(key, weapons[key] ?? 0, value);
   }
   return { weapons, unknown };
 }

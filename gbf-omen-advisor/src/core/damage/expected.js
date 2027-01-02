@@ -1,6 +1,7 @@
 /**
  * 这队人一次都没打过时，按编队页上的武器盘算出普攻和奥义各打多少。打过之后就用实战的数字，更准。
  */
+import { BOSS_CEILING, DEFAULT_CEILING } from '../../data/boss-ceiling.js';
 import { BOSS_DEFENSE, DEFAULT_DEFENSE } from '../../data/boss-defense.js';
 import { elementLabel, elementOf, matchupOf } from '../elements.js';
 import { findBoss } from '../guide.js';
@@ -24,6 +25,12 @@ export function expectedHits({ state, parties, current, roster, learned, evidenc
   const { now } = composeSetups(party, editsFor(party, edits[party.id]), known);
   if (!now.attack) return null;
   const boss = state.bosses.find(({ alive }) => alive);
-  const defense = (boss && BOSS_DEFENSE[findBoss(boss)?.guide.id]?.value) ?? DEFAULT_DEFENSE;
-  return typicalHits(now, { matchup: matchupOf(elementIn(state.members[0]), elementIn(boss)), defense, defenseDown: 0, buffs: {} });
+  const id = boss && findBoss(boss)?.guide.id;
+  return typicalHits(now, {
+    matchup: matchupOf(elementIn(state.members[0]), elementIn(boss)),
+    defense: BOSS_DEFENSE[id]?.value ?? DEFAULT_DEFENSE,
+    defenseDown: 0,
+    ceiling: BOSS_CEILING[id] ?? DEFAULT_CEILING,
+    buffs: {},
+  });
 }

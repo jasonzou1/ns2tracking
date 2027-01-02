@@ -40,7 +40,9 @@ function supportCard({ profile }, { now }) {
     profile.at,
     now,
     detail([profile.name, profile.id && `ID ${profile.id}`].filter(Boolean).join(' · ')),
-    rows.length > 0 ? facts(rows) : detail('没有读到友招：没有放，或者游戏是另外加载的，插件还认不出来。'),
+    rows.length > 0
+      ? facts(rows)
+      : detail(profile.supports ? '没有放友招。放了却没有显示的话，在游戏里再打开一次自己的资料页。' : '友招没有读出来，这一页的格式插件还不认识。可以把「设置」里「有些页面没读全」的内容复制了发给开发者。'),
     controls(copyButton('复制友招', 'copy-supports', () => supportsAsText(profile)), pictureButtons('友招', { pick: () => [element] }), profile.id && copyButton('复制 ID', 'copy-id', () => profile.id)),
   );
   return element;

@@ -47,21 +47,24 @@ const DUMMY_DEFENSE = 10;
  * @property {keyof MATCHUPS} matchup
  * @property {number} defense
  * @property {number} defenseDown
+ * @property {'low'|'high'|'none'} [ceiling] 单次伤害封顶，见 curves.js 的 CEILINGS
+ * @property {number} [taken] 敌人身上「受到的伤害增加」的合计
  * @property {Totals} buffs
  * @property {number} turns
  */
 
 function strikesOf({ attack }, member, bonuses, enemy) {
   const raw = hitBeforeCap({ attack: (attack * member.power) / 100, bonuses, ...enemy });
+  const skill = (potency) => skillStrike(raw, potency, bonuses, enemy);
   /** 追加伤害都按技能的上限和加成算。 */
-  const more = ({ more: parts = [] }) => parts.map(({ hits, ...part }) => ({ hits, strike: skillStrike(raw, part, bonuses) }));
+  const more = ({ more: parts = [] }) => parts.map(({ hits, ...part }) => ({ hits, strike: skill(part) }));
   return {
-    normal: normalStrike(raw, bonuses),
+    normal: normalStrike(raw, bonuses, enemy),
     /** 不知道倍率的是 null。 */
-    charged: member.ca.potency && chargeStrike(raw, member.ca.potency, bonuses),
+    charged: member.ca.potency && chargeStrike(raw, member.ca.potency, bonuses, enemy),
     chargedMore: more(member.ca.potency ?? {}),
     /** 和 member.skills 一一对应，不知道倍率的是 null。 */
-    skills: member.skills.map(({ potency }) => potency && { ...skillStrike(raw, potency, bonuses), more: more(potency) }),
+    skills: member.skills.map(({ potency }) => potency && { ...skill(potency), more: more(potency) }),
   };
 }
 
@@ -135,12 +138,12 @@ function toActor(member, isLeader, setup, bonuses, enemy) {
   };
 }
 
-function runTeam(setup, { matchup, defense, defenseDown, buffs, turns }, runs) {
+function runTeam(setup, { buffs, turns, ...enemy }, runs) {
   const bonuses = totalsOf(setup.weapons, buffs);
-  const enemy = { matchup, defense, defenseDown };
   const { chainCap: capUp = 0, chainDamage: damageUp = 0, chainAmplify: amplify = 0, supplement = 0 } = bonuses;
   const actors = setup.members.map((member, i) => toActor(member, i === 0, setup, bonuses, enemy));
-  return simulate({ actors, chain: (random, dealt) => chainDamage(dealt, matchup, { capUp, damageUp, amplify, supplement }) }, { turns, runs });
+  const chain = (random, dealt) => chainDamage(dealt, enemy.matchup, { capUp, damageUp, amplify, taken: enemy.taken, supplement });
+  return simulate({ actors, chain }, { turns, runs });
 }
 
 /* ---------- 结果 ---------- */
@@ -150,13 +153,14 @@ function runTeam(setup, { matchup, defense, defenseDown, buffs, turns }, runs) {
  * @param {Setup} setup
  * @param {Omit<Conditions, 'turns'>} conditions
  */
-export function typicalHits(setup, { matchup, defense, defenseDown, buffs }) {
+export function typicalHits(setup, { buffs, ...enemy }) {
+  const { matchup } = enemy;
   const bonuses = totalsOf(setup.weapons, buffs);
   const { da = 0, ta = 0 } = bonuses;
   const critChance = critChanceOf(bonuses, matchup);
   const typical = (strike) => typicalDamage(strike, critChance, matchup);
   return setup.members.map((member) => {
-    const { normal, charged, chargedMore, skills } = strikesOf(setup, member, bonuses, { matchup, defense, defenseDown });
+    const { normal, charged, chargedMore, skills } = strikesOf(setup, member, bonuses, enemy);
     const { triple, double } = comboOdds(member.da + da, member.ta + ta);
     return {
       hit: typical(normal),

@@ -44,24 +44,38 @@ const PEAK_CELLS = 3;
 const GUESS_CELLS = CRIT_CELLS;
 const GUESSES = [-6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6].map((step) => step * GUESS_CELLS);
 
-/** 效果写着「極大」的奥义，倍率和上限都高出一截。 */
-const MASSIVE_CA = { multiplier: 1_250, cap: 2_900_000 };
-/** 常见的上限和倍率是多少。`spread` 越大，偏离常见值越不稀奇。 */
+/** 资料库里每种上限的奥义有几个，倍率一般是多少。两样几乎是绑定的。 */
+const CAS = [
+  { cap: 1_685_000, count: 560, multiplier: 450 },
+  { cap: 2_020_000, count: 20, multiplier: 500 },
+  { cap: 2_305_000, count: 15, multiplier: 550 },
+  { cap: 2_420_000, count: 21, multiplier: 1_250 },
+  /** 主手武器的。 */
+  { cap: 2_527_500, count: 37, multiplier: 1_250 },
+  { cap: 2_900_000, count: 44, multiplier: 1_250 },
+  { cap: 3_370_000, count: 14, multiplier: 1_350 },
+];
+/** 资料里有几个奥义的上限和这些都不一样。 */
+const ODD_CAS = 10;
+const nearestCa = (cap) => CAS.reduce((best, each) => (Math.abs(Math.log(cap / each.cap)) < Math.abs(Math.log(cap / best.cap)) ? each : best));
+/** 打的次数越多，每一下的上限越低。 */
+const usualSkillCap = (times) => Number((700_000 / times ** 0.9).toPrecision(2));
+
+/** 常见的上限和倍率是多少。`capScore` 是这个上限有多常见（取对数），`spread` 越大，偏离常见值越不稀奇。 */
 const KINDS = {
   cas: {
     strikeOf: chargeStrike,
-    caps: [...measuredCaps('ca'), MASSIVE_CA.cap],
-    typicalCap: () => 1_685_000,
-    capSpread: 0.1,
-    typicalMultiplier: (cap) => (cap === MASSIVE_CA.cap ? MASSIVE_CA.multiplier : 450),
+    caps: measuredCaps('ca'),
+    typicalCap: () => CAS[0].cap,
+    capScore: (cap) => Math.log(CAS.find((each) => each.cap === cap)?.count ?? ODD_CAS),
+    typicalMultiplier: (cap) => nearestCa(cap).multiplier,
     multiplierSpread: 0.15,
   },
   skills: {
     strikeOf: skillStrike,
     caps: measuredCaps('skill'),
-    /** 打的次数越多，每一下的上限越低。 */
-    typicalCap: (times) => Number((700_000 / times ** 0.9).toPrecision(2)),
-    capSpread: 0.5,
+    typicalCap: usualSkillCap,
+    capScore: (cap, times) => rarity(cap, usualSkillCap(times), 0.5),
     /** 实测过的技能里，倍率和上限大致成比例。 */
     typicalMultiplier: (cap) => cap / 1300,
     multiplierSpread: 0.4,
@@ -257,7 +271,7 @@ function quantile(weights, share) {
  * @returns {Inferred}
  */
 export function infer(clues, book, totalsOf) {
-  const { strikeOf, caps, typicalCap, capSpread, typicalMultiplier, multiplierSpread } = KINDS[book];
+  const { strikeOf, caps, capScore, typicalMultiplier, multiplierSpread } = KINDS[book];
   const times = mean(clues.map((clue) => clue.times));
   const readings = clues.map(({ grid, normal, hits, gap }) => {
     const bonuses = totalsOf(grid);
@@ -268,7 +282,7 @@ export function infer(clues, book, totalsOf) {
   const isMeasured = (cap) => caps.includes(cap);
   const trials = capsToTry(readings, KINDS[book]).map((cap) => {
     const fits = readings.map((reading) => fitsOf(reading, cap, strikeOf));
-    const usual = rarity(cap, typicalCap(times), capSpread) - (isMeasured(cap) ? 0 : UNMEASURED);
+    const usual = capScore(cap, times) - (isMeasured(cap) ? 0 : UNMEASURED);
     const scoreOf = (multiplier, i) => usual + rarity(multiplier, typicalMultiplier(cap), multiplierSpread) + trust * sum(fits.map((each) => each[i]));
     return { cap, scores: MULTIPLIERS.map(scoreOf) };
   });

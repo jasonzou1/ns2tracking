@@ -262,13 +262,12 @@ export function chainBurst(fight) {
   const index = targetFoe(fight);
   const { matchup, element, bonuses } = aimAt(fight, lead, index);
   openFrame(fight, 'chain', `${count} 次奥义连锁`);
-  const flat = (bonuses.supplement ?? 0) + supplementOn(fight, index, 'chain');
-  const damage = chainDamage(
-    fight.charges.map(({ damage: each }) => each),
-    matchup,
-    { capUp: bonuses.chainCap, damageUp: bonuses.chainDamage, amplify: bonuses.chainAmplify, supplement: flat },
-  );
-  hurtFoe(fight, index, damage, { source: 'chain', element, by: null, flat });
+  const supplement = (bonuses.supplement ?? 0) + supplementOn(fight, index, 'chain');
+  const { chainCap: capUp, chainDamage: damageUp, chainAmplify: amplify = 0 } = bonuses;
+  const taken = changeOf(fight, foe(index), 'taken');
+  const dealt = fight.charges.map(({ damage }) => damage);
+  const damage = chainDamage(dealt, matchup, { capUp, damageUp, amplify, taken, supplement });
+  hurtFoe(fight, index, damage, { source: 'chain', element, by: null, flat: supplement * (1 + amplify / 100), isSettled: true });
   addContribution(fight.books[index], createContribution({ chainBurst: 1 }));
   notify(fight, 'chain');
 }
@@ -283,7 +282,7 @@ export function fatalChain(fight) {
   openFrame(fight, 'fatalChain', 'FC');
   for (const index of livingFoes(fight)) {
     const damage = power * FATAL_MATCHUPS[matchupOf(element, specOf(fight, foe(index)).element)];
-    hurtFoe(fight, index, damage, { source: 'chain', element, by: null, isFixed: true });
+    hurtFoe(fight, index, damage, { source: 'chain', element, by: null, isSettled: true });
     addContribution(fight.books[index], createContribution({ fatalChain: 1 }));
     // 不是弱体，不看命中，也不算进「附加弱体」。
     attach(fight, foe(index), weakness, foe(index));

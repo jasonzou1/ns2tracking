@@ -1,5 +1,5 @@
 /**
- * 伤害公式：攻击力 × 各项加成 ÷ 敌人的防御，再经过衰减。出处和核对用的算例见 README 与测试。
+ * 伤害公式：攻击力 × 各项加成 ÷ 敌人的防御，过一遍衰减，再算与伤，最后封顶。出处和核对用的算例见 docs/sources.md 与测试。
  *
  * 百分比一律写成 25 这样的数，表示 25%。
  */
@@ -57,20 +57,26 @@ export function hitBeforeCap({ attack, bonuses, matchup, defense, defenseDown = 
  * @property {number[][]} curve    衰减线，见 curves.js
  * @property {number} [capUp]      上限提升
  * @property {number} [amplify]    与伤提升，衰减之后再乘
+ * @property {number} [taken]      敌人身上「受到的伤害增加」，也是衰减之后乘，和与伤提升彼此相乘
  * @property {number} [supplement] 与伤加算，每一下固定增加的数值
- * @property {boolean} [supplementFirst] 技能和奥义先加后乘，普攻先乘后加
+ * @property {boolean} [supplementFirst] 技能和奥义的与伤加算也吃与伤提升，普攻的不吃
+ * @property {number[][]} [ceiling] 封顶，见 curves.js 的 CEILINGS；没有就是不封顶
+ * @property {number} [ceilingUp]  特殊奥义上限，把封顶往上推
  * @property {number[]} [echoes]   追击，每个来源各打一下，各是百分之几
  */
+
+/** 最后一步：封顶，再和游戏一样向上取整。 */
+const settle = ({ ceiling = [], ceilingUp = 0 }, damage) => Math.ceil(attenuate(damage, ceiling, ceilingUp / 100));
 
 /**
  * @param {Strike} strike
  * @param {number} [roll] 随机浮动的倍数，0.95～1.05
- * @returns {number} 实际伤害，和游戏一样向上取整
+ * @returns {number} 实际伤害
  */
 export function strikeDamage(strike, roll = 1) {
-  const { raw, curve, capUp = 0, amplify = 0, supplement = 0, supplementFirst = false, echoes = [] } = strike;
-  const dealt = attenuate(raw * roll, curve, capUp / 100);
-  const main = Math.ceil(supplementFirst ? (dealt + supplement) * factor(amplify) : dealt * factor(amplify) + supplement);
+  const { raw, curve, capUp = 0, amplify = 0, taken = 0, supplement = 0, supplementFirst = false, echoes = [] } = strike;
+  const dealt = attenuate(raw * roll, curve, capUp / 100) * factor(taken);
+  const main = settle(strike, supplementFirst ? (dealt + supplement) * factor(amplify) : dealt * factor(amplify) + supplement);
   return echoes.reduce((sum, echo) => sum + echoDamage(strike, main, echo), main);
 }
 
@@ -84,9 +90,10 @@ export const echoDamage = ({ supplement = 0, supplementFirst }, main, echo) =>
   Math.ceil(supplementFirst ? (main * echo) / 100 : ((main - supplement) * echo) / 100 + supplement);
 
 /** `strikeDamage` 的反函数：打出这么多伤害，衰减之前是多少。不含追击和随机浮动。 */
-export function rawOf(damage, { curve, capUp = 0, amplify = 0, supplement = 0, supplementFirst = false }) {
-  const dealt = supplementFirst ? damage / factor(amplify) - supplement : (damage - supplement) / factor(amplify);
-  return unattenuate(Math.max(0, dealt), curve, capUp / 100);
+export function rawOf(damage, { curve, capUp = 0, amplify = 0, taken = 0, supplement = 0, supplementFirst = false, ceiling = [], ceilingUp = 0 }) {
+  const before = unattenuate(damage, ceiling, ceilingUp / 100);
+  const dealt = supplementFirst ? before / factor(amplify) - supplement : (before - supplement) / factor(amplify);
+  return unattenuate(Math.max(0, dealt / factor(taken)), curve, capUp / 100);
 }
 
 /** 掷一次随机浮动。@param {() => number} random 0～1 */
@@ -109,12 +116,13 @@ export const MAX_CHAIN = 4;
 export const chainCap = (count) => softCap(CHAINS[Math.min(count, MAX_CHAIN)].curve);
 
 /**
- * 连锁没有随机浮动，属性只看有利不利，普通的上限提升对它也不起作用；与伤加算有用，最后再加。
+ * 连锁没有随机浮动，属性只看有利不利，普通的上限提升对它不起作用，也不封顶。与伤加算有用，和奥义一样先加再乘与伤提升。
  * @param {number[]} chargeAttacks 这回合按顺序打出的奥义伤害
  */
-export function chainDamage(chargeAttacks, matchup, { capUp = 0, damageUp = 0, amplify = 0, supplement = 0 } = {}) {
+export function chainDamage(chargeAttacks, matchup, { capUp = 0, damageUp = 0, amplify = 0, taken = 0, supplement = 0 } = {}) {
   const chain = CHAINS[Math.min(chargeAttacks.length, MAX_CHAIN)];
   if (!chain) return 0;
   const total = chargeAttacks.slice(0, MAX_CHAIN).reduce((sum, value) => sum + value, 0);
-  return Math.ceil(attenuate(total * chain.share * factor(MATCHUPS[matchup]) * factor(damageUp), chain.curve, capUp / 100) * factor(amplify) + supplement);
+  const dealt = attenuate(total * chain.share * factor(MATCHUPS[matchup]) * factor(damageUp), chain.curve, capUp / 100);
+  return Math.ceil((dealt * factor(taken) + supplement) * factor(amplify));
 }

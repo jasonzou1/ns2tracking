@@ -147,7 +147,7 @@ export const STATUS_BOOK = {
   keen: good('暴击附带与伤加算', { ...points(50_000, { critSupplement: 1 }, null), known: true }),
   caDamageUp: good('奥义伤害 UP', percent(50, { caDamage: 1 })),
   caCapUp: good('奥义上限 UP', percent(20, { caCap: 1 })),
-  specialCaCapUp: good('奥义特殊上限 UP', { value: 30, unit: '%', text: '只提高一次奥义最多打多少，没有模拟' }),
+  specialCaCapUp: good('奥义特殊上限 UP', { ...percent(30, { specialCaCap: 1 }), text: '只提高一次奥义最多打多少' }),
   chainDamageUp: good('连锁伤害 UP', percent(30, { chainDamage: 1 })),
   chainCapUp: good('连锁上限 UP', percent(20, { chainCap: 1 })),
   skillDamageUp: good('技能伤害 UP', percent(30, { skillDamage: 1 })),

@@ -56,7 +56,7 @@ export const BONUSES = {
 
   caDamage: { group: 'charge', label: '奥义伤害', original: '奥義ダメージ', limit: 120 },
   caCap: { group: 'charge', label: '奥义上限', original: '奥義ダメージ上限', limit: 100 },
-  specialCaCap: { group: 'charge', label: '特殊奥义上限', original: '奥義特殊ダメージ上限', limit: 30, hint: '和上面的奥义上限分开叠' },
+  specialCaCap: { group: 'charge', label: '特殊奥义上限', original: '奥義特殊ダメージ上限', limit: 30, hint: '只把单次伤害封顶（660 万、1310 万）往上推，奥义没打到封顶就没有用' },
   caAmplify: { group: 'charge', label: '奥义与伤提升', original: '奥義与ダメージUP' },
   caSupplement: { group: 'charge', label: '奥义与伤加算', original: '奥義与ダメージ上昇', limit: 1_000_000, isFlat: true },
   chainAmplify: { group: 'charge', label: '奥义连锁的与伤', original: '奥義連鎖の与ダメージ' },
@@ -83,12 +83,16 @@ export function echoesOf({ echo = 0, echoHits = 1 }) {
 /** 图标的意思是「和伤害无关」。 */
 export const IRRELEVANT = 'none';
 
-/** 武器技能的合计加上战斗里的增益。同一项相加，只有独立乘区之间是相乘的。 */
+const compound = (a, b) => ((1 + a / 100) * (1 + b / 100) - 1) * 100;
+/** 同一种来源的两份合成一份：相加，只有独立乘区之间是相乘的。 */
+export const join = (key, a, b) => (key === 'others' ? compound(a, b) : a + b);
+
+/** 武器技能的合计加上战斗里的增益。大多相加；奥义伤害是例外，武器盘的和增益的彼此相乘。 */
 export function combine(/** @type {Totals} */ weapons, /** @type {Totals} */ buffs) {
   const total = { ...weapons };
   for (const [key, value] of Object.entries(buffs)) {
     const current = total[key] ?? 0;
-    total[key] = key === 'others' ? ((1 + current / 100) * (1 + value / 100) - 1) * 100 : current + value;
+    total[key] = key === 'caDamage' ? compound(current, value) : join(key, current, value);
   }
   return total;
 }

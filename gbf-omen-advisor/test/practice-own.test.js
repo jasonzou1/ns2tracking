@@ -248,19 +248,27 @@ describe('练习场：Boss 的数值从哪来', () => {
   it('没改过时照原样，缺的写明是假设', () => {
     const { foe: same, sources } = tuneFoe(foe);
     assert.deepEqual(same, foe);
-    assert.deepEqual(sources, { element: 'guide', hp: 'guide', attack: 'guide', defense: 'assumed', ct: 'assumed', resist: 'guide' });
+    assert.deepEqual(sources, { element: 'guide', hp: 'guide', attack: 'guide', defense: 'assumed', ct: 'assumed', resist: 'guide', ceiling: 'assumed' });
   });
 
   it('打过的用读到的 HP 和 CT；攻略写了属性就不改', () => {
     const { foe: tuned, sources } = tuneFoe(foe, {}, seen);
-    assert.deepEqual([tuned.hp, tuned.ct, tuned.element, tuned.assumed], [101_000_000, 3, 'fire', ['防御值']]);
+    assert.deepEqual([tuned.hp, tuned.ct, tuned.element, tuned.assumed], [101_000_000, 3, 'fire', ['防御值', '单次伤害封顶']]);
     assert.deepEqual([sources.hp, sources.ct, sources.element], ['seen', 'seen', 'guide']);
   });
 
   it('自己填的优先，低 HP 时会变的跟着按比例变', () => {
-    const { foe: tuned, sources } = tuneFoe(foe, { attack: 3_000, ct: 5 }, seen);
-    assert.deepEqual([tuned.attack, tuned.ct, tuned.phases[0].attack], [3_000, 5, 6_000]);
-    assert.deepEqual([sources.attack, sources.ct], ['typed', 'typed']);
+    const { foe: tuned, sources } = tuneFoe(foe, { attack: 3_000, ct: 5, ceiling: 'low' }, seen);
+    assert.deepEqual([tuned.attack, tuned.ct, tuned.phases[0].attack, tuned.ceiling], [3_000, 5, 6_000, 'low']);
+    assert.deepEqual([sources.attack, sources.ct, sources.ceiling], ['typed', 'typed', 'typed']);
+  });
+
+  it('单次伤害封顶照 Boss 的种类，没查到的按 1310 万并写明是假设', () => {
+    const built = (id) => libraryFoes().find((each) => each.id === id).build();
+    for (const [id, ceiling, isKnown] of [['wilnas', 'low', true], ['mugen', 'high', true], ['belial', 'high', false]]) {
+      const found = built(id);
+      assert.deepEqual([found.ceiling, !found.assumed.includes('单次伤害封顶')], [ceiling, isKnown], id);
+    }
   });
 
   it('每一种假设的数值都能改', () => {

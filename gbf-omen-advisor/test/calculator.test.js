@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { adjust, BONUSES, combine } from '../src/core/damage/bonuses.js';
 import { assumedDamage, calculate, rankSkills, solveEstimate } from '../src/core/damage/calculator.js';
+import { BOSS_CEILING } from '../src/data/boss-ceiling.js';
 import { BOSS_DEFENSE } from '../src/data/boss-defense.js';
 import { LIBRARY } from '../src/data/library.js';
 
@@ -30,6 +31,11 @@ describe('加成的合并', () => {
     assert.deepEqual({ ...total, others: Math.round(total.others) }, { normal: 130, others: 80, da: 10 });
   });
 
+  it('武器盘的奥义伤害和增益的相乘', () => {
+    const [weapons, buffs] = [{ caDamage: 50 }, { caDamage: 20 }];
+    assert.equal(run({ weapons }, { buffs }).members[0].caHit, 4_500 * 1.5 * 1.2);
+  });
+
   it('叠到上限就不再增加，去掉时不会变成负数，已经超过的保持原样', () => {
     assert.deepEqual(adjust({ cap: 15 }, { cap: 7 }), { cap: 20 });
     assert.deepEqual(adjust({ cap: 27 }, { cap: 7 }), { cap: 27 });
@@ -39,10 +45,10 @@ describe('加成的合并', () => {
   });
 });
 
-describe('防御值数据', () => {
+describe('防御值、单次伤害封顶的数据', () => {
   it('编号都在策略库里', () => {
     const ids = new Set(LIBRARY.map(({ id }) => id));
-    for (const id of Object.keys(BOSS_DEFENSE)) assert.ok(ids.has(id), id);
+    for (const id of [BOSS_DEFENSE, BOSS_CEILING].flatMap(Object.keys)) assert.ok(ids.has(id), id);
   });
 });
 
@@ -58,6 +64,19 @@ describe('伤害计算', () => {
   it('攻击力按角色的比例算，属性相性和防御 DOWN 都算进去', () => {
     const { members } = run({ members: [member(), member({ power: 50 })] }, { matchup: 'strong', defense: 20, defenseDown: 50 });
     assert.deepEqual(members.map(({ hit }) => hit), [1_500, 750]);
+  });
+
+  it('单次伤害封顶、敌人「受到的伤害增加」，普攻、奥义、技能都算', () => {
+    const giant = { multiplier: 1_250, cap: 3_370_000 };
+    const hits = (conditions, attack = 10_000) => {
+      const [{ hit, caHit, skillUses }] = run({ attack, members: [member({ ca: { potency: giant }, skills: [slash({ multiplier: 300, cap: 635_000, hits: 1 })] })] }, conditions).members;
+      return [hit, caHit, skillUses[0].damage].map(Math.round);
+    };
+    assert.deepEqual(hits({ taken: 20 }), [1_200, 15_000, 3_600]);
+    // 衰减之后 337 万左右，敌人多吃 200% 就超过 660 万了。
+    const [[hit, free, skill], capped] = ['none', 'low'].map((ceiling) => hits({ taken: 200, ceiling }, 5_000_000));
+    assert.ok(free > 10_000_000, free);
+    assert.deepEqual([capped[0], Math.round(capped[1] / 10_000), capped[2]], [hit, 660, skill]);
   });
 
   it('三连率先判定，剩下的部分才判定二连率', () => {

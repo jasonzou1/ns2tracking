@@ -22,8 +22,8 @@ const skillWith = (id, values, extra) => ['ability_result', { ability_id: String
 const bossStatuses = (ids) => ({ cmd: 'condition', to: 'boss', pos: 0, condition: { buff: [], debuff: ids.map((status) => ({ status })) } });
 
 /** 从头打一场，每次行动之后记一次。`statuses[i]` 是第 i 次行动之后敌人身上的增减益。 */
-function fight(actions, { evidence = createEvidence(), party = PARTY, raid = 90001, statuses = [] } = {}) {
-  let { state } = reduceBattle(null, { endpoint: 'start', request: null, response: startResponse({ raid_id: raid }) });
+function fight(actions, { evidence = createEvidence(), party = PARTY, raid = 90001, statuses = [], boss } = {}) {
+  let { state } = reduceBattle(null, { endpoint: 'start', request: null, response: startResponse({ raid_id: raid, ...(boss && { boss }) }) });
   actions.forEach(([endpoint, request, scenario], i) => {
     const result = reduceBattle(state, { endpoint, request, response: abilityResponse(statuses[i] ? [...scenario, bossStatuses(statuses[i])] : scenario) });
     if (result.outcome) observe(evidence, result.outcome, party, raid + i);
@@ -42,6 +42,14 @@ describe('记下可以反推倍率的数字', () => {
   it('先用技能、后普攻也配得上', () => {
     const { skills } = fight([skillWith(202, [400_000]), attackWith(normal(1, [100_000]))]);
     assert.deepEqual(skills[skillId(202)].clues.map(({ normal: values }) => values), [[100_000]]);
+  });
+
+  it('大到可能碰到单次伤害封顶的不记：没查到这个 Boss 封在哪里时按 660 万算', () => {
+    const actions = [attackWith(normal(1, [1_000_000])), attackWith(chargeAttack(1, 9_000_000))];
+    assert.deepEqual(fight(actions).cas, {});
+    const lucifer = { param: [{ name: { ja: 'Lv250 ルシファー零', en: '' }, hp: 1e9, hpmax: 1e9 }] };
+    assert.deepEqual(Object.values(fight(actions, { boss: lucifer }).cas).map(({ clues }) => clues[0].hits), [[9_000_000]]);
+    assert.deepEqual(fight([actions[0], attackWith(chargeAttack(1, 13_000_000))], { boss: lucifer }).cas, {});
   });
 
   it('奥义按角色记；主角的跟着队伍走，不知道是哪支队伍就不记', () => {

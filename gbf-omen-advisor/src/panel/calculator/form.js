@@ -2,6 +2,7 @@
  * 计算器的输入部分：打谁、武器盘、角色、增益。
  */
 import { BATTLE_BUFFS, BONUSES, GROUPS, IRRELEVANT } from '../../core/damage/bonuses.js';
+import { CEILING_LABELS } from '../../core/damage/curves.js';
 import { iconName, recognizeIcon } from '../../core/damage/icons.js';
 import { amountOf, describeBasis, viewCheck } from '../../core/damage/report.js';
 import { TYPICAL_TRAITS } from '../../core/damage/setup.js';
@@ -28,6 +29,7 @@ const MATCHUP_OPTIONS = [
   { value: 'weak', label: '不利' },
   { value: 'plain', label: '敌人无属性' },
 ];
+const CEILING_OPTIONS = Object.entries(CEILING_LABELS).map(([value, label]) => ({ value, label }));
 const BOSS_OPTIONS = [{ value: '', label: '自己填' }, ...LIBRARY.map(({ id, zh, hp }) => ({ value: id, label: `${zh}（HP ${formatDamage(hp[0])}）` }))];
 
 function partyLabel({ id, name, estimate }, inUse) {
@@ -35,15 +37,17 @@ function partyLabel({ id, name, estimate }, inUse) {
   return notes.length > 0 ? `${name}（${notes.join('，')}）` : name;
 }
 
-function describeDefense({ boss, defense, conditions }) {
+/** 选了 Boss 之后，哪些数值没查到，先按什么算。 */
+function describeBoss({ boss, defense, ceiling, conditions }) {
   if (!boss) return '';
-  if (!defense) return `没查到${boss.zh}的防御值，先按 ${conditions.defense} 算，知道的话可以改。`;
-  return defense.note ? `防御值：${defense.note}。` : '';
+  const unknown = [!defense && `防御值按 ${conditions.defense}`, !ceiling && `单次伤害封顶按 ${CEILING_LABELS[conditions.ceiling]}`].filter(Boolean);
+  const notes = [defense?.note && `防御值：${defense.note}。`, unknown.length > 0 && `${boss.zh}没查到的先这样算：${unknown.join('，')}。知道的话可以改。`];
+  return notes.filter(Boolean).join('');
 }
 
 export function renderTarget(current, ui) {
   const { choices, party, boss, inUse } = current;
-  const defenseNote = describeDefense(current);
+  const bossNote = describeBoss(current);
   const enemyField = (label, key, options) =>
     labeled(label, numberInput({ write: ({ settings }, value) => put(settings.enemy, key, value), ...options }, ui));
   return card(
@@ -68,7 +72,7 @@ export function renderTarget(current, ui) {
         select(BOSS_OPTIONS, {
           value: boss?.id ?? '',
           focusKey: 'calc-boss',
-          onchange: (id) => ui.rebuild(({ settings }) => (settings.enemy = { ...settings.enemy, id, defense: undefined })),
+          onchange: (id) => ui.rebuild(({ settings }) => (settings.enemy = { ...settings.enemy, id, defense: undefined, ceiling: undefined })),
         }),
         { className: 'wide' },
       ),
@@ -86,12 +90,22 @@ export function renderTarget(current, ui) {
         write: ({ settings }, value = 0) => (settings.enemy.defenseDown = value),
         max: 50,
       }),
+      enemyField('受到的伤害 UP %', 'taken', { read: ({ conditions }) => conditions.taken }),
+      labeled(
+        '单次伤害封顶',
+        select(CEILING_OPTIONS, {
+          value: current.conditions.ceiling,
+          focusKey: 'calc-ceiling',
+          onchange: (value) => ui.rebuild(({ settings }) => (settings.enemy.ceiling = value)),
+        }),
+        { hint: '与伤提升、与伤加算都算完之后的第二道上限。方阵、六龙是 660 万，九柱神、列万斯和更难的是 1310 万' },
+      ),
       labeled(
         '打几回合',
         numberInput({ read: ({ conditions }) => conditions.turns, write: ({ settings }, value = 1) => (settings.turns = Math.max(1, Math.round(value))), max: 30 }, ui),
       ),
     ),
-    defenseNote && h('p', { className: 'note' }, defenseNote),
+    bossNote && h('p', { className: 'note' }, bossNote),
   );
 }
 
