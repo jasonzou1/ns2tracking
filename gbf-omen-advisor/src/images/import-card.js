@@ -49,7 +49,7 @@ const renderSteps = (where) =>
   h(
     'ol',
     { className: 'import-steps' },
-    h('li', {}, '在游戏里把想看到的角色、武器、Boss 的页面看一遍，图片就会存进缓存。'),
+    h('li', {}, '在游戏里把想看到的角色、武器、Boss 的页面看一遍，图片就会存进缓存；战斗动画要打一场才有。'),
     where
       ? h('li', {}, '复制缓存的位置：', copyable(where.folder, '复制', 'import-folder'))
       : h('li', {}, '找到缓存的位置：在地址栏打开 chrome://version，看「个人资料路径」，缓存通常是那个文件夹里的 Cache。'),
@@ -68,6 +68,7 @@ const renderHelp = (where) =>
       `缓存里只有看过的图，而且所有网站合用${where ? `，最多约 ${where.most}` : ''}，满了就删旧的。每次导入会累加，玩一阵再导入一次，会慢慢变全。`,
       where?.larger && ['想让浏览器多留一些：右键它的快捷方式，选「属性」，在「目标」最后加一个空格和下面这段；完全关掉浏览器，再从这个快捷方式打开。最多会占 2 GB 硬盘。', copyable(where.larger, '复制', 'import-larger')],
     ),
+    h('li', {}, h('strong', {}, '战斗动画：'), '别的网站放过的，文件名还是游戏里的样子就认得。可以试试中文 wiki 角色页的「动画」：在这个浏览器里看一遍，再导入。'),
     where &&
       h('li', {}, h('strong', {}, '文件被占用：'), `先复制下面这行，再关掉浏览器，${where.run}。跑完打开浏览器，在这里选「下载」里的 gbf-cache。`, copyable(where.command, '复制命令', 'import-command')),
     h('li', {}, h('strong', {}, '不在那个位置：'), '浏览器里有几个用户的话，「Default」可能是「Profile 1」「Profile 2」。在地址栏打开 chrome://version，看「个人资料路径」最后一截是什么，把位置里的「Default」换成它。'),

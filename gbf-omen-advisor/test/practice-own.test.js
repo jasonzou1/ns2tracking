@@ -213,6 +213,20 @@ describe('练习场：把自己的东西搬进来', () => {
     assert.deepEqual([faces.skill('hero', 0), faces.skill('hero', 1)], ['ability/m/5_1', null]);
   });
 
+  it('立绘先用剧情里的，再用几种大张的；小的头像不算', () => {
+    const index = createImageIndex(['npc/s/3040900000_02', 'npc/zoom/3040900000_02', 'npc/sd/3040900000_02', 'body//3040900000_02', 'npc/m/3040900000_02']);
+    const facesOf = (image) => createFaces({ index, chosen: {}, written: () => ({ image }) });
+    assert.deepEqual(facesOf('3040900000_02').standing('hero'), ['body//3040900000_02', 'npc/sd/3040900000_02', 'npc/zoom/3040900000_02']);
+    assert.deepEqual(facesOf('3040999000_01').standing('hero'), []);
+  });
+
+  it('找动画要用的：编号，还有实战里写着的文件名、主角的主手武器', () => {
+    const items = { characters: [{ id: 'own:1', images: ['310601_sw_1_01'], icons: [], motion: 'kks_sw_1_01', hit: 'phit_sw_0001', weapon: '1040990001' }] };
+    const faces = createFaces({ index: createImageIndex([]), chosen: {}, own: items, bosses: { wilnas: { images: ['7300001'] } } });
+    assert.deepEqual(faces.clues('characters', 'own:1'), { images: ['310601_sw_1_01'], motion: 'kks_sw_1_01', hit: 'phit_sw_0001', weapon: '1040990001' });
+    assert.deepEqual(faces.clues('bosses', 'wilnas').images, ['7300001']);
+  });
+
   it('资料库里写着游戏编号的，不用见过也能找到图片', () => {
     const numbered = createLibrary({ ...ENTRIES, characters: [{ ...ENTRIES.characters[0], gameId: '3040111000' }] });
     const faces = createFaces({ index: createImageIndex(['npc/m/3040111000_01']), chosen: {}, library: numbered });

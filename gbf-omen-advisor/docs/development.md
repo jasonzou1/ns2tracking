@@ -34,6 +34,18 @@ npm test
 - 开关存在 `chrome.storage.local` 的 `pictures` 里，默认关着；关着的时候一个请求都不会有。
 - 本机有的不去要，快要看到的才去要，要不到的这次就不再要。每种图在服务器上的位置见 `image-key.js` 的 `pathOf` 和 `on-server.js`。
 
+## 战斗动画
+
+游戏的战斗动画由 Adobe Animate 导出：一个脚本写着每一格画什么、放在哪里，加上一到几张拆成碎片的动作图。
+
+- **地址**：脚本在 `……/js/cjs/<名字>.js`，动作图在 `……/img/sp/cjs/<名字>.png`，图多时名字后面加 `_a`、`_b`。
+- **名字**：`npc_<角色>_<第几张立绘>` 是队员，`<职业>_<武器种类>_<0 古兰，1 姬塔>_<配色>` 是主角，`enemy_…` 是敌人；`nsp_…`、`sp_<武器>_…`、`esp_…` 是队员、主角、敌人的奥义；`phit_…`、`ehit_…` 是打中时的特效，`ab_…` 是技能，`summon_…` 是召唤。后面的 `_s2`、`_s3` 是盖满画面的版本。
+- **谁用哪个**：`src/core/motion/files.js`。实战数据里写着主角和队员用的是哪个文件，后台会记下来；没有就按编号找。
+
+脚本来自网络，不能拿来运行（清单的安全策略也不允许）。`script.js` 是一个只认得一小部分 JavaScript 的解释器：能建东西、设数值、排时间轴，碰不到浏览器的任何功能，遇到不认得的写法就停下来报错。`timeline.js`、`nodes.js`、`shapes.js`、`draw.js` 是它要用到的画画的部分，`scene.js` 把人和特效摆到台上，画在 `src/practice/battle/screen.js` 的画布里。
+
+`test/motion-golden.json` 记着自己做的示例每一格画在哪里，是用原来的播放器（CreateJS 1.0.0）逐点比过以后存下来的。
+
 ## 版面
 
 一栏、两栏还是三栏，看面板有多宽、字有多大，写在样式的 `@container` 里。战斗页自己排（`pages.css` 的「战斗」），其他页由 `src/panel/columns.js` 把卡片分到各栏。卡片也是一个 `@container`，里面的表格要不要折行，看的是卡片有多宽，不是面板有多宽。
@@ -57,6 +69,8 @@ node tools/build-library.mjs characters.csv weapons.csv summons.csv weapon_skill
 ```
 
 它会列出看着不对的地方（比如 HP 里混进了脚注的编号）。每个条目占一行，看改动就知道更新了什么。许可见 [`src/data/wiki/LICENSE.md`](../src/data/wiki/LICENSE.md)。
+
+`src/data/brotli-words.js` 是解压要用的词表，由 `tools/build-brotli-words.mjs` 从规格的原文生成，平时不用动。
 
 ## 文件
 
@@ -98,17 +112,19 @@ src/core/record/           战斗记录：每回合做了什么、每个人打�
 src/core/practice/         练习场：资料格式、编队、提示、文字说明
 src/core/practice/battle/  练习场的战斗引擎：给它编队和种子，一条指令得出下一个战况
 src/core/pictures.js       每样东西该用游戏里的哪张图
-src/core/cache/            从浏览器的缓存文件里找游戏图片，guide.js 是给玩家看的导入说明，on-server.js 说缺的图在服务器上是哪张
+src/core/cache/            从浏览器的缓存文件里找游戏的图片和动画，guide.js 是给玩家看的导入说明，on-server.js 说缺的图在服务器上是哪张，unpack.js 解压
+src/core/motion/           战斗动画：读脚本、播放、把人和特效摆到台上
 src/data/bosses/           各 Boss 的攻略
 src/data/wiki/             角色、武器、召唤石的资料，整理自 gbf.wiki
 src/data/                  防御值、武器技能、神器技能、日文名等
-src/images/                图片：存取、向服务器要，和导入用的卡片（侧边栏、练习场共用）
+src/images/                图片和动画：存取、向服务器要，和导入用的卡片（侧边栏、练习场共用）
 src/panel/                 侧边栏：panel.js 是入口，render-*.js 是这回合怎么打
 src/panel/game-image.js    显示图片，没有时用字代替
 src/panel/columns.js       拉宽之后分栏
 src/panel/window.js        单独的窗口
 src/panel/calculator/      计算页
 src/panel/pages/           各页，battle.js 是战斗页，battle-data.js 是上面的战斗数据
-src/practice/              练习场的页面：setup/ 是编队，battle/ 是战斗，materials.js 导入图片和资料包
+src/practice/              练习场的页面：setup/ 是编队，battle/ 是战斗（screen.js 是画面），materials.js 导入图片和资料包，motion-check.js 检查动画
 tools/build-library.mjs    由表格生成 src/data/wiki/
+tools/build-brotli-words.mjs  由规格的原文生成解压用的词表
 ```

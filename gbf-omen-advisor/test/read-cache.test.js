@@ -48,6 +48,7 @@ describe('认图片', () => {
     assert.equal(at('assets/img/sp/ui/icon/bonus/1.png').key, 'bonus//1');
     assert.equal(at('assets/img/sp/assets/artifact/s/301010101.jpg').key, 'artifact/s/301010101');
     assert.equal(at('assets/img/sp/ui/icon/job/310601.png').key, 'job//310601');
+    assert.equal(at('assets/img/sp/quest/scene/character/body/3040036000_02.png').key, 'body//3040036000_02');
   });
 
   it('道具连着种类记，皮肤多套的那层文件夹不算', () => {

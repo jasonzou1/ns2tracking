@@ -30,3 +30,11 @@
 - 敌人的防御值：[神ゲー攻略](https://kamigame.jp/%E3%82%B0%E3%83%A9%E3%83%96%E3%83%AB/%E3%82%AF%E3%82%A8%E3%82%B9%E3%83%88/%E3%83%9E%E3%83%AB%E3%83%81%E3%83%90%E3%83%88%E3%83%AB/%E9%98%B2%E5%BE%A1%E5%80%A4%E4%B8%80%E8%A6%A7.html)、[GameWith](https://xn--bck3aza1a2if6kra4ee0hf.gamewith.jp/article/show/353532)
 - 武器技能的数值：GameWith 的[武器技能一览](https://xn--bck3aza1a2if6kra4ee0hf.gamewith.jp/article/show/255060)、[浑身](https://xn--bck3aza1a2if6kra4ee0hf.gamewith.jp/article/show/298046)、[背水](https://xn--bck3aza1a2if6kra4ee0hf.gamewith.jp/article/show/301895)、[上限 UP](https://xn--bck3aza1a2if6kra4ee0hf.gamewith.jp/article/show/302426)
 - 编成页的合计和预测伤害包含什么：GameWith 的[武器技能合计显示](https://xn--bck3aza1a2if6kra4ee0hf.gamewith.jp/article/show/292037)、[naruosan](https://naruosan.com/3329/)
+
+## 图片、缓存和战斗动画
+
+- 浏览器的缓存有多大、满了怎么删、怎么改大：Chromium 的源代码 [cache_util.cc](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/net/disk_cache/cache_util.cc)、[chrome_command_line_pref_store.cc](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/chrome/browser/prefs/chrome_command_line_pref_store.cc)、[profile_network_context_service.cc](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/chrome/browser/net/profile_network_context_service.cc)
+- 图片放在哪里、怎么起名：[Tarou](https://github.com/Waaatanuki/Chrome-Extension-Tarou)；剧情立绘的文件夹来自 [The Spriters Resource](https://www.spriters-resource.com/mobile/granbluefantasy) 上的说明
+- 战斗动画的文件格式、起名和摆放的位置：MizaGBF 的 [GBFAP](https://github.com/MizaGBF/GBFAP)（MIT 许可）和 Waaatanuki 的 [gbf-character-animation](https://github.com/Waaatanuki/gbf-character-animation)。解释器和播放器是自己写的，没有用它们的代码；核对画面时用了 GBFAP 自带的示例人物和 [CreateJS](https://createjs.com/) 1.0.0，这些都没有放进扩展
+- 本地缓存工具的文件夹长什么样：[GBF-Accelerator](https://github.com/Sagisawa/GBF-Accelerator)，只看了说明和存文件的规则
+- 解压：[RFC 7932](https://www.rfc-editor.org/rfc/rfc7932)（Brotli，词表取自它的附录，许可写在 [`src/data/brotli-words.js`](../src/data/brotli-words.js) 开头）、[RFC 8878](https://www.rfc-editor.org/rfc/rfc8878)（Zstandard）

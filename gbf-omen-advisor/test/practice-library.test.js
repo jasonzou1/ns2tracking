@@ -144,6 +144,14 @@ describe('练习场：用资料库的东西编队', () => {
     assert.deepEqual(at('auto')[1].gridAt(100), at(ENTRIES.weapons.find(({ id }) => id === 'Ixaba').skillLevel)[1].gridAt(100));
   });
 
+  it('主手武器：一把一把摆的是第一把，直接填合计的看主手那一格', () => {
+    const mainHandOf = (parts) => composeTeam(parts, catalog.forTeam(parts)).mainHand;
+    assert.equal(mainHandOf(team(['sample-leader'], [ixaba], [])), ixaba);
+    assert.equal(mainHandOf(team(['sample-leader'], [], [])), null);
+    assert.equal(mainHandOf(team(['sample-leader'], [], [], { grid: 'totals', mainHand: [ixaba] })), ixaba);
+    assert.equal(mainHandOf(team(['sample-leader'], [ixaba], [], { grid: 'totals', mainHand: [null] })), null);
+  });
+
   it('写明了对谁有用的武器技能：擅长的武器、主角、全队', () => {
     const [, fire, wind] = compose(team(['sample-leader', percival, katzelia], [idOf('weapons', 'Ultima Sword')], []));
     assert.deepEqual([fire.kinds, fire.gridAt(100).bonuses.ex, wind.gridAt(100).bonuses.ex], [['sword'], 25, undefined]);

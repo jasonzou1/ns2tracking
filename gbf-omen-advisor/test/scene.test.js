@@ -4,6 +4,7 @@ import { actOf, poseOf } from '../src/core/motion/acts.js';
 import { Actor } from '../src/core/motion/actor.js';
 import { cardOf, standingOf } from '../src/core/motion/figures.js';
 import { readMotion } from '../src/core/motion/read-motion.js';
+import { rehearse } from '../src/core/motion/rehearse.js';
 import { Scene } from '../src/core/motion/scene.js';
 import { hitSpark } from '../src/core/motion/sparks.js';
 import { effectFile, npcFile } from './motion-files.js';
@@ -279,5 +280,23 @@ describe('用图片代替', () => {
     const image = /** @type {any} */ ({ width: 290, height: 116 });
     assert.deepEqual(size(cardOf('foe', { image, letter: '', color: '' })).map(Math.round), [300, 120]);
     assert.deepEqual(size(cardOf('ally', { image, letter: '', color: '' })), size(card()));
+  });
+});
+
+describe('排练导入的动画', () => {
+  const check = (name, source) => rehearse(readMotion(name, source));
+
+  it('每个动作都走一遍；特效没有动作，从头放到尾', () => {
+    const motion = person();
+    const { labels, frames, problems, isBlank } = check(NPC, npcFile(NPC));
+    assert.deepEqual([labels, problems, isBlank], [[...motion.labels.keys()], [], false]);
+    assert.equal(frames, [...motion.labels.values()].reduce((sum, length) => sum + length, 0));
+    assert.deepEqual(check(NSP, effectFile(NSP)).labels, []);
+    assert.ok(check(NSP, effectFile(NSP)).frames > 10);
+  });
+
+  it('放到一半出错的写明是什么；什么都没画的也说出来', () => {
+    assert.match(check(NSP, effectFile(NSP).replace('a.mChangeMotion', 'a.nope.mChangeMotion')).problems.join(), /mChangeMotion/);
+    assert.equal(check(NSP, effectFile(NSP).replace('this.instance=new a.ring', 'this.instance=new c.Container')).isBlank, true);
   });
 });
