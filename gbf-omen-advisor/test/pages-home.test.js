@@ -149,8 +149,10 @@ describe('副本', () => {
   const raid = (id, remaining, extra = {}) => ({ 'data-raid-type': 0, raid: { multi_raid_id: id }, boss_hp_width: 45, member_count: '12', assist_user_limit: 18, remaining_time: remaining, chapter_name: '試練の竜', ...extra });
 
   it('正在打的：快结束的在前，过了时间的不列', () => {
-    const data = browse([{ endpoint: 'joinedRaids', response: { assist_raids_data: [raid(1, '01:00:00'), raid(2, '00:10:00'), raid(3, '00:10:00', { 'data-raid-type': 1 })] } }]);
-    assert.deepEqual(viewRaids(data.raids, NOON).raids.map(({ id, hpPercent, members }) => [id, hpPercent, members]), [['2', 45, 12], ['1', 45, 12]]);
+    const data = browse([{ endpoint: 'joinedRaids', response: { assist_raids_data: [raid(1, '01:00:00'), raid(2, '00:10:00', { boss_image: '2040003000' }), raid(3, '00:10:00', { 'data-raid-type': 1 })] } }]);
+    const { raids } = viewRaids(data.raids, NOON);
+    assert.deepEqual(raids.map(({ id, hpPercent, members }) => [id, hpPercent, members]), [['2', 45, 12], ['1', 45, 12]]);
+    assert.deepEqual(raids.map(({ picture }) => picture), [{ kind: 'summon', names: ['2040003000'] }, null], '列表里的敌人用的是召唤石那样的图');
     assert.deepEqual(viewRaids(data.raids, NOON + 1_200_000).raids.map(({ id }) => id), ['1']);
     assert.equal(viewRaids(emptyPages().raids, NOON), null);
   });

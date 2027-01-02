@@ -205,7 +205,7 @@ function draw(cards, { columns = 1 }) {
   const canvas = Object.assign(document.createElement('canvas'), { width: Math.ceil(width * SCALE), height: Math.ceil(height * SCALE) });
   const context = canvas.getContext('2d');
   context.scale(SCALE, SCALE);
-  context.fillStyle = getComputedStyle(document.body).backgroundColor;
+  context.fillStyle = getComputedStyle(document.documentElement).backgroundColor;
   context.fillRect(0, 0, width, height);
   cards.forEach((card, i) => {
     context.save();

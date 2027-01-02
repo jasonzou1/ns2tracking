@@ -129,7 +129,7 @@ function toMember(original, replacement, party, known) {
       ? null
       : listedAs(id, { ...original, ...character }, known);
   const skills = character?.skills ?? [];
-  const image = character?.image || (id === LEADER ? party.gear?.leader.image : id === original.id ? original.image : '');
+  const image = character?.image || (id === LEADER ? party.gear?.leader.image : id === original.id ? original.image : '') || character?.pid;
   return {
     ...TYPICAL_TRAITS,
     ...listed?.traits,

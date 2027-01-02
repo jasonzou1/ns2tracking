@@ -148,6 +148,15 @@ describe('神器', () => {
     assert.deepEqual([crit.zh, crit.name, crit.quality, drop.zh, drop.quality], ['暴击率', 'クリティカル確率', 3, '道具掉率', null]);
   });
 
+  it('神器、技能、装着它的角色都带着图的编号', () => {
+    const worn = artifact(1, [], { artifact_id: 301010101, equip_npc_info: { image: '3040036000_01' }, skill1_info: { ...info(CRIT), icon_image: 'bonus_14' } });
+    const [item] = viewArtifacts(browse([page([worn])]).artifacts).items;
+    assert.deepEqual([item.picture, item.ownerPicture], [{ kind: 'artifact', names: ['301010101'] }, { kind: 'npc', names: ['3040036000_01'] }]);
+    assert.deepEqual(item.skills[0].picture, { kind: 'bonus', names: ['bonus_14'] });
+    const [plain] = viewArtifacts(browse([page(LIST)]).artifacts).items;
+    assert.deepEqual([plain.picture, plain.ownerPicture, plain.skills[0].picture], [null, null, null], '没写就没有');
+  });
+
   it('没用的技能够多就可以清理，有一个必留的就不清理', () => {
     let { artifacts: state } = browse([page(LIST)]);
     for (const group of [HP, CAP, DROP]) state = rule(state, group, 'bad');
@@ -207,6 +216,8 @@ describe('禁祸武器', () => {
       ['武器 1040000003', 'ex_skill_a', 1, 1, 4],
       ['武器 1040000003', '没有技能', 0, 2, 1],
     ]);
+    assert.deepEqual([view.items[0].picture, view.items[0].icon], [{ kind: 'weapon', names: ['1040000002'] }, { kind: 'augment', names: ['ex_skill_a'] }]);
+    assert.equal(view.items[3].icon, null);
   });
 
   it('按武器和技能找；选了武器，只列它有的技能；技能可以自己起名字', () => {

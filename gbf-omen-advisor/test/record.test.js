@@ -4,7 +4,7 @@ import { battleAsText, describeDeed } from '../src/core/record/describe.js';
 import { damageOf, elapsedOf, summarizeBattle } from '../src/core/record/battles.js';
 import { readDeeds } from '../src/core/record/deeds.js';
 import { cast, createRecorder, enemyTurn, flash, hits, nothing, pause, strike, swing } from './battle-fixtures.js';
-import { omen } from './fixtures.js';
+import { omen, startResponse } from './fixtures.js';
 import { raidResult } from './page-fixtures.js';
 
 const team = { formation: [0, 1, 2, 3], members: ['3990000001', '3040000001_01', '3040000002_01', '3040000003_01', '3040000004_01'].map((pid) => ({ pid })) };
@@ -118,6 +118,21 @@ test('一场战斗：每回合做了什么、每个人打了多少、用了多�
     ['主角', 3100, 1, { single: 0, double: 0, triple: 100 }],
     ['術士', 200, 0, { single: 100, double: 0, triple: 0 }],
   ]);
+});
+
+test('图的编号也记下来：敌人、角色、技能、召唤石；没写的就没有', () => {
+  const { player, summon } = startResponse();
+  const [leader, ...others] = player.param;
+  const play = createRecorder();
+  play.start({ turn: 1, player: { param: [{ ...leader, pid_image: '100401_sw_0_01' }, ...others] }, summon: [{ ...summon[0], image_id: '2040001000_02' }, summon[1]] });
+  play.skill(101, [cast(0), strike(1000)], { turn: 1 });
+  play.summon('1', [nothing], { turn: 1 });
+  const [record] = play.data.battles;
+  const [skill, called] = record.turns[0].actions;
+  assert.deepEqual([record.image, skill.icon, called.image], ['9999001', '101_1', '2040001000_02']);
+  assert.deepEqual(record.fighters.slice(0, 2).map(({ image }) => image), ['100401_sw_0_01', undefined]);
+  const [first, second] = summarizeBattle(record).fighters;
+  assert.deepEqual([first.picture.kind, first.picture.names[0], second.picture], ['leader', '100401_sw_0_01', null]);
 });
 
 test('没解掉的预兆记成没解掉，新出现的预兆接着记', () => {

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { dungeon, stepsFrom, viewDungeon } from '../src/core/pages/dungeon.js';
-import { canSimulate, chanceOf, countPrizes, gacha, simulate, sumRecords } from '../src/core/pages/gacha.js';
+import { canSimulate, chanceOf, countPrizes, gacha, prizePicture, simulate, sumRecords } from '../src/core/pages/gacha.js';
 import { supportsAsText, viewSupports } from '../src/core/pages/profile.js';
 import { describeOutlook, viewWar } from '../src/core/pages/war.js';
 import { browse, contentPage, DAY, gachaList, missingIn, NOON } from './page-fixtures.js';
@@ -31,6 +31,7 @@ describe('抽卡的概率和模拟', () => {
       ['1040000001', '剣', 'weapon', '剣士', false],
       ['2040000001', '石', 'summon', '', false],
     ]);
+    assert.deepEqual(rates[1].ssr.slice(1).map(prizePicture), [{ kind: 'weapon', names: ['1040000001'] }, { kind: 'summon', names: ['2040000001'] }]);
   });
 
   it('换了卡池，旧的概率不再用；两种概率是同一个卡池才能模拟', () => {
@@ -167,7 +168,9 @@ describe('自己的资料页', () => {
     const { profile } = browse([page]);
     assert.deepEqual([profile.id, profile.name, profile.image], ['12345', '我', '100401']);
     assert.deepEqual(profile.supports[1], { row: 1, column: 0, name: 'Lv200 火石', image: '2040000001', rank: 'rank2' });
-    assert.deepEqual(viewSupports(profile).map(({ label, items }) => [label, items.length]), [['自由', 1], ['火', 2]]);
+    const rows = viewSupports(profile);
+    assert.deepEqual(rows.map(({ label, items }) => [label, items.length]), [['自由', 1], ['火', 2]]);
+    assert.deepEqual(rows[0].items[0].picture, { kind: 'summon', names: ['2040000001'] });
     assert.equal(supportsAsText(profile), '自由：Lv250 自由石\n火：Lv200 火石、Lv100 火石二');
   });
 
@@ -209,6 +212,8 @@ describe('肉鸽', () => {
     const party = [{ attribute: 1, image_id: 'x', max_hp: 100, hp: '40' }];
     const moved = after(at('move_node', { response: { after_current_node_id: 2, ...steps({ action_type: 1, after_party_status: party }) } }));
     assert.deepEqual([moved.current, moved.party], [2, [{ element: '火', image: 'x', hp: 40, hpMax: 100 }]]);
+    const faces = viewDungeon({ ...moved, party: [{ image: '100401_sw_0_01' }, { image: '3040036000_01' }] }).party.map(({ picture }) => picture);
+    assert.deepEqual(faces, [{ kind: 'leader', names: ['100401_sw_0_01'] }, { kind: 'npc', names: ['3040036000_01'] }], '第一个是主角');
     const warped = after(at('proceed_node_event', { response: steps({ action_type: 5, warp_node_id: 4, delete_node_ids: [1, 2] }) }));
     assert.deepEqual([warped.current, typeOf(warped, 2)], [4, 0]);
     const done = browse([at('finish_node_event', { response: { is_delete_node: true, special_incident_appearance_info: [{ appearance_list: [{ node_id: 3, special_incident_id: 1 }] }] } })], { from: { dungeon: moved } }).dungeon;

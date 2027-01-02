@@ -71,4 +71,9 @@ describe('预兆图鉴', () => {
   it('HP 百分比向上取整，没打死就不显示 0%', () => {
     assert.deepEqual([[1, 1000], [500, 1000], [1000, 1000], [0, 0]].map(([hp, hpMax]) => hpPercentOf({ hp, hpMax })), [1, 50, 100, 0]);
   });
+
+  it('要小数时也向上取整，正好的不会多出来', () => {
+    const percentOf = (hp) => hpPercentOf({ hp, hpMax: 1000 * 1000 }, 1);
+    assert.deepEqual([500_000, 500_001, 161_000, 1, 0].map(percentOf), [50, 50.1, 16.1, 0.1, 0]);
+  });
 });

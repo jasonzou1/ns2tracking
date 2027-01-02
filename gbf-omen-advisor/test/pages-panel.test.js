@@ -5,6 +5,7 @@ import test from 'node:test';
 import { BACKUP_FORMAT, readBackup, restorable } from '../src/core/backup.js';
 import { formatAgo, formatDuration, formatLeft, formatMoment } from '../src/core/clock.js';
 import { formatLarge } from '../src/core/labels.js';
+import { display, firstBounds, SIZES, textSizeOf } from '../src/core/pages/display.js';
 import { describeReports, emptyPages, STORES } from '../src/core/pages/index.js';
 import { HOME_CARDS, layout, orderCards } from '../src/core/pages/layout.js';
 import { PAGE_NAMES } from '../src/core/pages/page-names.js';
@@ -38,6 +39,23 @@ test('主页的卡片：调整顺序、隐藏；新增加的排在最后', () =>
   const old = { order: ['wallet', '不存在的'], hidden: [] };
   assert.equal(ids(old)[0], 'wallet');
   assert.deepEqual(new Set(ids(old)), new Set(Object.keys(HOME_CARDS)));
+});
+
+test('字的大小：只能选列出来的，存的值不认得时用标准的', () => {
+  const { setSize } = display.actions;
+  assert.deepEqual(Object.keys(SIZES).map((size) => textSizeOf(setSize(display.initial, size))), [13, 14, 16, 18]);
+  assert.equal(setSize(display.initial, 'toString'), display.initial);
+  assert.equal(textSizeOf({ size: '以后才有的' }), SIZES.standard.px);
+});
+
+test('单独的窗口：第一次贴着屏幕右边，之后照玩家摆的位置', () => {
+  assert.deepEqual(firstBounds({ availWidth: 1920, availHeight: 1040 }), { left: 800, top: 0, width: 1120, height: 1040 });
+  assert.deepEqual(firstBounds({ availLeft: 1920, availTop: 25, availWidth: 1000, availHeight: 700 }), { left: 2320, top: 25, width: 600, height: 700 }, '屏幕小时给游戏留出地方');
+  const { setBounds, hideHint } = display.actions;
+  const bounds = { left: -5, top: 0, width: 900, height: 620 };
+  assert.deepEqual(setBounds(display.initial, { ...bounds, 别的: 1 }).bounds, bounds);
+  for (const broken of [undefined, {}, { ...bounds, width: '900' }, { ...bounds, left: NaN }]) assert.equal(setBounds(display.initial, broken), display.initial);
+  assert.equal(hideHint(setBounds(display.initial, bounds)).isHintHidden, true);
 });
 
 test('备份文件：格式不对的不认，种类对不上的项目不恢复', () => {

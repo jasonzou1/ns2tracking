@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { gunzipSync } from 'node:zlib';
+import { cacheFolderOf, describeProgress, describeResult } from '../src/core/cache/guide.js';
 import { imageKeyOf, imageTypeOf } from '../src/core/cache/image-key.js';
 import { findImages } from '../src/core/cache/read-cache.js';
 import { createRandom } from '../src/core/damage/simulate.js';
@@ -45,6 +46,14 @@ describe('认图片', () => {
     assert.equal(at('assets/img/sp/ui/icon/job/310601.png').key, 'job//310601');
   });
 
+  it('道具连着种类记，皮肤多套的那层文件夹不算', () => {
+    const keyOf = (path) => imageKeyOf(`x://prd-game-a1-granbluefantasy.akamaized.net/assets/img/sp/assets/${path}`)?.key;
+    assert.equal(keyOf('item/article/s/215.jpg'), 'item/s/article/215');
+    assert.equal(keyOf('item/evolution/m/215.jpg'), 'item/m/evolution/215');
+    assert.equal(keyOf('item/s/215.jpg'), undefined, '不知道是哪一类道具');
+    assert.equal(keyOf('npc/raid_normal/skin/3710178000_01_s1.jpg'), 'npc/raid_normal/3710178000_01_s1');
+  });
+
   it('别的网站、用不到的图、不是图片的都不要', () => {
     assert.equal(imageKeyOf('x://example.com/assets/npc/s/3040036000_01.jpg'), null);
     assert.equal(imageKeyOf('x://game.granbluefantasy.jp/assets/img/sp/banner/a.jpg'), null);
@@ -66,6 +75,40 @@ describe('认图片', () => {
     assert.equal(imageTypeOf([0xff, 0xd8, 0xff, 0xe0]), 'image/jpeg');
     assert.equal(imageTypeOf([0x52, 0x49, 0x46, 0x46]), 'image/webp');
     assert.equal(imageTypeOf([0x3c, 0x68, 0x74, 0x6d]), null);
+  });
+});
+
+describe('告诉玩家去哪里找缓存', () => {
+  const brands = (...names) => names.map((brand) => ({ brand }));
+
+  it('按系统和浏览器写出位置，名单里混进来的假名字不算', () => {
+    const chrome = cacheFolderOf({ platform: 'Windows', brands: brands('Not;A=Brand', 'Chromium', 'Google Chrome') });
+    assert.equal(chrome.folder, String.raw`%LOCALAPPDATA%\Google\Chrome\User Data\Default\Cache\Cache_Data`);
+    assert.ok(chrome.command.startsWith(`robocopy "${chrome.folder}" `), '复制的就是同一个文件夹');
+    assert.equal(cacheFolderOf({ platform: 'Windows', brands: brands('Microsoft Edge', 'Not)A;Brand', 'Chromium') }).folder, String.raw`%LOCALAPPDATA%\Microsoft\Edge\User Data\Default\Cache\Cache_Data`);
+    assert.equal(cacheFolderOf({ platform: 'macOS', brands: brands('Chromium', 'Google Chrome') }).folder, '~/Library/Caches/Google/Chrome/Default/Cache/Cache_Data');
+    assert.equal(cacheFolderOf({ platform: 'Linux', brands: brands('Chromium') }).folder, '~/.cache/chromium/Default/Cache/Cache_Data');
+  });
+
+  it('不认得的浏览器、系统不乱说', () => {
+    assert.equal(cacheFolderOf({ platform: 'Windows', brands: brands('Chromium', 'Opera') }), null);
+    assert.equal(cacheFolderOf({ platform: 'Android', brands: brands('Google Chrome') }), null);
+    assert.deepEqual([cacheFolderOf(), cacheFolderOf({ platform: 'constructor', brands: brands('constructor') })], [null, null]);
+  });
+
+  it('导入的结果：说清楚找到几张，不行时说可能的原因', () => {
+    const textOf = (progress) => describeResult({ seen: 0, found: 0, saved: 0, broken: 0, ...progress }).text;
+    assert.equal(describeProgress({ seen: 120, found: 8, saved: 5 }), '看过 120 项，找到 8 张用得到的图，新存了 5 张……');
+    assert.equal(textOf({ seen: 900, found: 60, saved: 50 }), '导入好了：找到 60 张，新存了 50 张。');
+    assert.match(textOf({ seen: 900, found: 60, saved: 50, broken: 2 }), /新存了 50 张，2 处读不出来/);
+    assert.match(textOf({ seen: 900, found: 60 }), /以前导入过/);
+    assert.match(textOf({ seen: 900 }), /没有游戏的图/);
+    assert.match(textOf({}), /没有浏览器的缓存/);
+  });
+
+  it('读不出来的比找到的还多，多半是文件被占用', () => {
+    const isLocked = (found, broken) => describeResult({ seen: 900, found, saved: found, broken }).isLocked;
+    assert.deepEqual([isLocked(0, 3), isLocked(60, 3), isLocked(0, 0)], [true, false, false]);
   });
 });
 

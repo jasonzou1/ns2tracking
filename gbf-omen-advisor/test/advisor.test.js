@@ -205,6 +205,14 @@ describe('打有攻略的敌人', () => {
     assert.equal(shown.translation, null, '有攻略就不用再逐词翻译');
   });
 
+  it('敌人的 HP 写到小数，标出会出预兆的线，算出到最近的那条还要打多少', () => {
+    const [boss] = fight(hexa).at(91.25, []).bosses;
+    assert.equal(boss.hpPercent, 91.3);
+    assert.deepEqual([boss.hp, boss.hpMax], [5.475e9, 6e9]);
+    assert.ok(boss.hpLines.length > 1 && boss.hpLines.every((line, i, lines) => i === 0 || line < lines[i - 1]), '从近到远');
+    assert.deepEqual(boss.nextLine, { percent: 90, left: '7500 万' });
+  });
+
   it('列出每个人不防御、防御各会受到多少', () => {
     const { threat } = fight(hexa).at(90, [claw]).omens[0];
     assert.deepEqual([threat.outcome, threat.summary], ['guard', '主角、術士、歌姫、盾騎士要防御才扛得住']);

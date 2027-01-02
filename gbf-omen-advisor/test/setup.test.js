@@ -68,6 +68,7 @@ describe('拼出计算器的输入', () => {
   it('可以换上见过的角色，带着他的技能和填过的数值', () => {
     const members = withNewcomer({ traits: { 9: { da: 40 } } });
     assert.deepEqual(members.map(({ name }) => name), ['主角', '新人', '魔法使い', '射手']);
+    assert.deepEqual([members[0].picture, members[1].picture], [null, { kind: 'npc', names: ['9_01', '9'] }], '没见过主角的图，就没有');
     const { pid, da, ta, skills } = members[1];
     assert.deepEqual([pid, da, ta], ['9_01', 40, 3]);
     assert.deepEqual(skills.map(({ id, name, recastMax, charge }) => [id, name, recastMax, charge.self]), [['71', '斬撃', 5, 20], ['72', '鼓舞', 7, 0], ['73', '連撃', 3, 0]]);

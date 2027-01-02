@@ -29,10 +29,22 @@ const brokenCard = () => card('', h('h2', {}, '游戏的图片'), h('p', { class
 /** 导入图片的卡片。 @type {() => HTMLElement} */
 export let importCard = brokenCard;
 
-/** 打开图片库。打不开时面板照样能用，只是没有图。 @param {() => void} onChange 导入或者清空了图片 */
+/** 图片库平时几毫秒就打开了。万一卡住，不能让战斗建议也跟着等。 */
+const PATIENCE_MS = 1000;
+
+/** 打开图片库。打不开时面板照样能用，只是没有图；来晚了就再显示一遍。 @param {() => void} onChange 图片有变化 */
 export async function loadPictures(onChange) {
-  store = await openPictures(onChange).catch(() => null);
-  if (store) importCard = createImportCard(store, onChange);
+  let isLate = false;
+  const opening = openPictures(onChange).then(
+    (opened) => {
+      store = opened;
+      importCard = createImportCard(opened, onChange);
+      if (isLate) onChange();
+    },
+    () => {},
+  );
+  await Promise.race([opening, new Promise((resolve) => setTimeout(resolve, PATIENCE_MS))]);
+  isLate = true;
 }
 
 /** 可以导入，但还一张都没有。 */
