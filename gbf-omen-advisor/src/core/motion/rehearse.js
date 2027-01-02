@@ -13,15 +13,16 @@ const MOST_FRAMES = 2400;
  * @property {string[]} labels   会做哪些动作；特效没有
  * @property {number} frames     一共几格
  * @property {string[]} problems 看不懂的写法，和放到一半的错误
- * @property {boolean} isBlank   从头到尾什么都没画
+ * @property {boolean} isBlank   从头到尾什么都没画，也没有叫人换动作、跳伤害
  */
 
 /** @param {ReturnType<typeof import('./read-motion.js').readMotion>} create @returns {Rehearsal} */
 export function rehearse(create) {
-  const motion = create();
+  let [frames, isBlank] = [0, true];
+  // 有的特效自己什么都不画，只叫敌人换一个动作，画面在敌人的文件里。
+  const motion = create(({ library }) => library.endsWith('/extension') && (isBlank = false));
   const labels = [...motion.labels.keys()];
   const errors = [];
-  let [frames, isBlank] = [0, true];
   const run = (where, length, start) => {
     try {
       start();

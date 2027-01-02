@@ -10,6 +10,7 @@ import { cacheFolderOf, describeProgress, describeResult } from '../src/core/cac
 import { imageKeyOf, imageTypeOf, pathOf, sheetKey } from '../src/core/cache/image-key.js';
 import { motionOf } from '../src/core/cache/motion-key.js';
 import { findGameFiles } from '../src/core/cache/read-cache.js';
+import { describeFailure, saveEach } from '../src/core/cache/save.js';
 import { createRandom } from '../src/core/damage/simulate.js';
 
 /** 下面「动画的脚本」那一份，事先压好，旧的 Node 没有 Zstandard。 */
@@ -103,7 +104,7 @@ describe('认动画', () => {
   });
 
   it('人物、奥义、敌人、命中、技能、召唤都认得，别的脚本不要', () => {
-    for (const name of ['npc_3040036000_01_f1', 'kks_sw_1_01', 'nsp_3040036000_02_s3_b', 'sp_1040016800_1_s2', 'enemy_9102383', 'esp_9102383_08_all', 'ehit_7300553', 'phit_3040036000_02', 'phit_sw_0001', 'ab_3040036000_02', 'ab_all_2040433000_01_hit11', 'ab_enemy_action', 'summon_2040417000_01_attack', 'raid_effect_buff', 'burst_001'])
+    for (const name of ['npc_3040036000_01_f1', 'kks_sw_1_01', 'nsp_3040036000_02_s3_b', 'sp_1040016800_1_s2', 'sp_ax_01210001', 'mu1_gu_0_01', 'npc_3890005141_0_01', 'phit_3040257000', 'phit_3040088000_st2_f1', 'phit_racer', 'summon_2010002000', 'summon_2040428000_attack', 'enemy_9102383', 'esp_9102383_08_all', 'ehit_7300553', 'phit_3040036000_02', 'phit_sw_0001', 'ab_3040036000_02', 'ab_all_2040433000_01_hit11', 'ab_enemy_action', 'summon_2040417000_01_attack', 'raid_effect_buff', 'burst_001'])
       assert.equal(nameOf(`x://a.b/js/cjs/${name}.js`), name);
     for (const path of ['js/model/manifest/npc_3040036000_01.js', 'js/cjs/npc_3040036000_01.png', 'js/lib/raid/motion.js', 'js/jquery.js', 'js/cjs/', ''])
       assert.equal(nameOf(`x://a.b/${path}`), undefined, path);
@@ -146,6 +147,46 @@ describe('告诉玩家去哪里找缓存', () => {
   });
 });
 
+describe('存进数据库', () => {
+  const entries = ['甲', '乙', '丙'].map((key) => [key, 1]);
+  /** 一个要么全部存好、要么一个都不存的表。 @param {(key: string) => Error|undefined} faultOf */
+  const tableWith = (faultOf) => {
+    const stored = [];
+    return {
+      stored,
+      async put(batch) {
+        for (const [key] of batch) if (faultOf(key)) throw faultOf(key);
+        stored.push(...batch.map(([key]) => key));
+      },
+    };
+  };
+  const broken = new DOMException('Failed to write blobs (IOError)', 'DataError');
+  const full = new DOMException('', 'QuotaExceededError');
+
+  it('一批里有一个存不进去，只丢掉那一个', async () => {
+    const { stored, put } = tableWith((key) => (key === '乙' ? broken : undefined));
+    assert.deepEqual(await saveEach(entries, put), new Set(['乙']));
+    assert.deepEqual(stored, ['甲', '丙']);
+    assert.deepEqual(await saveEach([], put), new Set());
+  });
+
+  it('碰巧失败一次的，再试一次就存好了', async () => {
+    let times = 0;
+    const { stored, put } = tableWith(() => ((times += 1) === 1 ? broken : undefined));
+    assert.deepEqual(await saveEach(entries.slice(0, 1), put), new Set());
+    assert.deepEqual(stored, ['甲']);
+  });
+
+  it('一个都存不进去、硬盘满了：停下来，说清楚为什么、前面的还在不在', async () => {
+    await assert.rejects(saveEach(entries, tableWith(() => broken).put), broken);
+    const { stored, put } = tableWith(() => full);
+    await assert.rejects(saveEach(entries, put), full);
+    assert.deepEqual(stored, []);
+    assert.equal(describeFailure(full, 50), '硬盘空间不够，存不下了。已经存好的 50 个照样能用。空出一些地方，再导入一次会接着存。');
+    assert.match(describeFailure(broken, 0), /^没能导完：DataError，Failed to write blobs \(IOError\)。把浏览器完全关掉/);
+  });
+});
+
 describe('读 Chrome 的缓存', () => {
   const wanted = Object.entries(expected)
     .flatMap(([url, content]) => {
@@ -172,6 +213,26 @@ describe('读 Chrome 的缓存', () => {
   });
 
   const script = '!function(a,b,c){}(lib=lib||{},images=images||{},createjs=createjs||{});var lib,images,createjs;';
+
+  it('找到的图已经读进内存，原来的缓存文件后来被浏览器删掉也不影响存', async () => {
+    const content = Buffer.from(wanted[0].content, 'base64');
+    let isGone = false;
+    /** 硬盘上的一个文件：只有去读的时候才碰得到内容，删掉之后就读不了了。 */
+    const onDisk = (bytes) => ({
+      size: bytes.length,
+      slice: (from, to) => onDisk(bytes.subarray(from, to)),
+      async arrayBuffer() {
+        if (isGone) throw new Error('文件不见了');
+        return new Uint8Array(bytes).buffer;
+      },
+    });
+    const files = [1, 2].map((number) => ({ path: `img/sp/assets/npc/s/304000${number}000_01.jpg`, blob: onDisk(content) }));
+    const found = findGameFiles(files);
+    const { value } = await found.next();
+    isGone = true;
+    assert.deepEqual(Buffer.from(await value.blob.arrayBuffer()), content);
+    assert.equal((await found.next()).done, true, '后面那张读不到，跳过，不出错');
+  });
 
   it('缓存工具的文件夹：照地址一层层放，旁边的说明文件不看', async () => {
     const picture = Buffer.from(wanted[0].content, 'base64');

@@ -7,38 +7,8 @@
 import { boundsOf } from './bounds.js';
 import { draw } from './draw.js';
 import { Clip, Group, Toolbox } from './nodes.js';
-import { make, Names, Open, runScript, ScriptError, ScriptFunction } from './script.js';
-
-/**
- * 脚本叫游戏做的事，例如换一个动作、跳出伤害、震一下。
- * @typedef {{library: string, name: string, args: (string|number)[]}} Cue
- */
-
-/** 游戏的某个功能。叫它做什么都只是报告一声。 */
-class Library extends Open {
-  static methods = {
-    otherwise(name, args) {
-      this.tell({ library: this.library, name, args: args.filter((arg) => ['string', 'number'].includes(typeof arg)) });
-    },
-  };
-  constructor(library, tell) {
-    super();
-    Object.assign(this, { library, tell });
-  }
-}
-
-/** 脚本里的 `require(["lib/sound"], function(a){…})`。 */
-class Loader extends Open {
-  static methods = {
-    call(names, then) {
-      if (then instanceof ScriptFunction) then.run(undefined, Array.from(names ?? [], (name) => new Library(String(name), this.tell)));
-    },
-  };
-  constructor(tell) {
-    super();
-    this.tell = tell;
-  }
-}
+import { make, Names, runScript, ScriptError, ScriptFunction } from './script.js';
+import { surroundings } from './surroundings.js';
 
 /** 有的文件最里面还套着一层同名的，层数不会多。 */
 const MOST_LAYERS = 3;
@@ -127,6 +97,8 @@ export class Motion {
   }
 }
 
+/** @typedef {import('./surroundings.js').Cue} Cue */
+
 /**
  * @param {string} name 文件名，例如 `npc_3040000000_01`
  * @param {string} source
@@ -136,7 +108,7 @@ export function readMotion(name, source) {
   // 同一个文件可以同时放好几份（例如打中四个人），脚本只有一份，所以轮到谁放就报告给谁。
   let tellNow = () => {};
   const images = new Names();
-  const given = { images, createjs: new Toolbox(), require: new Loader((cue) => tellNow(cue)) };
+  const given = { images, createjs: new Toolbox(), ...surroundings((cue) => tellNow(cue)) };
   const { vars, problems } = runScript(source, given);
   const kind = vars.get('lib')?.[name];
   if (!(kind instanceof ScriptFunction)) throw new ScriptError(`里面没有「${name}」`);

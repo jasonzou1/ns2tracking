@@ -2,8 +2,8 @@
  * 读懂游戏的动画脚本。
  *
  * 动画文件是一段 JavaScript，这里不把它交给浏览器执行，而是自己认里面用得到的那一小部分写法，
- * 一步一步照做。脚本碰得到的只有调用的人给它的东西（见 nodes.js），碰不到页面、网络和存储。
- * 循环、正则这些动画里用不到的写法一律不认，整个文件就不用了。
+ * 一步一步照做。脚本碰得到的只有调用的人给它的东西（见 nodes.js、surroundings.js），碰不到页面、网络和存储。
+ * 正则、try 这些动画里用不到的写法一律不认，整个文件就不用了。
  */
 
 /** 脚本写着不认得的东西。 */
@@ -18,6 +18,23 @@ export class Open {
 /** 脚本里写的 `{…}`。 */
 class Bag extends Open {}
 
+/** 脚本里写的 `某一种.prototype`：只能拿去照着造一个。 */
+class Model extends Open {
+  constructor(Kind) {
+    super();
+    this.Kind = Kind;
+  }
+}
+/** 脚本里的 `Object`，只会照着样子造一个：`Object.create(createjs.MovieClip.prototype)`。 */
+export class Maker extends Open {
+  static methods = {
+    create(model) {
+      if (!(model instanceof Model)) throw new ScriptError('不知道要照什么造');
+      return new model.Kind();
+    },
+  };
+}
+
 /** 问它什么名字，它就回答那个名字。脚本写着 `images.npc_1_a` 时只要知道是哪张图，图片由画的人去找。 */
 export class Names extends Open {
   /** 问过哪些。 @type {Set<string>} */
@@ -26,13 +43,15 @@ export class Names extends Open {
 
 /** 防止一直互相调用停不下来。正常的文件用不到这个数的十分之一。 */
 const MOST_CALLS = 2_000_000;
+/** 一个循环最多转这么多圈。正常的只有几十圈。 */
+const MOST_ROUNDS = 10_000;
 /** 碰到这个名字就会改掉对象的种类。 */
 const OFF_LIMITS = '__proto__';
 
 /* ---------- 切成词 ---------- */
 
 const TOKEN =
-  /\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\/|(?<number>0x[\da-f]+|(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)|(?<word>[\p{L}_$][\p{L}\p{N}_$]*)|(?<text>"(?:[^"\\\n]|\\[\s\S])*"|'(?:[^'\\\n]|\\[\s\S])*')|(?<mark>===|!==|==|!=|<=|>=|&&|\|\||\+\+|--|[-+*/]=|[-+*/%=<>!~?:,;.()[\]{}&|^])/iuy;
+  /\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\/|(?<number>0x[\da-f]+|(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)|(?<word>[\p{L}_$][\p{L}\p{N}_$]*)|(?<text>"(?:[^"\\\n]|\\[\s\S])*"|'(?:[^'\\\n]|\\[\s\S])*')|(?<mark>===|!==|==|!=|>>>|>>|<<|<=|>=|&&|\|\||\+\+|--|[-+*/]=|[-+*/%=<>!~?:,;.()[\]{}&|^])/iuy;
 const ESCAPES = { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', v: '\v', 0: '\0', '\n': '' };
 const unescape = (text) => text.slice(1, -1).replace(/\\(?:u([\da-f]{4})|x([\da-f]{2})|([\s\S]))/gi, (_, wide, short, one) => (one === undefined ? String.fromCharCode(parseInt(wide ?? short, 16)) : (ESCAPES[one] ?? one)));
 
@@ -72,10 +91,13 @@ class Scope {
 }
 
 const isOpen = (object) => object instanceof Open || Array.isArray(object);
+/** 脚本造得出来的种类，例如 `createjs.MovieClip`。 */
+const isKind = (object) => typeof object === 'function' && object.prototype instanceof Open;
 
 function read(object, key) {
   if (object === null || object === undefined) throw new ScriptError(`空的东西没有「${key}」`);
   if (object instanceof Names) return object.asked.add(key) && key;
+  if (key === 'prototype' && isKind(object)) return new Model(object);
   return isOpen(object) && Object.hasOwn(object, key) ? object[key] : undefined;
 }
 
@@ -123,11 +145,12 @@ export class ScriptFunction extends Open {
 export function make(kind, args = []) {
   if (kind instanceof ScriptFunction) {
     if (!(kind.prototype instanceof Open)) throw new ScriptError('不知道要造什么');
-    const made = new kind.prototype.constructor();
+    // 脚本会把 constructor 改写成它自己的函数，所以不能直接看那个属性。
+    const made = new (Object.getPrototypeOf(kind.prototype).constructor)();
     kind.run(made, args);
     return made;
   }
-  if (typeof kind !== 'function' || !(kind.prototype instanceof Open)) throw new ScriptError('造不出来的东西');
+  if (!isKind(kind)) throw new ScriptError('造不出来的东西');
   return new kind(...args);
 }
 
@@ -157,6 +180,9 @@ const BINARY = {
   '>': [7, (a, b) => a > b],
   '<=': [7, (a, b) => a <= b],
   '>=': [7, (a, b) => a >= b],
+  '<<': [8, (a, b) => a << b],
+  '>>': [8, (a, b) => a >> b],
+  '>>>': [8, (a, b) => a >>> b],
   '+': [9, (a, b) => a + b],
   '-': [9, (a, b) => a - b],
   '*': [10, (a, b) => a * b],
@@ -164,9 +190,15 @@ const BINARY = {
   '%': [10, (a, b) => a % b],
 };
 const UNARY = { '!': (a) => !a, '-': (a) => -a, '+': (a) => Number(a), '~': (a) => ~a, void: () => undefined, typeof: (a) => typeof a };
-const CONSTANTS = { null: null, true: true, false: false, undefined };
+const CONSTANTS = { null: null, true: true, false: false, undefined, NaN };
 /** 动画里用不到的，看到就不读了。 */
-const UNSUPPORTED = new Set(['for', 'while', 'do', 'switch', 'try', 'throw', 'with', 'class', 'let', 'const', 'delete', 'in', 'instanceof', 'yield', 'async', 'await', 'import', 'export', 'arguments']);
+const UNSUPPORTED = new Set(['do', 'switch', 'try', 'throw', 'with', 'class', 'let', 'const', 'delete', 'in', 'instanceof', 'yield', 'async', 'await', 'import', 'export', 'arguments']);
+/** 把一段字当作脚本来读，用来从 `this.pt0`、`this.pt1` 里挑一个。也是这里自己读，不交给浏览器。 */
+const READ_TEXT = 'eval';
+
+/** 一句做完之后不照常往下走：跳出循环、直接下一圈。`return` 是 `{value}`。 */
+const LEAVE = {};
+const SKIP = {};
 
 /**
  * 一步：给它现在看得到的变量，算出结果。
@@ -174,8 +206,12 @@ const UNSUPPORTED = new Set(['for', 'while', 'do', 'switch', 'try', 'throw', 'wi
  * @typedef {{run: (scope: Scope) => any, place?: (scope: Scope) => {get: () => any, set: (value: any) => any}, method?: (scope: Scope) => [any, string]}} Step
  */
 
-/** @param {ReturnType<typeof split>} tokens @param {{calls: number, problems: Set<string>}} usage */
-function readSteps(tokens, usage) {
+/**
+ * @param {ReturnType<typeof split>} tokens
+ * @param {{calls: number, problems: Set<string>}} usage
+ * @param {boolean} [isValue] 这段只是一个算得出结果的东西，不是一句一句的
+ */
+function readSteps(tokens, usage, isValue = false) {
   let at = 0;
   const peek = (value, ahead = 0) => tokens[at + ahead].value === value && ['mark', 'word'].includes(tokens[at + ahead].kind);
   const take = (value) => peek(value) && ((at += 1), true);
@@ -229,6 +265,14 @@ function readSteps(tokens, usage) {
       const no = take('else') ? statement() : () => undefined;
       return (scope) => (test.run(scope) ? yes : no)(scope);
     }
+    if (take('for')) return loop();
+    if (take('while')) {
+      need('(');
+      const test = sequence();
+      need(')');
+      return rounds(test, statement());
+    }
+    for (const [word, mark] of [['break', LEAVE], ['continue', SKIP]]) if (take(word)) return take(';'), () => mark;
     if (take('return')) {
       const value = peek(';') || peek('}') ? null : sequence();
       take(';');
@@ -238,6 +282,29 @@ function readSteps(tokens, usage) {
     take(';');
     return (scope) => void run(scope);
   }
+
+  /** `for (开始; 条件; 每圈之后) 做什么` */
+  function loop() {
+    need('(');
+    const start = peek('var') ? variables() : take(';') ? null : (({ run }) => (need(';'), run))(sequence());
+    const test = peek(';') ? null : sequence();
+    need(';');
+    const after = peek(')') ? null : sequence();
+    need(')');
+    const around = rounds(test, statement(), after);
+    return (scope) => (start?.(scope), around(scope));
+  }
+  /** @param {Step|null} test @param {(scope: Scope) => any} body @param {Step|null} [after] */
+  const rounds = (test, body, after = null) => (scope) => {
+    for (let round = 0; !test || test.run(scope); round += 1) {
+      if (round >= MOST_ROUNDS) throw new ScriptError('循环停不下来');
+      const done = body(scope);
+      if (done === LEAVE) return undefined;
+      if (done && done !== SKIP) return done;
+      after?.run(scope);
+    }
+    return undefined;
+  };
 
   function variables() {
     need('var');
@@ -414,6 +481,12 @@ function readSteps(tokens, usage) {
     if (take('{')) return bag();
     if (kind !== 'word' || UNSUPPORTED.has(String(value))) throw new ScriptError(`不认得「${value}」`);
     if (take('function')) return functionStep();
+    if (take(READ_TEXT)) {
+      need('(');
+      const text = sequence();
+      need(')');
+      return { run: (scope) => readSteps(split(String(text.run(scope))), usage, true)(scope) };
+    }
     if (take('new')) {
       const wanted = chain(primary(), true);
       const args = take('(') ? listUntil(')', expression) : [];
@@ -459,7 +532,7 @@ function readSteps(tokens, usage) {
     return { run: (scope) => new ScriptFunction(params, body, scope, usage) };
   }
 
-  return statements(null);
+  return isValue ? sequence().run : statements(null);
 }
 
 /**

@@ -59,7 +59,7 @@ export function cacheFolderOf({ platform = '', brands = [] } = {}) {
   return { ...rest, folder: folderOf(browser), command: commandOf(browser) };
 }
 
-/** @typedef {import('./read-cache.js').Progress & {saved: number, savedMotions: number}} Imported 找到几个、新存了几个 */
+/** @typedef {import('./read-cache.js').Progress & {saved: number, savedMotions: number, unsaved?: number}} Imported 找到几个、新存了几个、几个没存进去 */
 
 /** @param {{found: number, motions: number}} progress */
 const countsOf = ({ found, motions }) => [`${found} 张图`, motions > 0 && `${motions} 个动画`].filter(Boolean).join('、');
@@ -73,12 +73,13 @@ export const describeProgress = (progress) => `看过 ${progress.seen} 项，找
  * @returns {{text: string, isLocked: boolean}} isLocked 是文件多半正被浏览器占用，要先复制一份
  */
 export function describeResult(progress) {
-  const { seen, found, motions, saved, savedMotions, broken } = progress;
+  const { seen, found, motions, saved, savedMotions, broken, unsaved = 0 } = progress;
   const isLocked = broken > found + motions;
   const missed = broken > 0 ? `，${broken} 处读不出来` : '';
   if (isLocked) return { isLocked, text: `找到 ${countsOf(progress)}${missed}。文件可能正被浏览器占用，照下面说的先复制一份再选。` };
   if (seen === 0) return { isLocked, text: '这个文件夹里没有浏览器的缓存，也没有图片，看看是不是选错了。' };
   if (found + motions === 0) return { isLocked, text: `看过 ${seen} 项，没有游戏的图${missed}。可能是别的浏览器用户的文件夹，或者还没在游戏里看过。` };
-  if (saved + savedMotions === 0) return { isLocked, text: `找到 ${countsOf(progress)}${missed}，都是以前导入过的，没有新的。` };
-  return { isLocked, text: `导入好了：找到 ${countsOf(progress)}，新存了 ${countsOf({ found: saved, motions: savedMotions })}${missed}。` };
+  const left = unsaved > 0 ? `，${unsaved} 个没存进去，再导入一次会补上` : '';
+  if (saved + savedMotions + unsaved === 0) return { isLocked, text: `找到 ${countsOf(progress)}${missed}，都是以前导入过的，没有新的。` };
+  return { isLocked, text: `导入好了：找到 ${countsOf(progress)}，新存了 ${countsOf({ found: saved, motions: savedMotions })}${missed}${left}。` };
 }

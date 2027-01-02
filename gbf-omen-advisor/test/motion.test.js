@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Ease } from '../src/core/motion/ease.js';
+import { Clip, Toolbox } from '../src/core/motion/nodes.js';
 import { readMotion } from '../src/core/motion/read-motion.js';
 import { Open, runScript, ScriptError } from '../src/core/motion/script.js';
 import { decodePath, Pen } from '../src/core/motion/shapes.js';
+import { surroundings } from '../src/core/motion/surroundings.js';
 import { effectFile, npcFile } from './motion-files.js';
 import { Recorder } from './motion-recorder.js';
 
@@ -133,8 +135,30 @@ test('读得懂脚本用到的写法', () => {
     ['function(a){if(a>1)return"big";else return"small"}(1)', 'small'],
     ['function(){var a={b:{c:3}};return a.b["c"]}()', 3],
     ['function(){function f(n){return n<2?1:n*f(n-1)}return f(5)}()', 120],
+    ['-9>>1', -5],
+    ['-1>>>28', 15],
+    ['3<<2|1', 13],
+    ['7.9>>0', 7],
+    ['function(){for(var a=[1,2,3],s=0,i=0;i<a.length;i++)s+=a[i];return s}()', 6],
+    ['function(){for(var i=0;;i++){if(i<3)continue;if(i>5)break}return i}()', 6],
+    ['function(){for(var i=0;i<9;i++)if(i==4)return"第"+i}()', '第4'],
+    ['function(){var n=0;while(n<5)n+=2;return n}()', 6],
+    ['function(){this.pt0=5;this.pt1=7;var i=1;return eval("this.pt"+i)+i}.call', undefined],
   ])
     assert.equal(value(source), expected, source);
+  // 一样的名字挑一个：真的动画用它随机换特效。
+  const { vars } = runScript('var picked,box={pick:function(i){this.pt0=5;this.pt1=7;eval("this.pt"+i)==7&&(picked=eval("this.pt"+i)+i)}};box.pick(1);', {});
+  assert.equal(vars.get('picked'), 8);
+});
+
+test('动画脚本的周围：声音、跳伤害、藏起队员只报告，Math 和 Object 只认用得到的', () => {
+  const told = [];
+  const given = { ...surroundings((cue) => told.push(cue)), createjs: new Toolbox() };
+  runScript('require(["lib/sound"],function(a){a.play("se/hit.mp3")});$(null).trigger("setVisibleCjs",["player",!1]);', given);
+  assert.deepEqual(told, [{ library: 'lib/sound', name: 'play', args: ['se/hit.mp3'] }, { library: '$', name: 'trigger', args: ['setVisibleCjs', 'player', false] }]);
+  assert.equal(value('Math.floor(Math.random())+Math.max(1,2)', given), 2);
+  assert.ok(value('Object.create(createjs.MovieClip.prototype)', given) instanceof Clip);
+  for (const source of ['Object.create(null)', 'Object.create({})', 'Object.keys({})', 'Object.assign({},{})', 'Math.constructor()', 'createjs.MovieClip.prototype.constructor()']) assert.throws(() => value(source, given), ScriptError, source);
 });
 
 test('脚本只碰得到给它的东西', () => {
@@ -193,6 +217,7 @@ test('动画文件用不到的写法一律不认', () => {
     assert.throws(() => runScript(source, {}), ScriptError, source);
   // 不能让它一直转下去。
   assert.throws(() => runScript('!function f(){f();f()}();', {}), ScriptError);
+  assert.throws(() => runScript('for(;;){}', {}), /停不下来/);
 });
 
 test('播放时碰到看不懂的只记一笔，动画继续', () => {

@@ -1,6 +1,7 @@
 /**
  * 从玩家的浏览器缓存里导入的战斗动画，存的是脚本的原文，要放的时候才去读，见 core/motion。
  */
+import { saveEach } from '../core/cache/save.js';
 import { readMotion } from '../core/motion/read-motion.js';
 
 /**
@@ -49,20 +50,21 @@ export async function openMotions(table) {
       if (!opened.has(name)) opened.set(name, load(name));
       return opened.get(name);
     },
-    /** 同一个动画留最新的版本。 @param {import('../core/cache/read-cache.js').FoundMotion[]} batch @returns {Promise<number>} 新存了几个 */
+    /** 同一个动画留最新的版本。 @param {import('../core/cache/read-cache.js').FoundMotion[]} batch @returns {Promise<{saved: number, unsaved: number}>} */
     async keep(batch) {
       const better = new Map();
       for (const { motion, source } of batch) {
         const known = better.get(motion.name) ?? (names.has(motion.name) ? await table.get(motion.name) : null);
         if (!known || (known.version <= motion.version && known.source !== source)) better.set(motion.name, { source, version: motion.version });
       }
-      await table.put([...better]);
+      const failed = await saveEach([...better], table.put);
       for (const name of better.keys()) {
+        if (failed.has(name)) continue;
         names.add(name);
         opened.delete(name);
         problems.delete(name);
       }
-      return better.size;
+      return { saved: better.size - failed.size, unsaved: failed.size };
     },
     /** 别的页改过以后重新看有哪些。 */
     async refresh() {

@@ -63,11 +63,16 @@ function* groups(files) {
   }
 }
 
-/** 读出图片内容，类型按内容判断；不是图片就是 null。 */
+/**
+ * 读出图片内容，类型按内容判断；不是图片就是 null。
+ *
+ * 一定要在这里把整张图读进内存。只记着「在硬盘的哪个文件里」的话，要到存的时候浏览器才去读，
+ * 那时候它可能已经把这个旧的缓存文件删了，和它一起存的一批全都存不进去。
+ */
 async function loadImage(body) {
   const content = await body();
   const type = content && imageTypeOf(new Uint8Array(await content.slice(0, SIGNATURE_LENGTH).arrayBuffer()));
-  return type ? new Blob([content], { type }) : null;
+  return type ? new Blob([await content.arrayBuffer()], { type }) : null;
 }
 
 /** 读出动画的脚本。名字一样但不是动画的（例如找不到文件时的网页）就是 null。 */

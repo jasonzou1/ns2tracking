@@ -36,7 +36,7 @@ function colorOf(context, paint, pictureOf) {
 }
 
 function drawShape({ graphics }, context, pictureOf) {
-  for (const { path, fill, stroke, line } of graphics.patches) {
+  for (const { path, fill, stroke, line } of graphics?.patches ?? []) {
     context.beginPath();
     trace(context, path);
     if (fill) {
@@ -88,7 +88,8 @@ const isShown = ({ visible, alpha, scaleX, scaleY }) => visible && alpha > 0 && 
 export function draw(node, context, pictureOf) {
   if (!isShown(node)) return;
   context.save();
-  if (node.mask instanceof Shape && node.mask.graphics.patches.length > 0) clipBy(node.mask, context);
+  // 遮罩里什么图形都没有的时候等于没有遮罩。
+  if (node.mask instanceof Shape && node.mask.graphics?.patches.length > 0) clipBy(node.mask, context);
   context.transform(...matrixOf(node));
   context.globalAlpha *= node.alpha;
   if (node.compositeOperation) context.globalCompositeOperation = /** @type {GlobalCompositeOperation} */ (node.compositeOperation);

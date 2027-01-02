@@ -8,7 +8,9 @@
 const FILE = /^(ab_all|raid_appear|[a-z]+)_(\d{7,10})(?:_(\w+))?$/;
 /** 编号、第几张立绘；再后面的（例如皮肤、二选一的样子）动画文件里没有。 */
 const PICTURE = /^(\d{7,10})(?:_(\d\d?)(?!\d))?/;
-const LEADER_MOTION = /^[a-z]{3}_[a-z]{2}_([01])_/;
+/** 编号后面的部分：第几张立绘（或者古兰、姬塔），再后面是哪个版本。 */
+const REST = /^(\d\d?(?!\d))?_?(.*)$/;
+const LEADER_MOTION = /^[a-z][a-z\d]{2}_[a-z]{2}_([01])_/;
 
 /** 同一招有几个版本时先用哪个。 */
 const FULL_SCREEN = ['s2', 's3'];
@@ -44,6 +46,12 @@ export function createFiles(names) {
   const known = (...wanted) => wanted.filter((name) => all.has(name));
   const unique = (list) => [...new Set(list)];
 
+  /** 离想要的那张立绘有多远：一样的最好；没有就用前面最近的（没写第几张的是第一张），再没有才用后面的。 */
+  const farFrom = (art, own) => {
+    if (art === '') return 0;
+    const [wanted, given] = [Number(art), own === '' ? 1 : Number(own)];
+    return given <= wanted ? wanted - given : 100 + given - wanted;
+  };
   /**
    * 这些编号的某一种文件。立绘一样的在前面，其次是版本，再其次是更新的立绘。
    * @param {string} kind @param {string[]} images @param {string[]} [styles] 先用哪些版本
@@ -53,9 +61,9 @@ export function createFiles(names) {
       images.flatMap((image) => {
         const [, id, art = ''] = PICTURE.exec(image) ?? [];
         const rank = (rest) => {
-          const [own, ...style] = rest.split('_');
-          const at = styles.indexOf(style.join('_'));
-          return [Number(own !== art), at < 0 ? styles.length : at];
+          const [, own = '', style] = REST.exec(rest);
+          const at = styles.indexOf(style);
+          return [farFrom(art, own), at < 0 ? styles.length : at];
         };
         return [...(book.get(`${kind}_${id}`) ?? [])]
           .map((rest) => ({ rest, order: rank(rest) }))

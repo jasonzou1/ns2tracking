@@ -7,6 +7,10 @@ import { Open } from './script.js';
 import { Pen } from './shapes.js';
 import { FOREVER, Timeline, Tween } from './timeline.js';
 
+class Stage extends Open {
+  canvas = null;
+}
+
 /** 看得见的东西。属性名是脚本里写的那些，不能改。 */
 class Node extends Open {
   static methods = {
@@ -21,6 +25,8 @@ class Node extends Open {
     cache() {},
     uncache() {},
     updateCache() {},
+    /** 整个画面。脚本只拿它去通知游戏，见 surroundings.js。 */
+    getStage: () => new Stage(),
   };
   x = 0;
   y = 0;

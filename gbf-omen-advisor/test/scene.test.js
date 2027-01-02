@@ -297,6 +297,8 @@ describe('排练导入的动画', () => {
 
   it('放到一半出错的写明是什么；什么都没画的也说出来', () => {
     assert.match(check(NSP, effectFile(NSP).replace('a.mChangeMotion', 'a.nope.mChangeMotion')).problems.join(), /mChangeMotion/);
-    assert.equal(check(NSP, effectFile(NSP).replace('this.instance=new a.ring', 'this.instance=new c.Container')).isBlank, true);
+    const empty = effectFile(NSP).replace('this.instance=new a.ring', 'this.instance=new c.Container');
+    assert.equal(check(NSP, empty).isBlank, false, '自己不画，只叫人换动作、跳伤害的特效是正常的');
+    assert.equal(check(NSP, empty.replaceAll('lib/raid/extension', 'lib/sound')).isBlank, true);
   });
 });

@@ -30,9 +30,10 @@ describe('谁用哪个动画文件', () => {
     'summon_2030000000_01',
   ]);
 
-  it('人物：立绘一样的先用，没有就用别的立绘', () => {
-    assert.deepEqual(files.character({ images: ['3040000000_02_1', '3040000000'] }), ['npc_3040000000_02', 'npc_3040000000_02_f1', 'npc_3040000000_03', 'npc_3040000000_01']);
-    assert.equal(files.character({ images: ['3040000000_04'] })[0], 'npc_3040000000_03', '最新的立绘');
+  it('人物：立绘一样的先用，没有就用前面最近的那张', () => {
+    assert.deepEqual(files.character({ images: ['3040000000_02_1', '3040000000'] }), ['npc_3040000000_02', 'npc_3040000000_02_f1', 'npc_3040000000_01', 'npc_3040000000_03']);
+    assert.equal(files.character({ images: ['3040000000_04'] })[0], 'npc_3040000000_03');
+    assert.equal(files.character({ images: ['3040000000'] })[0], 'npc_3040000000_03', '不知道是第几张立绘，用最新的');
     assert.deepEqual(files.character({ images: ['3040999000_01', ''] }), []);
   });
 
@@ -40,6 +41,12 @@ describe('谁用哪个动画文件', () => {
     assert.equal(files.character({ images: ['3040000000_02'], motion: 'npc_3040000000_01' })[0], 'npc_3040000000_01');
     assert.deepEqual(files.character({ images: ['310601_sw_1_01'], motion: 'kks_sw_1_01' }), ['kks_sw_1_01']);
     assert.deepEqual(files.character({ images: ['310601_sw_1_01'], motion: 'kks_sw_0_01' }), [], '没导入的不算');
+  });
+
+  it('普攻特效没写第几张的是最开始那张的', () => {
+    const hits = createFiles(['phit_3040000000', 'phit_3040000000_f1', 'phit_3040000000_03', 'phit_3040000000_04']);
+    const first = (art) => hits.hit({ images: [`3040000000_${art}`] })[0];
+    assert.deepEqual(['01', '02', '03', '04', '05'].map(first), ['phit_3040000000', 'phit_3040000000', 'phit_3040000000_03', 'phit_3040000000_04', 'phit_3040000000_04']);
   });
 
   it('敌人和普攻打中时的特效', () => {

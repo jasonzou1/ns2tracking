@@ -5,6 +5,7 @@
 import { createImageIndex } from '../core/cache/image-index.js';
 import { withServer } from '../core/cache/on-server.js';
 import { findGameFiles } from '../core/cache/read-cache.js';
+import { saveEach } from '../core/cache/save.js';
 import { CUSTOM } from '../core/practice/faces.js';
 import { openDatabase } from './database.js';
 import { openMotions } from './motions.js';
@@ -48,19 +49,20 @@ export async function openPictures(onChange = () => {}) {
     return urls.get(key);
   }
 
-  /** 同一张图留画质最高的。 @param {import('../core/cache/read-cache.js').FoundImage[]} batch @returns {Promise<number>} 新存了几张 */
+  /** 同一张图留画质最高的。 @param {import('../core/cache/read-cache.js').FoundImage[]} batch @returns {Promise<{saved: number, unsaved: number}>} */
   async function keepImages(batch) {
     const better = new Map();
     for (const { image, blob } of batch) {
       const known = better.get(image.key) ?? (index.has(image.key) ? await table.get(image.key) : null);
       if (!known || known.quality < image.quality) better.set(image.key, { blob, quality: image.quality });
     }
-    await table.put([...better]);
+    const failed = await saveEach([...better], table.put);
     for (const key of better.keys()) {
+      if (failed.has(key)) continue;
       index.add(key);
       forget(key);
     }
-    return better.size;
+    return { saved: better.size - failed.size, unsaved: failed.size };
   }
 
   return {
@@ -105,17 +107,21 @@ export async function openPictures(onChange = () => {}) {
     /**
      * 从选中的文件里找出游戏的图片和动画存起来。
      * @param {import('../core/cache/read-cache.js').CacheFile[]} files
-     * @param {(progress: import('../core/cache/read-cache.js').Progress & {saved: number, savedMotions: number}) => void} onProgress
+     * @param {(progress: import('../core/cache/guide.js').Imported) => void} onProgress
      */
     async importFrom(files, onProgress) {
       let progress = { seen: 0, found: 0, motions: 0, broken: 0 };
-      let [saved, savedMotions, reported] = [0, 0, 0];
-      const report = () => onProgress({ ...progress, saved, savedMotions });
+      let [saved, savedMotions, unsaved, reported] = [0, 0, 0, 0];
+      const report = () => onProgress({ ...progress, saved, savedMotions, unsaved });
       let batch = [];
       const keep = async () => {
-        saved += await keepImages(batch.filter(({ image }) => image));
-        savedMotions += await motions.keep(batch.filter(({ motion }) => motion));
+        const [images, scripts] = [batch.filter(({ image }) => image), batch.filter(({ motion }) => motion)];
         batch = [];
+        const pictures = await keepImages(images);
+        saved += pictures.saved;
+        const films = await motions.keep(scripts);
+        savedMotions += films.saved;
+        unsaved += pictures.unsaved + films.unsaved;
       };
       const found = findGameFiles(files, (latest) => {
         progress = latest;
@@ -123,18 +129,22 @@ export async function openPictures(onChange = () => {}) {
         reported = performance.now();
         report();
       });
-      for await (const file of found) {
-        batch.push(file);
-        if (batch.length >= BATCH) await keep();
+      try {
+        for await (const file of found) {
+          batch.push(file);
+          if (batch.length >= BATCH) await keep();
+        }
+        await keep();
+      } finally {
+        // 中途停下来的话，前面存好的也算数。
+        report();
+        if (saved + savedMotions > 0) tellOthers();
       }
-      await keep();
-      report();
-      if (saved + savedMotions > 0) tellOthers();
     },
     /** 玩家自己的一张图片。 @param {Blob} file @returns {Promise<string>} 图片的键 */
     async addOwn(file) {
       const key = `${CUSTOM}//${crypto.randomUUID()}`;
-      await table.put([[key, { blob: new Blob([file], { type: file.type }), quality: 0 }]]);
+      await table.put([[key, { blob: new Blob([await file.arrayBuffer()], { type: file.type }), quality: 0 }]]);
       index.add(key);
       tellOthers();
       return key;

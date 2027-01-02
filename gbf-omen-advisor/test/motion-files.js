@@ -2,11 +2,16 @@
  * 自己写的动画文件，写法和游戏的一样（Adobe Animate 导出后压成一行的样子），内容是几个方块，没有用游戏的素材。
  */
 
-const wrap = (body) => `!function(a,b,c){var d;${body.join(',')}}(lib=lib||{},images=images||{},createjs=createjs||{});var lib,images,createjs;`;
+/** 造片段有两种写法，新一点的 Adobe Animate 导出的文件会先写一个帮忙的函数。真的文件里两种都有。 */
+const HELPER = 'function p(a,b,d){var e=Object.create(c.MovieClip.prototype);e.constructor=a;e.nominalBounds=b;return e}';
+const wrap = (body) => `!function(a,b,c){${HELPER}var d;${body.join(',')}}(lib=lib||{},images=images||{},createjs=createjs||{});var lib,images,createjs;`;
 const kindOf = (name, params, body, kind, bounds = '0,0,0,0') => `(a.${name}=function(${params}){${body}}).prototype=d=new c.${kind},d.nominalBounds=new c.Rectangle(${bounds})`;
 const bitmap = (name, sheet, [x, y, width, height]) => kindOf(name, '', `this.sourceRect=new c.Rectangle(${x},${y},${width},${height}),this.initialize(b.${sheet})`, 'Bitmap', `0,0,${width},${height}`);
 const box = (name, child) => kindOf(name, '', `this.initialize(),this.instance=new a.${child},this.addChild(this.instance)`, 'Container');
-const clip = (name, body, { labels = '{}', loop = true } = {}) => kindOf(name, 'b,d,e', `${loop ? '' : 'null==e&&(e=!1),'}this.initialize(b,d,e,${labels}),${body}`, 'MovieClip');
+const clip = (name, body, { labels = '{}', loop = true } = {}) =>
+  loop
+    ? `(a.${name}=function(b,d,e){this.initialize(b,d,e,${labels}),${body}}).prototype=p(a.${name},new c.Rectangle(0,0,0,0),null)`
+    : kindOf(name, 'b,d,e', `null==e&&(e=!1),this.initialize(b,d,e,${labels}),${body}`, 'MovieClip');
 
 /** 一个小人：会待机、普攻、放奥义、挨打、倒下。动作图是 `<name>_a`、`<name>_b` 两张。 */
 export function npcFile(name) {

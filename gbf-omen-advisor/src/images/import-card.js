@@ -4,6 +4,7 @@
  */
 import { cacheFolderOf, describeProgress, describeResult } from '../core/cache/guide.js';
 import { IMAGE_LABELS } from '../core/cache/image-key.js';
+import { describeFailure } from '../core/cache/save.js';
 import { CUSTOM } from '../core/practice/faces.js';
 import { card, foldable, h } from '../panel/dom.js';
 import { controls, copyButton, detail, facts, note, riskyButton } from '../panel/pages/parts.js';
@@ -105,8 +106,8 @@ export function createImportCard(pictures, onChange) {
     if (input.disabled) return;
     input.disabled = true;
     line.textContent = '正在看有哪些文件……';
+    let last;
     try {
-      let last;
       await pictures.importFrom(await read(), (progress) => {
         last = progress;
         line.textContent = describeProgress(progress);
@@ -115,7 +116,7 @@ export function createImportCard(pictures, onChange) {
       line.textContent = text;
       if (isLocked) sections.openSections.add('help');
     } catch (error) {
-      line.textContent = `没能读完：${error?.message ?? error}`;
+      line.textContent = describeFailure(error, (last?.saved ?? 0) + (last?.savedMotions ?? 0));
     }
     input.disabled = false;
     onChange();
