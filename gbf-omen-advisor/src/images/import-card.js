@@ -68,6 +68,7 @@ const renderHelp = (where) =>
       `缓存里只有看过的图，而且所有网站合用${where ? `，最多约 ${where.most}` : ''}，满了就删旧的。每次导入会累加，玩一阵再导入一次，会慢慢变全。`,
       where?.larger && ['想让浏览器多留一些：右键它的快捷方式，选「属性」，在「目标」最后加一个空格和下面这段；完全关掉浏览器，再从这个快捷方式打开。最多会占 2 GB 硬盘。', copyable(where.larger, '复制', 'import-larger')],
     ),
+    h('li', {}, h('strong', {}, '在用 ACGPower、岛风GO 这类缓存工具：'), '直接选它的缓存文件夹，例如 acgpower\\cache\\gbf\\https。它存下来的不会像浏览器那样被删，所以全得多。有几万个文件的话，点了「上传」以后要等十几秒才有反应。'),
     h('li', {}, h('strong', {}, '战斗动画：'), '别的网站放过的，文件名还是游戏里的样子就认得。可以试试中文 wiki 角色页的「动画」：在这个浏览器里看一遍，再导入。'),
     where &&
       h('li', {}, h('strong', {}, '文件被占用：'), `先复制下面这行，再关掉浏览器，${where.run}。跑完打开浏览器，在这里选「下载」里的 gbf-cache。`, copyable(where.command, '复制命令', 'import-command')),
@@ -84,7 +85,7 @@ const serverSwitch = (pictures) =>
     { className: 'import-server' },
     h('label', {}, h('input', { type: 'checkbox', checked: pictures.isOnDemand, dataset: { focusKey: 'import-server' }, onchange: ({ target }) => pictures.turnOnDemand(target.checked) }), '缺的图向游戏的图片服务器要'),
     detail('本机没有的图，看到哪张要哪张。这是插件唯一会联网的地方：服务器看得到你的 IP 和要了哪张图，也看得出不是游戏页面要的；账号和战斗资料不会发出去。Tarou 也是这样取图的，但是没有人能保证完全没事，介意的话不要打开。'),
-    detail('这样来的图不存进图片库，把卡片存成图片的时候也画不进去。'),
+    detail('这样来的图先放在浏览器的缓存里，把卡片存成图片的时候画不进去。看过以后照上面再导入一次，就永久留在这台电脑上，不用再要。'),
   );
 
 /* ---------- 卡片 ---------- */

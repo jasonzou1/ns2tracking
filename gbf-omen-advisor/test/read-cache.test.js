@@ -171,8 +171,34 @@ describe('读 Chrome 的缓存', () => {
     assert.ok(found.some(({ key }) => key === 'npc//3040999000_01'));
   });
 
+  const script = '!function(a,b,c){}(lib=lib||{},images=images||{},createjs=createjs||{});var lib,images,createjs;';
+
+  it('缓存工具的文件夹：照地址一层层放，旁边的说明文件不看', async () => {
+    const picture = Buffer.from(wanted[0].content, 'base64');
+    const files = {
+      'img/sp/assets/npc/s/3040036000_01.jpg': picture,
+      'img/sp/cjs/npc_3040036000_01.png': picture,
+      'img/sp/ui/common/button.png': picture,
+      '1780000000/js/cjs/npc_3040036000_01.js': gzipSync(script),
+      '1790000000/js/cjs/npc_3040036000_01.js': script,
+      '1790000000/js/model/manifest/npc_3040036000_01.js': 'define([])',
+      'sound/voice/3040036000_v_001.mp3': '声音',
+    };
+    const found = [];
+    let progress;
+    for await (const { motion, source, image } of findGameFiles(
+      Object.entries(files).flatMap(([path, content]) => [
+        { path: `acgpower/cache/gbf/https/assets/${path}`, blob: new Blob([content]) },
+        { path: `acgpower/cache/gbf/https/assets/${path}.ext`, blob: new Blob(['{"ETag":"1"}']) },
+      ]),
+      (now) => (progress = now),
+    ))
+      found.push(motion ? `${motion.name} ${motion.version} ${source === script}` : image.key);
+    assert.deepEqual(found.sort(), ['atlas//npc_3040036000_01', 'npc/s/3040036000_01', 'npc_3040036000_01 1780000000 true', 'npc_3040036000_01 1790000000 true']);
+    assert.deepEqual(progress, { seen: 6, found: 2, motions: 2, broken: 0 });
+  });
+
   it('动画的脚本：压缩过的解开，没压缩的照读，不是动画的不要', async () => {
-    const script = '!function(a,b,c){}(lib=lib||{},images=images||{},createjs=createjs||{});var lib,images,createjs;';
     const files = {
       'cjs/npc_3040036000_01.js': script,
       'cjs/npc_3040036000_02.js': gzipSync(script),
