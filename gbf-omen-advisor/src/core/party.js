@@ -4,7 +4,7 @@
  */
 import { elementLabel } from './elements.js';
 import { AWAKENINGS, readGear } from './gear.js';
-import { isOn } from './pages/read.js';
+import { isOn, toNumber } from './pages/read.js';
 import { findNumbers, normalizeText } from './text.js';
 
 const MAX_PARTIES = 12;
@@ -20,7 +20,8 @@ export const LEADER_NAME = '主角';
 
 /**
  * @typedef {{id: string, name: string}} PartyMember
- * @typedef {PartyMember & {own: string, image: string, element: string, awakening: string, hasRing: boolean}} Partner own 见 pages/characters.js
+ * @typedef {PartyMember & {own: string, image: string, element: string, awakening: string, hasRing: boolean, stars?: number|null, level?: number|null}} Partner
+ *   own 见 pages/characters.js；stars 是突破到几星，6 是超越
  *
  * @typedef {object} Party
  * @property {string} id
@@ -47,6 +48,7 @@ export const LEADER_NAME = '主角';
  * @property {number} [hp]     最近一场战斗的最大 HP
  * @property {Skill[]} skills
  * @property {Skill[][]} [sets] 主角每支队伍带的技能可以不同，带过的组合都记着，最近的在前
+ * @property {Skill[]} [pages] 主角的：编队页、职业页上看过的技能，没带进过战斗的也在里面，见 pages/abilities.js
  * @property {number} at
  *
  * @typedef {{id: string, name: string, text: string, iconType: number, recastMax: number, icon?: string}} Skill
@@ -82,7 +84,19 @@ export function readParty(response, at) {
 }
 
 const readPartner = ({ master, param }) =>
-  master?.id ? { id: String(master.id), name: normalizeText(master.name), own: String(param?.id ?? ''), image: String(param?.image_id_3 ?? ''), element: elementLabel(master.attribute), awakening: AWAKENINGS[param?.npc_arousal_form] ?? '', hasRing: isOn(param?.has_npcaugment_constant) } : null;
+  master?.id
+    ? {
+        id: String(master.id),
+        name: normalizeText(master.name),
+        own: String(param?.id ?? ''),
+        image: String(param?.image_id_3 ?? ''),
+        element: elementLabel(master.attribute),
+        awakening: AWAKENINGS[param?.npc_arousal_form] ?? '',
+        hasRing: isOn(param?.has_npcaugment_constant),
+        stars: toNumber(param?.evolution),
+        level: toNumber(param?.level),
+      }
+    : null;
 
 /** 战斗里的编号后面带着立绘，例如 `3040036000_02`。 */
 export const characterId = ({ index, pid }) => (index === 0 ? LEADER : pid.split('_')[0]);
@@ -133,16 +147,21 @@ const namesOf = (skills) => skills.map(({ name }) => name).join();
 const rememberSet = (sets = [], skills = []) => (skills.length > 0 ? [skills, ...sets.filter((other) => namesOf(other) !== namesOf(skills))].slice(0, MAX_SETS) : sets);
 
 /**
- * 主角在这支队伍里带的技能。编队页上只有名字，所以从带过的组合里找名字都对得上的。
+ * 主角在这支队伍里带的技能。编队页上写着名字，说明从带过的组合里找；没带进过战斗的，用编队页、职业页上看到的。
  * @param {Character|undefined} leader
  * @param {Party} party
- * @returns {{skills: Skill[], isKnown: boolean}} 找不到时用最近一场带的，isKnown 是 false
+ * @returns {{skills: Skill[], missing: string[]}} missing 是没见过说明的；一个都没见过时，先用最近一场带的
  */
 export function leaderSkills(leader, party) {
-  const wanted = party.gear?.leader?.skills ?? [];
-  const latest = leader?.skills ?? [];
-  const found = [latest, ...(leader?.sets ?? [])].find((skills) => wanted.every(({ name }) => skills.some((skill) => skill.name === name)));
-  return { skills: found ?? latest, isKnown: Boolean(found) };
+  const { jobSkill, skills: chosen = [] } = party.gear?.leader ?? {};
+  const wanted = [jobSkill, ...chosen.map(({ name }) => name)].filter(Boolean);
+  const { skills: latest = [], sets = [], pages = [] } = leader ?? {};
+  const worn = [latest, ...sets].find((skills) => wanted.every((name) => skills.some((skill) => skill.name === name)));
+  if (worn) return { skills: worn, missing: [] };
+  const seen = [latest, ...sets, pages].flat();
+  const found = wanted.map((name) => seen.find((skill) => skill.name === name));
+  const skills = found.filter(Boolean);
+  return { skills: skills.length > 0 ? skills : latest, missing: wanted.filter((_, i) => !found[i]) };
 }
 
 /**

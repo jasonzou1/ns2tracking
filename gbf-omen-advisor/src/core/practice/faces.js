@@ -4,7 +4,7 @@
  */
 import { BOSS_IMAGES } from '../../data/boss-images.js';
 import { splitKey } from '../cache/image-key.js';
-import { entryIn } from '../library/listed.js';
+import { entryIn, plainId } from '../library/listed.js';
 import { iconKey } from './status-icons.js';
 
 /** 编队里的四种东西，图片分别是哪一种。 */
@@ -14,8 +14,8 @@ const LARGE = ['sd', 'zoom', 'b'];
 /** 玩家自己的图片文件。 */
 export const CUSTOM = 'custom';
 
-/** 同一件东西不管选了哪种形态，都用同一张图。 @param {keyof typeof IMAGE_KINDS} kind @param {string} id */
-export const faceKey = (kind, id) => `${kind} ${entryIn(id) ?? id}`;
+/** 同一件东西不管选了哪种形态、练到几级，都用同一张图。 @param {keyof typeof IMAGE_KINDS} kind @param {string} id */
+export const faceKey = (kind, id) => `${kind} ${entryIn(id) ?? plainId(id)}`;
 
 /**
  * @param {object} parts
@@ -30,7 +30,7 @@ export const faceKey = (kind, id) => `${kind} ${entryIn(id) ?? id}`;
  */
 export function createFaces({ index, chosen, own = null, library = null, bosses = {}, written = () => null, statusIcons = new Map(), catalog = null }) {
   const seen = new Map();
-  for (const kind of ['characters', 'summons']) {
+  for (const kind of ['characters', 'weapons', 'summons']) {
     // 同一个资料库角色对上好几个自己的（不同立绘）时，用最近见过的。
     for (const item of own?.[kind] ?? []) if (!seen.has(faceKey(kind, item.id))) seen.set(faceKey(kind, item.id), item);
   }

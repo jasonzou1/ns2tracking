@@ -5,6 +5,7 @@
  * 把常驻的被动、自动发动的技能换成引擎认得的写法，并收好角色自己的状态。
  */
 import { typicalPotency } from '../damage/infer.js';
+import { ABSENT } from '../library/listed.js';
 import { japaneseName } from '../library/match.js';
 import { compact } from '../library/names.js';
 import { richer } from '../library/own-status.js';
@@ -101,21 +102,30 @@ function ownStatuses(books, used) {
 
 /* ---------- 奥义 ---------- */
 
+const isOfForm = (form) => (version) => form && version.form?.toLowerCase() === form.toLowerCase();
 /** 奥义的各个版本，默认的排第一。写明了是哪种形态的，跟着技能的形态走。 */
 function versionsOf({ versions, best }, form) {
-  const isSame = (version) => form && version.form?.toLowerCase() === form.toLowerCase();
-  const first = versions.filter(isSame).at(-1) ?? best;
+  const first = versions.filter(isOfForm(form)).at(-1) ?? best;
   return first ? [first, ...versions.filter((version) => version !== first).reverse()] : [];
+}
+
+/** 突破到这个阶段时用的是哪个版本；比最早的还早的，用最早的。 */
+function versionAt({ versions }, form, stage) {
+  const own = versions.filter(isOfForm(form));
+  const list = own.length > 0 ? own : versions;
+  return list.findLast((version) => version.stage <= stage) ?? list[0];
 }
 
 /**
  * 认出来的角色用的是哪种形态、哪个奥义版本，换成 options。
  * @param {{forms: {label: string}[], ca: object}} reading
  * @param {{form: number, version: string}} source 见 ../library/source.js
+ * @param {number} [stage] 实际突破到了哪个阶段，见 ../library/read-summons.js 的 stageAt；写了就照它选版本
  */
-export function optionsFrom({ forms, ca }, { form, version }) {
-  const chosen = versionsOf(ca, forms[form]?.label).indexOf(ca.versions[Number(version)]);
-  return [form, Math.max(0, chosen)];
+export function optionsFrom({ forms, ca }, { form, version }, stage) {
+  const label = forms[form]?.label;
+  const used = stage === undefined ? ca.versions[Number(version)] : versionAt(ca, label, stage);
+  return [form, Math.max(0, versionsOf(ca, label).indexOf(used))];
 }
 
 /** 一定会有的那几组拆开，方便找出奥义本身的伤害。 */
@@ -215,19 +225,27 @@ function splitPassives(passives) {
 
 /* ---------- 角色 ---------- */
 
-/** @param {number[]} options 第几种形态，第几个奥义版本 */
-export function characterFrom(entry, reading, id, [form = 0, version = 0] = []) {
-  const { label, skills } = reading.forms[form] ?? reading.forms[0] ?? { label: '', skills: [] };
+/** 这个等级学会了没有，「Lvl 1 (enhanced at Lvl 75)」是一开始就有。不知道几级的，当作都学会了。 */
+const learnedAt = (level = Infinity) => ({ learned = '' }) => !(Number(/^Lvl (\d+)/i.exec(learned)?.[1]) > level);
+
+/**
+ * @param {number[]} options 第几种形态，第几个奥义版本
+ * @param {import('../library/listed.js').Measures} [measures] 实际练到什么程度，没写的按练满的算
+ */
+export function characterFrom(entry, reading, id, [form = 0, version = 0] = [], { level, attack = entry.attack, hp = entry.hp } = {}) {
+  const { label, skills: all } = reading.forms[form] ?? reading.forms[0] ?? { label: '', skills: [] };
+  const skills = all.filter(learnedAt(level));
+  const known = reading.passives.filter(learnedAt(level));
   const versions = versionsOf(reading.ca, label);
   const chosen = versions[version] ?? versions[0];
-  const { events, traits, unread } = splitPassives(reading.passives);
+  const { events, traits, unread } = splitPassives(known);
   const body = {
     ca: chosen && { ...toCa(reading.ca, chosen, undefined), needs: chosen.needs },
     skills: skills.map(toSkill),
     passives: [...autoPassives(skills), ...events],
     traits,
   };
-  const books = [chosen?.own ?? {}, ...skills.flatMap(({ own, states = [], choices = [] }) => [own, ...[...states, ...choices].map((each) => each.own)]), ...reading.passives.map(({ own }) => own)];
+  const books = [chosen?.own ?? {}, ...skills.flatMap(({ own, states = [], choices = [] }) => [own, ...[...states, ...choices].map((each) => each.own)]), ...known.map(({ own }) => own)];
   const statuses = ownStatuses(books, body);
   const ease = easer(body, statuses);
   const { needs: caNeeds, ...ca } = body.ca ? ease(body.ca) : {};
@@ -238,14 +256,14 @@ export function characterFrom(entry, reading, id, [form = 0, version = 0] = []) 
     element: entry.element,
     race: entry.race,
     kinds: entry.kinds,
-    attack: entry.attack,
-    hp: entry.hp,
+    attack,
+    hp,
     da: entry.da ?? 7,
     ta: entry.ta ?? 3,
-    chargeMax: Math.max(100, ...reading.passives.map(({ chargeMax = 0 }) => chargeMax)),
-    caCost: caCostOf(chosen, reading.passives),
+    chargeMax: Math.max(100, ...known.map(({ chargeMax = 0 }) => chargeMax)),
+    caCost: caCostOf(chosen, known),
     ...(chosen?.cost && { caBy: chosen.cost }),
-    ...((chosen?.marks.has('forced') || reading.passives.some(({ caForced }) => caForced)) && { caForced: true }),
+    ...((chosen?.marks.has('forced') || known.some(({ caForced }) => caForced)) && { caForced: true }),
     ...(caNeeds && { caNeeds }),
     ...body,
     ca: body.ca && ca,
@@ -267,9 +285,12 @@ function toGridSkill({ held, ca: _, ...skill }) {
   return { ...skill, held: { passives: events.map(completePassive), traits, isMainOnly: held.isMainOnly } };
 }
 
-/** @param {number[]} options 每格技能选的是第几种 */
-export function weaponFrom(entry, reading, id, options = []) {
-  const chosen = slotsOf(reading.skills).map((slot, i) => slot[options[i]] ?? slot[0]);
+/**
+ * @param {number[]} options 每格技能选的是第几种，还没解锁的是 ABSENT
+ * @param {import('../library/listed.js').Measures} [measures]
+ */
+export function weaponFrom(entry, reading, id, options = [], { skillLevel = entry.skillLevel, attack = entry.attack, hp = entry.hp } = {}) {
+  const chosen = slotsOf(reading.skills).flatMap((slot, i) => (options[i] === ABSENT ? [] : [slot[options[i]] ?? slot[0]]));
   const skills = chosen.map(toGridSkill);
   const version = reading.ca?.best;
   const bonuses = chosen.flatMap(({ ca: bonus }) => bonus ?? []);
@@ -280,9 +301,9 @@ export function weaponFrom(entry, reading, id, options = []) {
     entry: entry.id,
     element: entry.element,
     kind: entry.kind,
-    attack: entry.attack,
-    hp: entry.hp,
-    skillLevel: entry.skillLevel,
+    attack,
+    hp,
+    skillLevel,
     series: seriesOf(entry, chosen),
     skills,
     ca,
@@ -292,15 +313,16 @@ export function weaponFrom(entry, reading, id, options = []) {
 
 /* ---------- 召唤石 ---------- */
 
-export function summonFrom(entry, { aura, subAura, call }, id) {
+/** 突破到哪个阶段，读说明的时候已经照着取了。 @param {import('../library/listed.js').Measures} [measures] */
+export function summonFrom(entry, { aura, subAura, call }, id, _options = [], { attack = entry.attack, hp = entry.hp } = {}) {
   const effects = call.text ? toEffects(call.effects, 'skills', entry.element) : [{ type: 'note', text: '资料里没有写召唤效果' }];
   return completeSummon({
     id,
     name: entry.name,
     entry: entry.id,
     element: entry.element,
-    attack: entry.attack,
-    hp: entry.hp,
+    attack,
+    hp,
     aura: aura.lines,
     subAura: subAura.lines,
     call: { name: entry.name, text: call.text, effects, recast: call.recast === undefined ? 9 : call.recast, opening: call.opening ?? 0 },
@@ -319,10 +341,11 @@ const FROM = { characters: characterFrom, weapons: weaponFrom, summons: summonFr
  * @param {string} entryId 资料库里的编号
  * @param {string} id 在编队里用的编号，见 ../library/listed.js
  * @param {number[]} options
+ * @param {import('../library/listed.js').Measures} [measures]
  */
-export function itemFrom(kind, library, entryId, id, options) {
+export function itemFrom(kind, library, entryId, id, options, measures = {}) {
   const entry = library.find(kind, entryId);
-  return entry && FROM[kind](entry, library.read(kind, entryId), id, options);
+  return entry && FROM[kind](entry, library.read(kind, entryId, measures.stage), id, options, measures);
 }
 
 /**

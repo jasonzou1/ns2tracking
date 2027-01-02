@@ -17,6 +17,10 @@ const SKILL_SLOTS = [1, 2, 3, 4];
  * @property {string} element
  * @property {string} awakening
  * @property {boolean} hasRing 戴着久远的指环
+ * @property {number|null} level
+ * @property {number|null} stars  突破到几星，6 是超越
+ * @property {number|null} attack 详细页上显示的，加蛋、强化这些都算在里面
+ * @property {number|null} hp
  * @property {{isAuto: boolean}[]} skills 全自动时放不放
  * @property {{name: string, level: number, value: string}[]} artifact
  * @property {{title: string, items: {name: string, value: string}[]}[]} bonuses EX 强化、耳环
@@ -24,7 +28,7 @@ const SKILL_SLOTS = [1, 2, 3, 4];
  */
 
 /** @type {OwnCharacter} */
-const BLANK = { id: '', name: '', element: '', awakening: '', hasRing: false, skills: [], artifact: [], bonuses: [], at: 0 };
+const BLANK = { id: '', name: '', element: '', awakening: '', hasRing: false, level: null, stars: null, attack: null, hp: null, skills: [], artifact: [], bonuses: [], at: 0 };
 
 /** 点开过的角色越来越多时，丢掉最久没看的。 */
 function put(state, own, change, now) {
@@ -63,6 +67,10 @@ export const characters = {
           element: elementLabel(response.master.attribute),
           awakening: AWAKENINGS[response.npc_arousal_form] ?? '',
           hasRing: isOn(response.has_npcaugment_constant),
+          level: toNumber(response.param?.level),
+          stars: toNumber(response.param?.evolution),
+          attack: toNumber(response.param?.attack),
+          hp: toNumber(response.param?.hp),
           skills: SKILL_SLOTS.map((slot) => response.ability?.[slot]).filter(Boolean).map((skill) => ({ isAuto: isOn(skill.user_full_auto_setting_flag) })),
           artifact: SKILL_SLOTS.map((slot) => dig(response, 'artifact', `skill${slot}_info`))
             .filter((skill) => skill?.skill_id)

@@ -2,6 +2,8 @@
  * 编队时看的介绍：一个角色、一把武器、一个召唤石能做什么，以及整支队伍加起来是多少。
  */
 import { BONUSES } from '../damage/bonuses.js';
+import { formatCount } from '../labels.js';
+import { measuresIn } from '../library/listed.js';
 import { chargeNote, usageNotes, viewCa, viewEffects, viewPassives } from './contents.js';
 import { AURAS, describeAura, describeGridSkill, describeSum } from './grid-text.js';
 import { AUTO_LEVEL, levelOf } from './grid.js';
@@ -66,6 +68,14 @@ export function previewItem(kind, item, { statuses = {}, skillLevel = AUTO_LEVEL
   const known = { ...STATUS_BOOK, ...item.statuses, ...statuses };
   if (kind === 'weapons') return viewWeapon(item, known, skillLevel);
   return kind === 'summons' ? viewSummon(item, known) : viewCharacter(item, known);
+}
+
+const starsOf = (stage) => (stage > 5 ? `超越 ${stage - 5} 段` : `${stage}★`);
+
+/** 从游戏里带进来的，实际练到了什么程度；自己从资料库里挑的按练满的算，是空的。 @param {'characters'|'weapons'|'summons'} kind @param {string} id */
+export function describeMeasures(kind, id) {
+  const { level, skillLevel, stage, attack, hp } = measuresIn(kind, id);
+  return [level && `${level} 级`, skillLevel && `技能 ${skillLevel} 级`, stage !== undefined && starsOf(stage), attack !== undefined && `攻击力 ${formatCount(attack)}`, hp !== undefined && `HP ${formatCount(hp)}`].filter(Boolean).join('，');
 }
 
 /* ---------- 整支队伍 ---------- */

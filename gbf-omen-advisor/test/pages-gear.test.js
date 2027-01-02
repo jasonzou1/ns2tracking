@@ -14,19 +14,22 @@ import { browse, contentPage, missingIn, NOON, raidResult } from './page-fixture
 
 const skill = (name, text = '') => ({ name, description: text, image: 'ws_skill' });
 const weapon = (id, name, more = {}) => ({ master: { id, name, attribute: '1', ...more.master }, param: { image_id: `${id}_03`, level: '250', arousal: { form: 1 }, odiant: { is_odiant_weapon: false }, ...more.param }, ...more.skills });
-const summon = (id, name, own) => ({ master: { id, name }, param: { id: own, image_id: `${id}_04` } });
+const summon = (id, name, own, more = {}) => ({ master: { id, name }, param: { id: own, image_id: `${id}_04`, ...more } });
+/** 终末武器，第三格自己选。 */
+const OPUS = '1040017000';
 
 const GEAR = {
   weapons: {
-    1: weapon('1040000001', '終末の剣', { skills: { skill1: skill('紅蓮の神威'), skill3: skill('激情のペンデュラム', 'キャラのHPが少ないほど攻撃力が上昇(大)') } }),
-    2: weapon('1040000002', '禁禍の斧', { param: { odiant: { is_odiant_weapon: true }, augment_skill_icon_image: ['ex_skill_1'] } }),
+    // 数字有时是字符串；没解锁的第二格是空的。
+    1: weapon(OPUS, '終末の剣', { param: { skill_level: '18', attack: '3120', hp: 280, arousal: { form: 1, level: 4 } }, skills: { skill1: skill('紅蓮の神威'), skill2: [], skill3: skill('機炎方陣・背水III', 'キャラのHPが少ないほど攻撃力が上昇(大)') } }),
+    2: weapon('1040000002', '禁禍の斧', { param: { odiant: { is_odiant_weapon: true }, augment_skill_icon_image: ['ex_skill_1'], augment_skill_info: [[{ show_value: '+5%' }]] } }),
     3: {},
   },
-  summons: { 1: summon('2040000001', '主召唤', 11), 2: summon('2040000002', '副召唤', 12), 3: {} },
-  sub_summons: { 1: summon('2040000003', '只算数值', 13) },
+  summons: { 1: summon('2040000001', '主召唤', 11, { evolution: '6', level: '230', attack: 3_000, hp: 900 }), 2: summon('2040000002', '副召唤', 12), 3: {} },
+  sub_summons: { 1: summon('2040000003', '只有副加护', 13) },
   quick_user_summon_id: 12,
   set_action: [{ name: 'ウェポンバースト', set_action_id: '900' }, { name: '', set_action_id: '' }],
-  job: { master: { id: '100401', name: '職業' }, param: { id: 1 } },
+  job: { master: { id: '100401', name: '職業' }, param: { id: 1 }, ability: { 1: { action_id: 1, name: '職業の技' } } },
   param: { image: '100401_sw_0_01' },
 };
 const deck = (more = {}) => ({ endpoint: 'deck', path: '/party/deck/1/2', response: deckResponse({ priority: 12, pc: GEAR, ...more }) });
@@ -35,11 +38,21 @@ describe('编队', () => {
   it('武器、召唤石、主角的技能都按格子记，空着的是 null', () => {
     const [{ gear }] = browse([deck()]).parties;
     const [main, odiant, empty] = gear.weapons;
-    assert.deepEqual([main.name, main.element, main.level, main.key, main.awakening, main.skills.length], ['終末の剣', '火', 250, '背水', 1, 2]);
+    assert.deepEqual([main.name, main.element, main.level, main.key, main.awakening, main.awakeningLevel], ['終末の剣', '火', 250, '背水', 1, 4]);
+    assert.deepEqual(main.skills.map(({ slot, name }) => [slot, name]), [[1, '紅蓮の神威'], [3, '機炎方陣・背水III']]);
     assert.deepEqual([odiant.odiant, odiant.key, empty], ['ex_skill_1', '', null]);
     assert.deepEqual(gear.summons.map((item) => item && [item.name, item.isQuick]), [['主召唤', false], ['副召唤', true], null, null, null]);
-    assert.deepEqual(gear.subSummons, [{ id: '2040000003', image: '2040000003_04', name: '只算数值', isQuick: false }, null]);
-    assert.deepEqual(gear.leader, { job: '職業', image: '100401_sw_0_01', skills: [{ id: '900', name: 'ウェポンバースト' }] });
+    assert.deepEqual(gear.subSummons.map((item) => item?.name), ['只有副加护', undefined]);
+    assert.deepEqual(gear.leader, { job: '職業', image: '100401_sw_0_01', jobSkill: '職業の技', skills: [{ id: '900', name: 'ウェポンバースト' }] });
+  });
+
+  it('实际练到什么程度也记下来，没写的是 null', () => {
+    const [{ gear, members }] = browse([deck()]).parties;
+    const levels = ({ skillLevel, attack, hp, hasExtra }) => [skillLevel, attack, hp, hasExtra];
+    assert.deepEqual(gear.weapons.slice(0, 2).map(levels), [[18, 3_120, 280, false], [null, null, null, true]]);
+    const strength = ({ stars, level, attack, hp }) => [stars, level, attack, hp];
+    assert.deepEqual(gear.summons.slice(0, 2).map(strength), [[6, 230, 3_000, 900], [null, null, null, null]]);
+    assert.deepEqual([members[1].stars, members[1].level], [null, null]);
   });
 
   it('好友召唤石在试算设置和选召唤石的页面上，重新看编队时还记得', () => {
@@ -59,7 +72,7 @@ describe('编队', () => {
 
   it('看过编队之后，别的页面只有编号也认得出名字', () => {
     const book = browse([deck()]).names;
-    assert.deepEqual([lookupName(book, 'weapon', '1040000001'), lookupName(book, 'summon', '2040000003_04'), lookupName(book, 'npc', '3040000001'), lookupName(book, 'weapon', '1')], ['終末の剣', '只算数值', '剣士', '']);
+    assert.deepEqual([lookupName(book, 'weapon', OPUS), lookupName(book, 'summon', '2040000003_04'), lookupName(book, 'npc', '3040000001'), lookupName(book, 'weapon', '1')], ['終末の剣', '只有副加护', '剣士', '']);
     assert.equal(names.actions.set(book, { kind: 'weapon', id: '1', name: '我起的' }).weapon['1'], '我起的');
     assert.equal(names.actions.set(book, { kind: 'weapon', id: '1040000001', name: '' }).weapon['1040000001'], undefined);
   });
@@ -90,6 +103,7 @@ describe('自己的角色', () => {
     response: {
       id: 77,
       master: { id: '3040000001', name: '剣士', attribute: 1 },
+      param: { level: '100', evolution: 5, attack: '12345', hp: '1500' },
       npc_arousal_form: 2,
       has_npcaugment_constant: true,
       ability: {
@@ -123,6 +137,10 @@ describe('自己的角色', () => {
       element: '火',
       awakening: '攻击',
       hasRing: true,
+      level: 100,
+      stars: 5,
+      attack: 12_345,
+      hp: 1_500,
       skills: [{ isAuto: true }, { isAuto: false }],
       artifact: [{ name: '攻撃力', level: 5, value: '+1200' }],
       bonuses: [{ title: 'EXリミットボーナス', items: [{ name: '攻撃力', value: '+1500' }] }],

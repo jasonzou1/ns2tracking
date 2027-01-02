@@ -2,6 +2,7 @@
  * 编队：把角色、武器盘、召唤石合成每个队员的攻击、HP 和各项加成，再加上敌人，就是战斗引擎要的 Setup。
  *
  * 每个队员的攻击 = 自己的 + 全部武器的 + 主召唤和副召唤的；HP 也一样，再乘上武器技能的 HP 加成。
+ * 擅长的武器，攻击算 1.2 倍；主角的 HP 也算 1.2 倍。
  * 好友召唤石只提供加护和召唤，数值不计入。武器技能没写对谁有用的，只对同属性的队员有用。
  */
 import { AUTO_LEVEL, gridFor, heldBy, passivesFrom } from './grid.js';
@@ -11,20 +12,22 @@ import { STATUS_BOOK } from './status-book.js';
 export const MEMBER_SLOTS = 6;
 /** 主手 1 把、其他 9 把、追加 3 把。 */
 export const WEAPON_SLOTS = 13;
-/** 主召唤、副召唤 4 个、好友召唤。 */
-export const SUMMON_SLOTS = 6;
-const SUPPORT = SUMMON_SLOTS - 1;
+/** 主召唤、副召唤 4 个、好友召唤，和只有副加护起作用的 2 个。 */
+export const SUMMON_SLOTS = 8;
+/** 好友召唤在第几格；前面的都是自己的，后面的不加攻击力和 HP，也不能召唤。 */
+export const SUPPORT = 5;
 
 /**
  * @typedef {object} Team 玩家排的编队，存下来的就是这个
  * @property {(string|null)[]} members 前 4 个是前排，第一个是主角
  * @property {(string|null)[]} weapons 第一个是主手
- * @property {(string|null)[]} summons 主召唤、副召唤 4 个、好友召唤
+ * @property {(string|null)[]} summons 主召唤、副召唤 4 个、好友召唤、只有副加护的 2 个
  * @property {'weapons'|'totals'} grid 按武器盘算，还是直接用合计
  * @property {Totals} totals
  * @property {(string|null)[]} [mainHand] 直接用合计时的主手武器，只有一格，只用来决定主角的奥义
- * @property {number|'auto'} [skillLevel] 资料库里的武器，技能当作几级；auto 是每把武器练满时的等级
- * @property {Record<number, {attack?: number, hp?: number}>} typed 按游戏里显示的数值填的攻击和 HP
+ * @property {number|'auto'} [skillLevel] 资料库里的武器，技能当作几级；auto 是带进来时的等级，自己挑的是练满时的
+ * @property {Record<number, {attack?: number, hp?: number, isSeenHp?: boolean}>} typed 按游戏里显示的数值填的攻击和 HP；
+ *   isSeenHp 是带进来时从战斗里看到的，见 bring-in.js
  * @property {import('./own.js').LeaderKit|null} [leader] 从游戏带入时，主角带的技能和奥义；null 是最近一场带的
  *
  * @typedef {object} Totals 不排武器，直接填合计
@@ -60,9 +63,20 @@ export const DEFAULT_OPTIONS = { foeHpPercent: 100, startCharge: 0, othersDamage
 /* ---------- 合在一起 ---------- */
 
 const total = (items, key) => items.reduce((sum, item) => sum + (item?.[key] ?? 0), 0);
+const SPECIALTY = 1.2;
+/** 全部武器给这个队员的攻击或者 HP，一把一把地去掉小数再加。 */
+const fromWeapons = (weapons, key, { kinds, leader }) =>
+  weapons.reduce((sum, weapon) => sum + Math.floor((weapon?.[key] ?? 0) * (kinds.includes(weapon?.kind) && (key === 'attack' || leader) ? SPECIALTY : 1)), 0);
 
-/** 用得上的加护：主召唤和好友召唤的主加护，其余的副加护。 */
-const aurasOf = (summons) => summons.flatMap((summon, slot) => (slot === 0 || slot === SUPPORT ? summon?.aura : summon?.subAura) ?? []);
+const isMain = (slot) => slot === 0 || slot === SUPPORT;
+const kindOf = (summon) => summon?.entry ?? summon?.id;
+/** 用得上的加护：主召唤和好友召唤的主加护，其余的副加护。同一种召唤石的副加护只算一次。 */
+const aurasOf = (summons) =>
+  summons.flatMap((summon, slot) => {
+    if (isMain(slot)) return summon?.aura ?? [];
+    const isRepeated = summons.some((other, i) => i < slot && !isMain(i) && kindOf(other) === kindOf(summon));
+    return isRepeated ? [] : (summon?.subAura ?? []);
+  });
 
 /** 浑身、背水随 HP 变，进境随回合变；同样的情况只算一次。 */
 function remember(compute) {
@@ -107,7 +121,7 @@ export function composeTeam(team, catalog) {
 
     const { aura, sumAt } = gridFor(unit, loadout);
     const { others } = sumAt({ hpPercent: 100 });
-    const sum = (key) => character[key] + total(weapons, key) + total(own, key);
+    const sum = (key) => character[key] + fromWeapons(weapons, key, unit) + total(own, key);
     const hp = Math.max(1, Math.round(typed.hp ?? sum('hp') * (1 + (others.hp ?? 0) / 100)));
     const held = slot === 0 ? heldBy(weapons) : { passives: [], traits: [] };
     return {
@@ -121,7 +135,7 @@ export function composeTeam(team, catalog) {
       traits: [...character.traits, ...held.traits],
     };
   });
-  return { units, summons: summons.filter(Boolean), weapons, element: mainElement, mainHand: inHand?.id ?? null };
+  return { units, summons: summons.slice(0, SUPPORT + 1).filter(Boolean), weapons, element: mainElement, mainHand: inHand?.id ?? null };
 }
 
 /**

@@ -2,7 +2,7 @@
  * 编队里的三种格子：叫什么、放什么东西、图片用哪种尺寸。
  */
 import { TALL } from '../../core/cache/image-index.js';
-import { MEMBER_SLOTS, SUMMON_SLOTS, WEAPON_SLOTS } from '../../core/practice/setup.js';
+import { MEMBER_SLOTS, SUMMON_SLOTS, SUPPORT, WEAPON_SLOTS } from '../../core/practice/setup.js';
 
 const range = (length, label) => Array.from({ length }, (_, i) => label(i));
 const isMainSlot = (index) => index === 0;
@@ -25,7 +25,7 @@ export const LISTS = {
   summons: {
     kind: 'summons',
     what: '召唤石',
-    labels: range(SUMMON_SLOTS, (i) => (isMainSlot(i) ? '主召唤' : i < SUMMON_SLOTS - 1 ? `副召唤 ${i}` : '好友召唤')),
+    labels: range(SUMMON_SLOTS, (i) => (isMainSlot(i) ? '主召唤' : i < SUPPORT ? `副召唤 ${i}` : i === SUPPORT ? '好友召唤' : `副加护 ${i - SUPPORT}`)),
     sizes: () => [],
   },
 };

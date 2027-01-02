@@ -44,8 +44,10 @@ export function sumCard(app, ui, team) {
   const { members, bonuses } = viewTeam(team, app.catalog.forTeam(team));
   const type = (slot, key) => (value) =>
     ui.edit(({ typed }) => {
-      typed[slot] = { ...typed[slot], [key]: value };
-      if (value === undefined) delete typed[slot][key];
+      // 自己填的 HP 就不再是战斗里看到的了。
+      const { [key]: _, ...others } = typed[slot] ?? {};
+      if (key === 'hp') delete others.isSeenHp;
+      typed[slot] = { ...others, ...(value !== undefined && { [key]: value }) };
       if (Object.keys(typed[slot]).length === 0) delete typed[slot];
     });
   const cell = (slot, key, value, label) => h('td', {}, numberField(label, `typed:${slot}:${key}`, { value: team.typed[slot]?.[key], placeholder: value, min: 1 }, type(slot, key)));
@@ -60,7 +62,7 @@ export function sumCard(app, ui, team) {
           h('thead', {}, h('tr', {}, ['队员', '攻击力', 'HP'].map((title) => h('th', { scope: 'col' }, title)))),
           h('tbody', {}, members.map(({ slot, name, element, attack, hp }) => h('tr', {}, h('th', { scope: 'row' }, elementBadge(element), ' ', name), cell(slot, 'attack', attack, `${name}的攻击力`), cell(slot, 'hp', hp, `${name}的 HP`)))),
         ),
-    members.length > 0 && detail('灰色的是算出来的，和游戏里显示的不一样时，直接填上游戏里的数。'),
+    members.length > 0 && detail('灰色的是算出来的，和游戏里显示的不一样时，直接填上游戏里的数。', Object.values(team.typed).some(({ isSeenHp }) => isSeenHp) && '填好的 HP 是最近一场战斗里看到的，换了武器或者召唤石就改回算出来的。'),
     bonuses.length > 0 && [
       h('h3', {}, '主角吃到的加成'),
       h('dl', { className: 'bonuses' }, bonuses.map(({ label, text, half, late, isMax }) => h('div', {}, h('dt', {}, label), h('dd', {}, text, isMax && h('small', { title: '已经到上限' }, '满'), half && h('small', {}, `半血 ${half}`), late && h('small', { title: '打了很多回合之后' }, `后期 ${late}`))))),
@@ -70,7 +72,7 @@ export function sumCard(app, ui, team) {
 
 /* ---------- 开局设定 ---------- */
 
-const LEVELS = [[AUTO_LEVEL, '练满时的'], ...SKILL_LEVELS.map((level) => [String(level), String(level)])];
+const LEVELS = [[AUTO_LEVEL, '每把自己的'], ...SKILL_LEVELS.map((level) => [String(level), String(level)])];
 
 const PERCENTS = [
   ['foeHpPercent', '敌人从多少 HP 开始', { min: 1, max: 100 }],
@@ -90,7 +92,7 @@ export function optionsCard(app, ui, team) {
       PERCENTS.map(([key, label, range, hint]) => row(`${label}（%）`, numberField(label, `option:${key}`, { value: options[key], ...range }, set((value) => (options[key] = value))), hint)),
       [['green', '绿药水'], ['blue', '蓝药水']].map(([kind, label]) => row(label, numberField(label, `potion:${kind}`, { value: options.potions[kind], max: 99, step: 1 }, set((value) => (options.potions[kind] = value))))),
       row('一回合当作几秒', numberField('一回合当作几秒', 'option:turnSeconds', { value: options.turnSeconds, min: 1, max: 180 }, set((value) => (options.turnSeconds = value))), '弱体按秒写的，换成回合用'),
-      team.grid === 'weapons' && row('武器技能等级', choose('武器技能等级', 'skillLevel', LEVELS, String(team.skillLevel), (level) => ui.edit((next) => (next.skillLevel = level === AUTO_LEVEL ? level : Number(level)))), '只影响资料库里的武器'),
+      team.grid === 'weapons' && row('武器技能等级', choose('武器技能等级', 'skillLevel', LEVELS, String(team.skillLevel), (level) => ui.edit((next) => (next.skillLevel = level === AUTO_LEVEL ? level : Number(level)))), '带进来的照游戏里的等级，自己挑的当作练满'),
     ),
   );
 }
@@ -109,7 +111,7 @@ export function teamsCard(app, ui) {
   return card(
     'teams',
     h('h2', {}, '换一套编队'),
-    parties.length > 0 && group('读到的', controls(parties.map((party, i) => button(party.name, `party:${i}`, () => ui.useTeam(app.teamFrom(party)), { title: '带进来之后就是自己的编队，不再跟着游戏里换' })))),
+    parties.length > 0 && group('读到的', controls(parties.map((party, i) => button(party.name, `party:${i}`, () => ui.useTeam(app.teamFrom(party)), { title: '带进来之后就是自己的编队，不再跟着游戏里换', disabled: !app.library })))),
     group('示例', controls(REAL_ELEMENTS.map((element) => button(ELEMENTS[element].label, `sample:${element}`, () => ui.useTeam(app.sampleFor(element)), { title: `${ELEMENTS[element].label}属性的示例队伍` })))),
     group(
       '存下来的',

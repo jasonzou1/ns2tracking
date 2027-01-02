@@ -168,9 +168,16 @@ describe('武器技能的格子', () => {
     assert.deepEqual(namesIn(slots), [["Inferno's Might II", "Inferno's Might"], ['Gate', 'Key A', 'Key B'], ["Sun's Might"]]);
   });
 
-  it('最多三格：名字开头一样的许多种是能更换的，合成一格', () => {
+  it('名字开头一样的许多种是能更换的，合成一格；练满才有第四格，再多的并进去', () => {
     const many = ['Azure', 'Golden', 'Emerald', 'White', 'Black'].map((color) => skill(`${color} Barrier`));
     assert.deepEqual(namesIn(slotsOf([skill("Wilnas's Firestorm"), ...many, skill('Calm')])), [["Wilnas's Firestorm"], many.map(({ name }) => name), ['Calm']]);
-    assert.equal(slotsOf(['A', 'B', 'C', 'D', 'E'].map((name) => skill(name))).length, 3);
+    assert.deepEqual(namesIn(slotsOf(['A', 'B', 'C', 'D', 'E'].map((name) => skill(name)))), [['A'], ['B'], ['C'], ['D', 'E']]);
+  });
+
+  it('升级之后名字全变了的，也归到一格：多出来的里面挨着的两个是同一种技能，或者写明了从哪个升级来', () => {
+    assert.deepEqual(namesIn(slotsOf([skill("Water's Might"), skill("Water's Verity"), skill("Tsunami's Verity"), skill('Calm')])), [["Water's Might"], ["Tsunami's Verity", "Water's Verity"], ['Calm']]);
+    // 只有三个的时候，就是三格。
+    assert.equal(slotsOf([skill("Water's Verity"), skill("Tsunami's Verity"), skill('Calm')]).length, 3);
+    assert.deepEqual(namesIn(slotsOf([skill('Dawn'), skill("Sun's Glory", 'Big boost (Upgraded at level 200 from Dawn)')])), [["Sun's Glory", 'Dawn']]);
   });
 });

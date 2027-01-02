@@ -88,7 +88,7 @@ export function viewParty(party, { characters = {}, names, icons = {} }) {
     aura,
     members: [viewLeader(leader, gear), ...front.map((partner) => viewPartner(partner, 'front', characters)), ...bench.map((partner) => viewPartner(partner, 'bench', characters))],
     weapons: gear.weapons.map(viewWeapon(names)).filter(Boolean),
-    summons: [...gear.summons.map((item, i) => summon(item, summonLabel(i))), ...gear.subSummons.map((item, i) => summon(item, `只算数值 ${i + 1}`)), summon(support, '好友')].filter(Boolean),
+    summons: [...gear.summons.map((item, i) => summon(item, summonLabel(i))), ...gear.subSummons.map((item, i) => summon(item, `副加护 ${i + 1}`)), summon(support, '好友')].filter(Boolean),
     totals: viewTotals(party, icons),
     isPartial: party.isPartial ?? false,
   };

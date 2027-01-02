@@ -146,15 +146,17 @@ export function createLibrary(data) {
   const books = { characters: index('characters'), weapons: index('weapons'), summons: index('summons') };
   const spread = createSpreader(data.weapons);
   const complete = completer(data.weapons.map(spread));
-  const readers = { characters: readCharacter, weapons: (weapon) => readWeapon(complete(spread(weapon))), summons: (summon) => readSummon(summon, { name: summon.name }) };
+  const readers = { characters: readCharacter, weapons: (weapon) => readWeapon(complete(spread(weapon))), summons: (summon, stage) => readSummon(summon, { name: summon.name }, stage) };
 
   /** 找一件东西，没有是 null。 @param {'characters'|'weapons'|'summons'} kind */
   const find = (kind, id) => books[kind].get(id) ?? null;
-  /** 把说明读成数据。 */
-  const read = (kind, id) => {
+  /** 把说明读成数据。召唤石的加护和召唤随突破变，可以写明到了哪个阶段，见 read-summons.js。 @param {number} [stage] */
+  const read = (kind, id, stage) => {
     const entry = find(kind, id);
-    return entry && once(`${kind}:${id}`, () => readers[kind](entry));
+    return entry && once([kind, id, stage ?? ''].join(':'), () => readers[kind](entry, stage));
   };
+  /** 一个页面上写着几个版本的，几个游戏编号都是它。 */
+  const numbers = (kind) => once(`numbers:${kind}`, () => new Map(data[kind].flatMap(({ id, gameId, gameIds = [gameId] }) => gameIds.flatMap((number) => (number ? [[number, id]] : [])))));
   /** 对号用的摘要，见 match.js 的 Candidate。 */
   const profileOf = ({ id, name, element, gameId }) => compact({ id, name, element, gameId, forms: read('characters', id).forms.map(({ skills }) => skills.map(outlineOf)) });
 
@@ -162,6 +164,8 @@ export function createLibrary(data) {
     counts: { characters: books.characters.size, weapons: books.weapons.size, summons: books.summons.size },
     find,
     read,
+    /** 游戏里的编号是哪一条，没有是 null。 @param {'characters'|'weapons'|'summons'} kind @param {string} number */
+    byGameId: (kind, number) => find(kind, numbers(kind).get(number)),
     /** 资料库里的哪个角色，见 match.js。 */
     match: (seen) =>
       matchCharacter(

@@ -7,7 +7,7 @@ import { deckResponse, startResponse } from './fixtures.js';
 describe('读编队页', () => {
   it('取出预测伤害、武器技能合计、加护和前排', () => {
     const { gear, ...party } = readParty(deckResponse(), 5);
-    const partner = (id, name) => ({ id, name, own: id, image: '', element: '火', awakening: '', hasRing: false });
+    const partner = (id, name) => ({ id, name, own: id, image: '', element: '火', awakening: '', hasRing: false, stars: null, level: null });
     assert.deepEqual(party, {
       id: '1-11-3',
       name: '火マグナ',
@@ -114,10 +114,15 @@ describe('见过的角色', () => {
     const leader = roster[LEADER];
     assert.deepEqual(leader.sets.map((skills) => skills.map(({ name }) => name).join('')), ['甲乙丙', '甲丁']);
     const partyWith = (...names) => ({ gear: { leader: { skills: names.map((name) => ({ id: '', name })) } } });
-    const pick = (party) => [leaderSkills(leader, party).skills.map(({ name }) => name).join(''), leaderSkills(leader, party).isKnown];
+    const pick = (party, seen = leader) => [leaderSkills(seen, party).skills.map(({ name }) => name).join(''), leaderSkills(seen, party).missing.join('')];
     // 编队页上可能不写职业自带的那个技能，所以写着的都有就算。
-    assert.deepEqual([pick(partyWith('丁')), pick(partyWith('丙', '乙')), pick(partyWith('戊')), pick({})], [['甲丁', true], ['甲乙丙', true], ['甲乙丙', false], ['甲乙丙', true]]);
-    assert.deepEqual(leaderSkills(undefined, partyWith('甲')), { skills: [], isKnown: false });
+    assert.deepEqual([pick(partyWith('丁')), pick(partyWith('丙', '乙')), pick(partyWith('戊')), pick({})], [['甲丁', ''], ['甲乙丙', ''], ['甲乙丙', '戊'], ['甲乙丙', '']]);
+    assert.deepEqual(leaderSkills(undefined, partyWith('甲')), { skills: [], missing: ['甲'] });
+
+    // 没带进过战斗的，从编队页、职业页上看到的里找；职业自带的排第一。
+    const read = { ...leader, pages: set('戊', '己', '庚') };
+    assert.deepEqual(pick(partyWith('戊', '丙'), read), ['戊丙', '']);
+    assert.deepEqual(pick({ gear: { leader: { jobSkill: '己', skills: [{ id: '', name: '丁' }, { id: '', name: '辛' }] } } }, read), ['己丁', '辛']);
   });
 
   it('太多时丢掉最久没见的', () => {

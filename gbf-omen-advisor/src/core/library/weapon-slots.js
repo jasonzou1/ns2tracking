@@ -1,8 +1,10 @@
 /**
- * 武器的技能分成几格。一把武器最多三格，资料里有时把升级前后的、能更换的都列了出来，要归到同一格里。
+ * 武器的技能分成几格。资料里有时把升级前后的、能更换的都列了出来，要归到同一格里。
  */
 
-const MAX_SLOTS = 3;
+/** 多数武器最多三格；超越到 230 级的、觉醒到 15 级的会多出一格。 */
+const MAX_SLOTS = 4;
+const USUAL_SLOTS = 3;
 /** 「II」「III」「: Decimation」是升级之后的名字。 */
 const NUMERAL = / (?:I|II|III|IV|V)$/;
 const baseOf = ({ name }) => name.replace(/ \(.*\)$/, '').replace(/: Decimation$/, '').replace(NUMERAL, '');
@@ -11,6 +13,8 @@ const isAlternate = ({ name, text }) => /\(alternate\b/i.test(name) || /^Alterna
 const isSubstitute = ({ text }) => /^Alternate skill[^:]*\bGauph Key\b/i.test(text);
 /** 说明最后写着「(Alternate skill 1 of Four Orbs' Judgment, use Endurance Teluma)」，属于前面那一格。 */
 const isNoted = ({ text }) => /\(Alternate skill \d+(?: of [^(),]+)?, use [^()]+\)$/.test(text);
+/** 「Upgraded at level 200 from Solaris's Supremacy」：名字不一样，也是同一格升级来的。 */
+const comesFrom = ({ text }, { name }) => /\bUpgraded (?:at level \d+ )?from /.test(text) && text.includes(` from ${name}`);
 /** 名字开头或结尾一样的有这么多，就都是能更换的。 */
 const MANY = 4;
 /** 职业武器的技能名字开头也一样：前两格是固定的，后面的才是能更换的。 */
@@ -30,17 +34,23 @@ export function slotsOf(skills) {
       last.push(skill);
       continue;
     }
-    const sibling = slots.find(([first]) => baseOf(first) === baseOf(skill));
+    const sibling = slots.find(([first]) => baseOf(first) === baseOf(skill) || comesFrom(skill, first));
     // 升级之后的排在前面，默认用它。
     if (sibling) sibling.unshift(skill);
     else if (last && !skill.isGate && (isSubstitute(skill) || (isAlternate(skill) && isAlternate(last[0])) || last[0].isGate || (isNoted(skill) && isNoted(last.at(-1))))) last.push(skill);
     else slots.push([skill]);
   }
-  const merged = joinFamilies(slots);
+  const merged = joinUpgrades(joinFamilies(slots));
   return merged.length <= MAX_SLOTS ? merged : [...merged.slice(0, MAX_SLOTS - 1), merged.slice(MAX_SLOTS - 1).flat()];
 }
 
 const wordsOf = ([skill]) => baseOf(skill).split(' ');
+
+/** 多出来的里面，挨着的两个是同一种技能，大小不一样：「Water's Verity」升级成「Tsunami's Verity」。 */
+function joinUpgrades(slots) {
+  const at = slots.length > USUAL_SLOTS ? slots.findIndex((slot, i) => i > 0 && wordsOf(slot).at(-1) === wordsOf(slots[i - 1]).at(-1)) : -1;
+  return at < 0 ? slots : [...slots.slice(0, at - 1), [...slots[at], ...slots[at - 1]], ...slots.slice(at + 1)];
+}
 
 /** 连着好几个名字开头或结尾一样的，合成一格。 */
 function joinFamilies(slots) {

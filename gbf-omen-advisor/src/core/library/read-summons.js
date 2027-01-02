@@ -1,5 +1,5 @@
 /**
- * 召唤石的加护和召唤效果，取练到最高时的样子。
+ * 召唤石的加护和召唤效果。没说突破到哪一步时，取练到最高时的样子。
  *
  * 同一段里各个阶段写在一起：「0★: … 3★: … Sub Aura - 5★: …」；没有变化的阶段写着「same as 0★」或者空着。
  */
@@ -20,10 +20,18 @@ const SERIES = {
 };
 
 const EL = REAL_ELEMENTS.join('|');
-const HEAD = /((?:Main |Sub )?Aura)?(?:(?!Main Aura|Sub Aura)[^.|:★()]){0,60}?:? ?(\d)★(?: ?(?:Stage \d+ ?)?\((?:Level|lvl|Lv\.?) ?\d+\))?(?: Stage \d+(?: \(Level \d+\))?)?: ?/gi;
-const EMPTY = /^\(?(?:blank|same as|no (?:additional|0★|main|sub)|not listed|obtained at|none)\b[^)]*\)?\.?$/i;
+const HEAD = /((?:Main |Sub )?Aura)?(?:(?!Main Aura|Sub Aura)[^.|:★()]){0,60}?:? ?(\d)★(?: ?(?:Stage \d+ ?)?\((?:Level|lvl|Lv\.?) ?(\d+)\))?(?: Stage \d+(?: \(Level (\d+)\))?)?: ?/gi;
+const EMPTY = /^\(?(?:blank|same as|no (?:additional|separate|0★|main|sub)|not listed|obtained at|none)\b[^)]*\)?\.?$/i;
 
-/** 拆成各个阶段：{part: 'main'|'sub', stage, text}。 */
+/**
+ * 超越之后每 10 级一段：210 级是第 1 段。突破的阶段接着往下数，5★ 是 5，超越 1 段是 6。
+ * @param {number} stars 6 是超越
+ * @param {number|null} [level]
+ * @param {number} [from] 几级之后开始超越，召唤石是 200，角色是 100
+ */
+export const stageAt = (stars, level, from = 200) => (stars < 6 ? stars : 5 + Math.min(5, Math.max(1, Math.floor(((level ?? 0) - from) / 10))));
+
+/** 拆成各个阶段：{part: 'main'|'sub', stage, text}，stage 见 stageAt。 */
 export function splitStages(text) {
   const clean = text.replace(/\s*\n\s*/g, ' | ');
   const heads = [...clean.matchAll(HEAD)];
@@ -35,13 +43,19 @@ export function splitStages(text) {
     if (/Sub Aura/i.test(before)) part = 'sub';
     else if (/Main Aura/i.test(before)) part = 'main';
     const body = clean.slice(head.index + head[0].length, heads[i + 1]?.index).replace(/[\s|]*(?:(?:Main|Sub) Aura(?: ?-)?)?[\s|]*$/i, '').trim();
-    return { part, stage: Number(head[2]), text: body };
+    return { part, stage: stageAt(Number(head[2]), Number(head[3] ?? head[4] ?? 0)), text: body };
   });
 }
 
-/** 练到最高时的说明；写着和前面一样的往回找。 */
-function topOf(stages, part) {
-  const own = stages.filter((stage) => stage.part === part && stage.text !== '' && !EMPTY.test(stage.text));
+/** 到了某个阶段的。一个都还没到的（资料从 3★ 写起），用最早的那个。 */
+const reached = (stages, most) => {
+  const found = stages.filter(({ stage }) => stage <= most);
+  return found.length > 0 ? found : stages.slice(0, 1);
+};
+
+/** 练到最高时的说明；写着和前面一样的往回找。 @param {number} most 最多到哪个阶段 */
+function topOf(stages, part, most) {
+  const own = reached(stages.filter((stage) => stage.part === part && stage.text !== '' && !EMPTY.test(stage.text)), most);
   const top = own.at(-1);
   if (!top) return '';
   const [, more] = /^Same (?:as|effects)[^,.]*(?:, plus|,) (.+)$/i.exec(top.text) ?? [];
@@ -102,20 +116,22 @@ const OPENING = /\b(?:Initial cooldown|Ready in):? ?(\d+) ?(?:turns?|T)\b[^.]*\.
 /**
  * @param {{aura: string, call: string}} summon
  * @param {{name?: string}} [context]
+ * @param {number} [most] 突破到了哪个阶段，见 stageAt；没写就是练到最高
  */
-export function readSummon({ aura, call }, context = {}) {
+export function readSummon({ aura, call }, context = {}, most = Infinity) {
   const auras = splitStages(aura);
   const calls = splitStages(call);
-  const callText = topOf(calls, 'main');
-  const all = calls.map(({ text }) => text).join(' ');
+  const callText = topOf(calls, 'main', most);
+  const all = reached(calls, most).map(({ text }) => text).join(' ');
   const last = (pattern) => [...all.matchAll(new RegExp(pattern, 'gi'))].at(-1)?.[1];
   const opening = last(OPENING);
   const recast = last(COOLDOWN);
   const body = [OPENING, COOLDOWN].reduce((words, pattern) => words.replace(new RegExp(pattern, 'gi'), ''), callText).replace(/\bHidden Effect: /gi, '').trim();
   const reading = readEffects(body, context);
   return {
-    aura: readAura(topOf(auras, 'main')),
-    subAura: readAura(topOf(auras, 'sub')),
+    aura: readAura(topOf(auras, 'main', most)),
+    // 副加护要突破到一定阶段才有。
+    subAura: readAura(auras.some(({ part, stage }) => part === 'sub' && stage <= most) ? topOf(auras, 'sub', most) : ''),
     call: compact({
       ...reading,
       text: body,

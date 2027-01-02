@@ -63,10 +63,13 @@ const LIMITS = { hp: 400, defense: 400, healingCap: 100, evade: 20, critAmplify:
 
 /* ---------- 一项加成 ---------- */
 
-/** 这个技能等级的数值；没有数据时用低一级的。 */
+/** 这个技能等级的数值：两列之间的按比例，没有数据时用低一级的。 */
 function valueAt(values, level) {
   const column = TABLE_LEVELS.findLastIndex((each, i) => each <= level && (values[i] ?? null) !== null);
-  return column < 0 ? 0 : values[column];
+  if (column < 0) return 0;
+  const [from, to] = TABLE_LEVELS.slice(column, column + 2);
+  const next = values[column + 1] ?? null;
+  return next === null || level === from ? values[column] : values[column] + ((next - values[column]) * (level - from)) / (to - from);
 }
 /** 这个技能等级有没有数据。 */
 export const isKnownAt = ({ gains }, level) => gains.every(({ values }) => !values || (values[TABLE_LEVELS.indexOf(level)] ?? null) !== null);

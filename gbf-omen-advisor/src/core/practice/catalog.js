@@ -2,10 +2,19 @@
  * 练习场里能选的东西：资料包写的，和资料库里的全部角色、武器、召唤石。
  * 资料库有几千条，用到哪条才转换哪条。
  */
-import { entryIn, optionsIn } from '../library/listed.js';
+import { entryIn, measuresIn, optionsIn, plainId } from '../library/listed.js';
+import { unlistedIn, weaponKind } from '../library/unlisted.js';
 import { itemFrom, mergeStatuses, optionsOf } from './from-library.js';
+import { completeSummon } from './pack.js';
 
 export const KINDS = /** @type {const} */ (['characters', 'weapons', 'summons']);
+
+const NO_READING = '资料库里还没有，多半是刚出的。攻击力和 HP 照编队页的算，别的没有计入';
+/** 资料库里没有的，只有数值。 */
+const BARE = {
+  weapons: ({ gameId, ...item }) => ({ ...item, image: gameId, kind: weaponKind(gameId), skills: [{ name: '', text: '', parts: [], unread: [NO_READING] }] }),
+  summons: ({ gameId, ...item }) => completeSummon({ ...item, image: gameId, aura: [], subAura: [], call: { name: item.name, effects: [{ type: 'note', text: '召唤效果不知道' }], recast: 9, opening: 0 }, unread: [{ name: '加护', lines: [NO_READING] }] }),
+};
 
 /**
  * @param {object} parts
@@ -17,8 +26,13 @@ export function createCatalog({ packs, library = null }) {
   const memo = new Map();
 
   function convert(kind, id) {
+    const { level: _, stage: __, ...strength } = measuresIn(kind, id);
+    const known = written[kind].get(plainId(id));
+    if (known) return { ...known, ...strength, id };
+    const bare = BARE[kind] && unlistedIn(plainId(id));
+    if (bare) return BARE[kind]({ attack: 0, hp: 0, ...bare, ...strength, id });
     const entry = entryIn(id);
-    return (library && entry && itemFrom(kind, library, entry, id, optionsIn(id))) ?? null;
+    return (library && entry && itemFrom(kind, library, entry, id, optionsIn(id), measuresIn(kind, id))) ?? null;
   }
 
   /** @param {typeof KINDS[number]} kind @param {string|null} id @returns {object|null} 找不到是 null */
@@ -37,7 +51,7 @@ export function createCatalog({ packs, library = null }) {
     written: (kind) => [...written[kind].values()],
     /** 有几种样子可以选的，见 from-library.js；资料包里的只有一种。 */
     optionsOf(kind, id) {
-      const entry = id && !written[kind].has(id) ? entryIn(id) : null;
+      const entry = id && !written[kind].has(plainId(id)) ? entryIn(id) : null;
       return library && entry ? optionsOf(kind, library, entry, optionsIn(id)) : [];
     },
     /**

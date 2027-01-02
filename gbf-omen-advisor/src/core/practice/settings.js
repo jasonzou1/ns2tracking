@@ -21,7 +21,7 @@ export const emptyPractice = () => ({ boss: '', team: null, teams: [], tune: {},
 const SLOTS = { members: MEMBER_SLOTS, weapons: WEAPON_SLOTS, summons: SUMMON_SLOTS, mainHand: 1 };
 const TOTALS = { element: 'fire', attack: 50_000, hp: 20_000, bonuses: {} };
 
-/** 缺的补上，这样旧版本存的、别人给的编队也能用。 @returns {import('./setup.js').Team} */
+/** 缺的补上，这样旧版本存的、别人给的编队也能用。召唤石以前只有 6 格。 @returns {import('./setup.js').Team} */
 export const completeTeam = (team = {}) => ({
   ...Object.fromEntries(Object.entries(SLOTS).map(([key, length]) => [key, Array.from({ length }, (_, i) => team[key]?.[i] ?? null)])),
   grid: team.grid === 'totals' ? 'totals' : 'weapons',

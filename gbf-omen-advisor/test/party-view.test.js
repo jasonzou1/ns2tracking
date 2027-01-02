@@ -12,7 +12,7 @@ import { browse, NOON } from './page-fixtures.js';
 const weapon = (id, name, more = {}) => ({ master: { id, name, attribute: '1' }, param: { image_id: id, level: '200', ...more.param }, ...more.skills });
 const summon = (id, name) => ({ master: { id, name }, param: { id: Number(id), image_id: id } });
 const effect = (name, value, isMax = false) => ({ icon_img: `01_icon_${name}.png`, value, is_max: isMax });
-const BLADE = weapon('1040000001', '終末の剣', { param: { arousal: { form: 1, form_name: '攻撃' } }, skills: { skill1: { name: '激情のペンデュラム', description: '背水' } } });
+const BLADE = weapon('1040017000', '終末の剣', { param: { arousal: { form: 1, form_name: '攻撃' } }, skills: { skill3: { name: '機炎方陣・背水III', description: '背水' } } });
 const AXE = weapon('1040000002', '古い斧');
 
 /** 打开一次编队页。 */
@@ -21,7 +21,7 @@ const visit = ({ weapons = { 1: BLADE, 2: AXE, 3: AXE, 11: AXE }, effects = [eff
   response: deckResponse({
     priority: 12,
     info: { effect_value_info: effects },
-    pc: { weapons, summons: { 1: summon('2040000001', '主召唤'), 2: summon('2040000002', '副召唤') }, sub_summons: { 1: summon('2040000003', '只加数值') }, quick_user_summon_id: 2040000002, job: { master: { name: '職業' } }, set_action: [{ name: '主角技能', set_action_id: 1 }], ...more.pc },
+    pc: { weapons, summons: { 1: summon('2040000001', '主召唤'), 2: summon('2040000002', '副召唤') }, sub_summons: { 1: summon('2040000003', '只有副加护') }, quick_user_summon_id: 2040000002, job: { master: { name: '職業' } }, set_action: [{ name: '主角技能', set_action_id: 1 }], ...more.pc },
     ...more.deck,
   }),
 });
@@ -49,14 +49,14 @@ describe('整理一支队伍', () => {
     assert.deepEqual(view.weapons[0].notes, ['背水', '觉醒：攻撃']);
   });
 
-  it('召唤石：主、副、只算数值的、好友的', () => {
+  it('召唤石：主、副、只有副加护的、好友的', () => {
     const withSupport = { ...party, support: { id: '2040000001', image: '2040000001_01' } };
     const { names } = browse([visit()]);
     const { summons } = viewParty(withSupport, { names });
     assert.deepEqual(summons.map(({ label, name, isQuick }) => [label, name, isQuick]), [
       ['主召唤', '主召唤', false],
       ['副 1', '副召唤', true],
-      ['只算数值 1', '只加数值', false],
+      ['副加护 1', '只有副加护', false],
       ['好友', '主召唤', false],
     ]);
     assert.deepEqual(summons.at(-1).picture, { kind: 'summon', names: ['2040000001_01', '2040000001'] }, '先用玩家现在的立绘，再用编号');
@@ -80,7 +80,7 @@ describe('整理一支队伍', () => {
         '主角的技能：主角技能',
         '后备：控え（火）',
         '武器：主手 終末の剣 Lv200（背水，觉醒：攻撃）、2 古い斧 Lv200、3 古い斧 Lv200、追加 1 古い斧 Lv200',
-        '召唤石：主召唤 主召唤、副 1 副召唤、只算数值 1 只加数值',
+        '召唤石：主召唤 主召唤、副 1 副召唤、副加护 1 只有副加护',
         '合计：通常攻刃 300%、HP 50%',
       ].join('\n'),
     );

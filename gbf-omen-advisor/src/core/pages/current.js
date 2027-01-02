@@ -76,6 +76,7 @@ function findLineup(parties, lineup) {
  * @property {Current['from']} from
  * @property {number} at      什么时候知道用的是它
  * @property {boolean} isStale 看过编队页之后又换过人或者召唤石，武器盘可能也变了
+ * @property {import('../party.js').Party['support']} [support] 这一场用的好友召唤石，只有战斗里看得到
  */
 
 /**
@@ -86,7 +87,7 @@ function findLineup(parties, lineup) {
 export function currentParty({ parties, current: { from, id, place, lineup, at } = UNKNOWN }) {
   if (from === 'battle') {
     const known = findLineup(parties, lineup);
-    return { party: known ?? lineup, from, at, isStale: known !== null && restOf(known) !== restOf(lineup) };
+    return { party: known ?? lineup, from, at, isStale: known !== null && restOf(known) !== restOf(lineup), support: lineup.support };
   }
   const party = from && parties.find((other) => other.gear && (id ? other.id === id : other.place === place));
   return party ? { party, from, at, isStale: false } : null;

@@ -164,8 +164,9 @@ describe('用上写着的倍率', () => {
     const seen = { 3040000009: { pid: '3040000009_03', name: '闇の剣士', skills: SKILLS, at: 5 }, 8: { name: '别人', skills: [], at: 1 } };
     assert.equal(completeRoster(seen, PAGES)['3040000009'], seen['3040000009']);
     const fresh = completeRoster({}, PAGES);
-    assert.deepEqual(Object.keys(fresh), ['3040000009'], '主角的技能每支队伍不一样，不在这里补');
+    assert.deepEqual(Object.keys(fresh), ['3040000009', LEADER]);
     assert.deepEqual(fresh['3040000009'].skills.map(({ id, fields }) => [id, fields]), [['500011:連撃', undefined], ['500021:守り', undefined]]);
+    assert.deepEqual([fresh[LEADER].skills, fresh[LEADER].pages.length > 0, fresh[LEADER].pages[0].fields], [[], true, undefined], '主角的技能每支队伍不一样，先另外放着');
   });
 
   it('倍率记录里列出来，也写反推的是多少', () => {

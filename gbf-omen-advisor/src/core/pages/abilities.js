@@ -89,11 +89,19 @@ export function writtenPotencies(state) {
   };
 }
 
-/** 补上没带进过战斗的角色，技能照详细页上的。 @param {Record<string, import('../party.js').Character>} roster @param {typeof abilities.initial} state */
+const plain = (skills) => skills.map(({ fields: _, ...skill }) => skill);
+
+/**
+ * 补上没带进过战斗的角色，技能照详细页上的。主角带哪几个看是哪支队伍，所以看过的技能都放在 pages 里，见 party.js 的 leaderSkills。
+ * @param {Record<string, import('../party.js').Character>} roster
+ * @param {typeof abilities.initial} state
+ */
 export function completeRoster(roster, state) {
-  const isNew = ([id, { skills }]) => id !== LEADER && !(roster[id]?.skills.length > 0) && skills.every(({ text }) => text !== '');
-  const added = Object.entries(state).filter(isNew).map(([id, { skills, ...character }]) => [id, { pid: null, ...character, ...roster[id], skills: skills.map(({ fields: _, ...skill }) => skill) }]);
-  return { ...roster, ...Object.fromEntries(added) };
+  const { [LEADER]: leader, ...characters } = state;
+  const isNew = ([id, { skills }]) => !(roster[id]?.skills.length > 0) && skills.every(({ text }) => text !== '');
+  const added = Object.entries(characters).filter(isNew).map(([id, { skills, ...character }]) => [id, { pid: null, ...character, ...roster[id], skills: plain(skills) }]);
+  const dressed = leader && { [LEADER]: { pid: null, name: leader.name, skills: [], at: leader.at, ...roster[LEADER], pages: plain(leader.skills) } };
+  return { ...roster, ...Object.fromEntries(added), ...dressed };
 }
 
 /** 附在诊断文件里，好核对字段的意思有没有弄错。只有技能的编号和数值。 */

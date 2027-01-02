@@ -1,27 +1,28 @@
 /**
- * 把自己的东西搬进练习场：打过的战斗里见过的角色、主角现在的技能、带过的召唤石，和读到的编队。
+ * 自己的东西：战斗里、编队页和详细页上见过的角色、主角、召唤石、武器，变成练习场能用的样子。
  *
- * 资料库认得的角色用资料库里的倍率；不认得的（包括主角）按游戏里的日文说明写，
+ * 资料库认得的用资料库里的倍率；不认得的（包括主角）按游戏里的日文说明写，
  * 倍率用计算页填过的、游戏数据里写着的或者实战反推的，再没有就按常见的算。
+ * 知道实际练到什么程度的，攻击力和 HP 用实际的。
  */
 import { seenAs } from '../damage/setup.js';
 import { elementOf } from '../elements.js';
-import { formatCount, formatDamage } from '../labels.js';
-import { listedId } from '../library/listed.js';
-import { LEADER, leaderSkills } from '../party.js';
+import { listedId, measuredId } from '../library/listed.js';
+import { stageAt } from '../library/read-summons.js';
+import { weaponKind } from '../library/unlisted.js';
+import { LEADER } from '../party.js';
 import { optionsFrom } from './from-library.js';
+import { ownId, summonId, weaponId } from './gear-ids.js';
 import { completeCharacter, completeSummon, SKILL_TYPES } from './pack.js';
-import { MEMBER_SLOTS, SUMMON_SLOTS, WEAPON_SLOTS } from './setup.js';
-
-const OWN = 'own:';
-/** 自己的角色、召唤石怎么编号。 @param {string} gameId 游戏里的编号 */
-export const ownId = (gameId) => OWN + gameId;
 
 /** 一场只能用一次的技能，间隔写得特别长。 */
 const ONCE = 999;
 /** 没有资料时按常见的 SSR 算。 */
 const TYPICAL = { attack: 10_000, hp: 1_900 };
-const TYPICAL_LEADER = { attack: 9_000, hp: 2_200 };
+/** 主角自己的数值随等级、职业的强化变，哪里都没有写。 */
+export const TYPICAL_LEADER = { attack: 9_000, hp: 2_200 };
+/** 角色 100 级之后开始超越。 */
+const TRANSCEND_FROM = 100;
 
 /**
  * @typedef {object} OwnItem
@@ -29,12 +30,16 @@ const TYPICAL_LEADER = { attack: 9_000, hp: 2_200 };
  * @property {string} gameId
  * @property {string} name     游戏里显示的名字
  * @property {string} element
+ * @property {string} [kind]   武器的种类
+ * @property {string} [note]   武器的等级、自己选的技能，写成几个字
  * @property {string[]} images 立绘可能用的编号
  * @property {string} [motion] 战斗里的动画是哪个文件
  * @property {string} [hit]    普攻打中时的特效是哪个文件
  * @property {string} [weapon] 主角的主手武器，奥义的动画跟着它走
  * @property {string[]} icons  技能图标的编号，和技能一一对应
  * @property {boolean} isListed 用的是资料库
+ * @property {boolean} [hasSkills]  知道有哪些技能
+ * @property {boolean} [isMeasured] 攻击力和 HP 是实际的
  * @property {number} at
  *
  * @typedef {(book: 'cas'|'skills', key: string) => {multiplier: number, cap: number, hits?: number}|null} Known 填过的、游戏数据里写着的或者反推的倍率；写着打几下的才有 hits
@@ -43,6 +48,8 @@ const TYPICAL_LEADER = { attack: 9_000, hp: 2_200 };
  * @property {import('../party.js').Skill[]} skills
  * @property {{multiplier: number, cap: number}|null} ca 填过的或者反推的奥义倍率，不知道是 null
  * @property {string} [weapon] 主手武器的编号
+ * @property {string} [image]  立绘的编号，里面有职业和武器种类
+ * @property {number} [attack] 主角自己的攻击力，不含武器和召唤石
  */
 
 const typeOf = (iconType) => Object.keys(SKILL_TYPES).find((type) => SKILL_TYPES[type] === iconType) ?? 'buff';
@@ -56,15 +63,21 @@ function withPotency(skill, potency) {
   return { ...skill, effects: skill.effects.map(({ isGuess: _, ...effect }, i) => (i === index ? { ...effect, ...exact } : { ...effect, ...(_ && { isGuess: _ }) })) };
 }
 
-/** 按日文说明写成的角色。 @param {Known} known @param {{multiplier: number, cap: number}|null} ca 奥义的倍率 */
-function writeCharacter(id, { name, element = '', skills }, known, ca) {
+/**
+ * 按日文说明写成的角色。
+ * @param {Known} known
+ * @param {{ca?: {multiplier: number, cap: number}|null, attack?: number, hp?: number}} [actual] 奥义的倍率，实际的攻击力和 HP
+ */
+function writeCharacter(id, { name, element = '', skills }, known, { ca, attack, hp } = {}) {
   const isLeader = id === LEADER;
+  const typical = isLeader ? TYPICAL_LEADER : TYPICAL;
   const written = completeCharacter({
     id: ownId(id),
     name,
     leader: isLeader,
     element: isLeader ? 'any' : elementOf(element) || 'any',
-    ...(isLeader ? TYPICAL_LEADER : TYPICAL),
+    attack: attack ?? typical.attack,
+    hp: hp ?? typical.hp,
     skills: skills.map(({ name: title, text, iconType, recastMax }) => ({
       name: title,
       text,
@@ -83,7 +96,6 @@ const writeSummon = (id, { name, element, text, recast, opening }) =>
     id: ownId(id),
     name,
     element: element || 'none',
-    // 自己的召唤石只在直接填合计时用得准：加护和数值都已经算在合计里了。
     attack: 0,
     hp: 0,
     aura: [],
@@ -95,23 +107,59 @@ const writeSummon = (id, { name, element, text, recast, opening }) =>
 const iconsOf = (skills) => skills.map(({ icon = '' }) => icon);
 const latestFirst = (items) => items.sort((a, b) => b.at - a.at);
 
+/* ---------- 在哪里见过 ---------- */
+
+const everyone = ({ members, bench }) => [...members, ...bench];
+
+/** 编队页上见过的人也算，技能还不知道。 @returns {Record<string, import('../party.js').Character>} */
+function peopleIn(roster, parties) {
+  const met = parties.toReversed().flatMap((party) => everyone(party).map(({ id, name, element, image }) => [id, { name, element, image, pid: null, skills: [], at: party.at }]));
+  return { ...Object.fromEntries(met), ...roster };
+}
+
+/** 每个角色实际练到了什么程度。攻击力和 HP 只有详细页上有，等级、星数编队页上也有。 @returns {Record<string, {level?: number, stars?: number, attack?: number, hp?: number}>} */
+function strengthsIn(details, parties) {
+  const seen = [...Object.values(details), ...parties.flatMap((party) => everyone(party).map((member) => ({ ...member, at: party.at })))].sort((a, b) => a.at - b.at);
+  const strengths = {};
+  for (const { id, level, stars, attack, hp } of seen) {
+    const known = Object.entries({ level, stars, attack, hp }).filter(([, value]) => Number.isFinite(value));
+    strengths[id] = { ...strengths[id], ...Object.fromEntries(known) };
+  }
+  return strengths;
+}
+
+/** 编队页上的武器或者召唤石，最近看过的在前。 @param {(gear: import('../gear.js').Gear) => object[]} pick */
+const gearIn = (parties, pick) => parties.flatMap(({ gear, at }) => (gear ? pick(gear).filter(Boolean).map((item) => ({ ...item, at })) : []));
+
+/* ---------- 合在一起 ---------- */
+
+/** 资料库里的哪个角色、哪种形态；知道突破到几星的，奥义照实际的版本。 */
+function listedCharacter(found, { stars, level, attack, hp }, library, isVersionChosen) {
+  const stage = Number.isFinite(stars) && !isVersionChosen ? stageAt(stars, level, TRANSCEND_FROM) : undefined;
+  return measuredId('characters', listedId(found.id, optionsFrom(library.read('characters', found.id), found, stage)), { level, attack, hp });
+}
+
 /**
  * @param {object} seen
  * @param {Record<string, import('../party.js').Character>} seen.roster
  * @param {Record<string, import('../pages/encounters.js').SeenSummon>} seen.summons
+ * @param {import('../party.js').Party[]} [seen.parties] 看过的编队，最近的在前
+ * @param {Record<string, import('../pages/characters.js').OwnCharacter>} [seen.details] 点开过详细页的角色
  * @param {ReturnType<typeof import('../library/library.js').createLibrary>|null} seen.library
  * @param {ReturnType<typeof import('../library/source.js').createSource>|null} seen.source
  * @param {Record<string, {entry?: string, version?: string}>} [seen.matches] 玩家在计算页选过的
  * @param {Known} [seen.known]
- * @returns {{characters: OwnItem[], summons: OwnItem[], pack: {characters: object[], summons: object[]}}} pack 给 catalog.js
+ * @returns {{characters: OwnItem[], weapons: OwnItem[], summons: OwnItem[], pack: {characters: object[], summons: object[]}}} pack 给 catalog.js
  */
-export function belongingsOf({ roster, summons, library, source, matches = {}, known = () => null }) {
-  const pack = { characters: [], summons: [] };
-  const characters = Object.entries(roster).map(([id, character]) => {
+export function belongingsOf({ roster, summons, parties = [], details = {}, library, source, matches = {}, known = () => null }) {
+  const pack = { characters: [], summons: Object.entries(summons).map(([id, summon]) => writeSummon(id, summon)) };
+  const strengths = strengthsIn(details, parties);
+  const characters = Object.entries(peopleIn(roster, parties)).map(([id, character]) => {
     const found = source && id !== LEADER ? source(id, seenAs(character), matches[id]) : null;
-    if (!found?.id) pack.characters.push(writeCharacter(id, character, known, id === LEADER ? null : known('cas', id)));
+    const strength = strengths[id] ?? {};
+    if (!found?.id) pack.characters.push(writeCharacter(id, character, known, { ca: id === LEADER ? null : known('cas', id), ...strength }));
     return {
-      id: found?.id ? listedId(found.id, optionsFrom(library.read('characters', found.id), found)) : ownId(id),
+      id: found?.id ? listedCharacter(found, strength, library, matches[id]?.version !== undefined) : ownId(id),
       gameId: id,
       name: character.name,
       element: elementOf(character.element ?? ''),
@@ -119,15 +167,39 @@ export function belongingsOf({ roster, summons, library, source, matches = {}, k
       ...(character.motion && { motion: character.motion, hit: character.hit }),
       icons: iconsOf(character.skills),
       isListed: Boolean(found?.id),
+      hasSkills: Boolean(found?.id) || character.skills.length > 0,
+      isMeasured: strength.attack !== undefined,
       hp: character.hp,
       at: character.at,
     };
   });
-  const stones = Object.entries(summons).map(([id, summon]) => {
-    pack.summons.push(writeSummon(id, summon));
-    return { id: ownId(id), gameId: id, name: summon.name, element: summon.element, images: [summon.image, id], icons: [], isListed: false, at: summon.at };
-  });
-  return { characters: latestFirst(characters), summons: latestFirst(stones), pack };
+  return { characters: latestFirst(characters), weapons: weaponsOf(parties, library), summons: stonesOf(parties, summons, library), pack };
+}
+
+/** 见过的召唤石：编队页上的知道突破到几星，战斗里的知道召唤效果。 */
+function stonesOf(parties, summons, library) {
+  const shown = gearIn(parties, ({ summons: own, subSummons }) => [...own, ...subSummons]);
+  const stones = { ...Object.fromEntries(shown.toReversed().map((stone) => [stone.id, stone])) };
+  for (const [id, summon] of Object.entries(summons)) stones[id] = { id, ...summon, ...stones[id], element: summon.element };
+  return latestFirst(
+    Object.values(stones).map((stone) => {
+      const { id, isListed } = summonId(stone, library, summons);
+      const element = library?.byGameId('summons', stone.id)?.element ?? (elementOf(stone.element) || stone.element || 'none');
+      return { id, gameId: stone.id, name: stone.name, element, images: [stone.image, stone.id], icons: [], isListed, at: stone.at };
+    }),
+  );
+}
+
+/** 见过的武器，一样的只列一次。 */
+function weaponsOf(parties, library) {
+  const items = gearIn(parties, ({ weapons }) => weapons)
+    .filter(({ name }) => name)
+    .map((weapon) => {
+      const { id, isListed } = weaponId(weapon, library);
+      const note = [weapon.level && `Lv${weapon.level}`, weapon.key].filter(Boolean).join(' · ');
+      return { id, gameId: weapon.id, name: weapon.name, element: elementOf(weapon.element) || 'none', kind: weaponKind(weapon.id), note, images: [weapon.image, weapon.id], icons: [], isListed, at: weapon.at };
+    });
+  return [...new Map(items.toReversed().map((item) => [item.id, item])).values()].reverse();
 }
 
 /** 主角换成某支队伍里的样子。 @param {ReturnType<typeof belongingsOf>} own @param {LeaderKit|null|undefined} kit @param {Known} [known] */
@@ -135,83 +207,14 @@ export function dressLeader(own, kit, known = () => null) {
   const id = ownId(LEADER);
   const leader = own.characters.find((item) => item.id === id);
   if (!kit || !leader) return own;
+  const { skills, weapon, image = '', ca, attack } = kit;
   const swap = (items, dressed) => items.map((item) => (item.id === id ? dressed : item));
+  // 换了职业或者武器的种类，最近一场战斗里的样子就不对了。
+  const { motion: _, hit: __, ...plain } = leader;
+  const look = !image || image === leader.images[0] ? leader : { ...plain, images: [image] };
   return {
     ...own,
-    characters: swap(own.characters, { ...leader, icons: iconsOf(kit.skills), weapon: kit.weapon }),
-    pack: { ...own.pack, characters: swap(own.pack.characters, writeCharacter(LEADER, { ...leader, element: '', skills: kit.skills }, known, kit.ca)) },
+    characters: swap(own.characters, { ...look, icons: iconsOf(skills), weapon }),
+    pack: { ...own.pack, characters: swap(own.pack.characters, writeCharacter(LEADER, { ...leader, element: '', skills }, known, { ca, attack })) },
   };
-}
-
-/** 资料里没有、但是填过或者反推出来的奥义倍率。 */
-const caOf = ({ ca } = {}) => (ca?.potency && ['typed', 'inferred'].includes(ca.basis) ? { multiplier: ca.potency.multiplier, cap: ca.potency.cap } : null);
-
-/**
- * 读到的编队 → 练习场的编队。武器盘用编队页的合计，所以不用一把一把地排。
- * @param {import('../party.js').Party} party
- * @param {{attack: number|null, weapons: object, members: {power: number, ca?: object}[]}} now 计算页整理好的，见 damage/setup.js
- * @param {ReturnType<typeof belongingsOf>} own
- * @param {import('./setup.js').Team} base 读不到的部分照它的
- * @param {import('../party.js').Character} [leaderSeen] 见过的主角，里面有带过的技能
- * @returns {import('./setup.js').Team}
- */
-export function teamFrom(party, now, own, base, leaderSeen) {
-  const find = (list, id) => list.find(({ gameId }) => gameId === id) ?? null;
-  const people = [...party.members, ...party.bench].slice(0, MEMBER_SLOTS).map(({ id }) => find(own.characters, id));
-  const leader = people[0] ?? null;
-  const attack = now.attack ?? base.totals.attack;
-  const known = people.flatMap((person) => person?.hp ?? []);
-  const slots = (length, pick) => Array.from({ length }, (_, i) => pick(i) ?? null);
-  return {
-    ...base,
-    members: slots(MEMBER_SLOTS, (i) => (i === 0 ? (leader?.id ?? base.members[0]) : people[i]?.id)),
-    summons: slots(SUMMON_SLOTS, (i) => find(own.summons, [...party.gear.summons, party.support][i]?.id)?.id),
-    leader: leaderSeen ? { skills: leaderSkills(leaderSeen, party).skills, ca: caOf(now.members[0]), weapon: party.gear.weapons[0]?.id ?? '' } : null,
-    // 游戏里的武器在资料库里找不到对应的，以前排的又不是这支队伍的。
-    weapons: slots(WEAPON_SLOTS, () => null),
-    mainHand: [null],
-    grid: 'totals',
-    totals: {
-      element: elementOf(party.gear.weapons[0]?.element ?? '') || base.totals.element,
-      attack,
-      hp: known.length > 0 ? Math.round(known.reduce((sum, hp) => sum + hp, 0) / known.length) : base.totals.hp,
-      bonuses: { ...now.weapons },
-    },
-    typed: Object.fromEntries(
-      people.flatMap((person, slot) => {
-        const typed = { ...(person?.hp && { hp: person.hp }), ...(now.attack && now.members[slot] && now.members[slot].power !== 100 && { attack: Math.round((attack * now.members[slot].power) / 100) }) };
-        return Object.keys(typed).length > 0 ? [[slot, typed]] : [];
-      }),
-    ),
-  };
-}
-
-const OPEN_PAGE = '在游戏里打开一次这支队伍的编队页，就会换成真正的数值。';
-
-/**
- * 带进来的编队里，哪些是估计的、哪些没带进来，写成几句话。
- * @param {import('../pages/current.js').CurrentParty|{party: import('../party.js').Party}} found
- * @param {ReturnType<typeof import('../damage/setup.js').composeSetups>} setups
- * @param {ReturnType<typeof belongingsOf>} own
- * @param {import('./setup.js').Team} team teamFrom 的结果
- * @param {import('../party.js').Character} [leaderSeen]
- * @returns {string[]}
- */
-export function importNotes({ party, isStale = false }, { now, guessed, unknown }, own, team, leaderSeen) {
-  const typical = `攻击力先按 ${formatCount(team.totals.attack)} 算`;
-  const isSeen = (list) => (item) => list.some(({ gameId }) => gameId === item.id);
-  const namesOf = (items) => items.map(({ name, id }) => name || id).join('、');
-  const people = [...party.members, ...party.bench].filter(({ id }) => id !== LEADER && !isSeen(own.characters)({ id }));
-  const stones = [...party.gear.summons, party.support].filter((stone) => stone && !isSeen(own.summons)(stone));
-  return [
-    guessed && `武器盘还没读到，攻击力和上限是按最近一场实战估计的：看了 ${guessed.count} 轮普攻，一下约 ${formatDamage(guessed.hit)}，当时的增益也算在里面。${OPEN_PAGE}`,
-    !guessed && party.isPartial && `武器盘还没读到，${typical}。${OPEN_PAGE}打过一轮普攻的话，也能按实战估计。`,
-    !party.isPartial && !now.attack && `反推不出攻击力，${typical}，可以在「武器盘」里改。`,
-    !party.isPartial && unknown.length > 0 && `武器技能的合计有 ${unknown.length} 项不认得，没有算进去。到面板的「计算」页指定之后就会算。`,
-    isStale && '后备或者召唤石和看编队页的时候不一样了，武器盘可能也换过。再打开一次编队页就会更新。',
-    !leaderSeen && '主角没见过，打过一场战斗才知道带了哪些技能，先用示例的。',
-    leaderSeen && !leaderSkills(leaderSeen, party).isKnown && '主角在这支队伍里带的技能没见过说明，先用最近一场带的；用这支队伍打过一场就会换成真正的。',
-    people.length > 0 && `没带进来的队员：${namesOf(people)}。一起打过一场才知道技能。`,
-    stones.length > 0 && `没带进来的召唤石：${namesOf(stones)}。带进战斗一次才知道召唤效果。`,
-  ].filter(Boolean);
 }
