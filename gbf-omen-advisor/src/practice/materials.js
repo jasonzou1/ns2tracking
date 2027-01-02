@@ -1,16 +1,21 @@
 /**
- * 素材和资料：导入游戏的图片、导入和导出资料包，看看资料库里有多少东西。
+ * 素材和资料：下载、导入游戏的图片和动画，导入和导出资料包，看看资料库里有多少东西。
  */
 import { SAMPLE_PACK } from '../data/practice-samples.js';
 import { createImportCard } from '../images/import-card.js';
 import { card, h, replaceContent } from '../panel/dom.js';
 import { button, controls, detail, downloadLink, facts, filePicker, note, riskyButton } from '../panel/pages/parts.js';
+import { createCacheCard } from './cache-card.js';
 import { createMotionCheck } from './motion-check.js';
 
 export function openMaterials(app) {
   const root = h('main', { className: 'materials' });
   let problems = [];
-  const imagesCard = createImportCard(app.pictures, render);
+  const cacheCard = createCacheCard(app, render);
+  const imagesCard = createImportCard(app.pictures, () => {
+    app.downloads.refresh();
+    render();
+  });
   const motionsCard = createMotionCheck(app.pictures, render);
 
   const readJson = (text) => {
@@ -59,8 +64,15 @@ export function openMaterials(app) {
   }
 
   function render() {
-    replaceContent(root, ...[imagesCard(), motionsCard(), packsCard(), libraryCard()].filter(Boolean));
+    replaceContent(root, ...[cacheCard(), imagesCard(), motionsCard(), packsCard(), libraryCard()].filter(Boolean));
   }
 
-  return { root, refresh: render };
+  return {
+    root,
+    /** 下载的时候一直有新的图片，进度自己会动，这一页用不着跟着重新显示。 */
+    refresh() {
+      const { isRunning, view } = app.downloads;
+      if (!isRunning || !root.contains(view)) render();
+    },
+  };
 }

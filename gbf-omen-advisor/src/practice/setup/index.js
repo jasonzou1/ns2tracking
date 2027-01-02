@@ -3,6 +3,7 @@
  */
 import { h, replaceContent } from '../../panel/dom.js';
 import { button } from '../../panel/pages/parts.js';
+import { createOffer } from '../offer.js';
 import { hideTip } from '../tooltip.js';
 import { membersCard, summonsCard, weaponsCard } from './board.js';
 import { itemBrowser } from './browser.js';
@@ -17,6 +18,7 @@ export function openSetup(app, { start }) {
   const browser = h('aside', { className: 'browser', ariaLabel: '挑东西' });
   const root = h('main', { className: 'setup' }, board, browser);
   const filters = {};
+  const offer = createOffer(app);
 
   const ui = {
     slot: { list: 'bosses', index: 0 },
@@ -79,12 +81,14 @@ export function openSetup(app, { start }) {
     const { foe, sources } = app.foe();
     const [main] = team.weapons;
     ui.element = team.grid === 'totals' ? team.totals.element : (app.catalog.find('weapons', main)?.element ?? 'fire');
-    const isReady = team.members.some((id) => app.catalog.find('characters', id));
+    const isReady = app.canStart;
+    offer.render(isReady ? app.setup() : null);
     replaceContent(
       board,
       followCard(app, ui),
       foeCard(app, ui, foe),
       h('div', { className: 'go' }, button('开始战斗', 'start', start, { className: 'strong big', disabled: !isReady }), !isReady && h('span', { className: 'muted' }, '至少要有一名队员')),
+      offer.root,
       teamsCard(app, ui),
       membersCard(app, ui, team),
       weaponsCard(app, ui, team, totalsForm(ui, team)),

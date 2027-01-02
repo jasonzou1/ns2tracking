@@ -3,6 +3,7 @@
  */
 import { h } from '../panel/dom.js';
 import { openBattle } from './battle/index.js';
+import { whenCalm } from './calm.js';
 import { openMaterials } from './materials.js';
 import { openSetup } from './setup/index.js';
 import { openPractice } from './store.js';
@@ -11,7 +12,7 @@ import { hideTip, openTips } from './tooltip.js';
 const holder = document.getElementById('screen');
 let shown = null;
 
-const app = await openPractice(() => shown && refresh());
+const app = await openPractice(whenCalm(() => shown && refresh()));
 openTips();
 
 const start = () => {
@@ -37,9 +38,14 @@ function show(id) {
   refresh();
 }
 
+/** 有没有在联网，要照实说。 */
+const describeNetwork = () => {
+  if (app.downloads.isRunning) return '全部在本机运算，正在从游戏的文件服务器下载素材';
+  return app.pictures.isOnDemand ? '全部在本机运算，缺的图向游戏的图片服务器要' : '全部在本机运算，不连游戏服务器';
+};
+
 function refresh() {
-  // 打开了向服务器要图的开关，就不能说完全不联网。
-  document.querySelector('.offline').textContent = app.pictures.isOnDemand ? '全部在本机运算，缺的图向游戏的图片服务器要' : '全部在本机运算，不连游戏服务器';
+  document.querySelector('.offline').textContent = describeNetwork();
   shown.screen.refresh();
 }
 

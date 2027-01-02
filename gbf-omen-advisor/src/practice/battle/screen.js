@@ -6,6 +6,7 @@ import { actOf, keyOf, poseOf } from '../../core/motion/acts.js';
 import { cardOf } from '../../core/motion/figures.js';
 import { FRAMES_PER_SECOND, Scene, SIZE } from '../../core/motion/scene.js';
 import { helpSpark, hitSpark } from '../../core/motion/sparks.js';
+import { weaponOf } from '../../core/practice/cast.js';
 import { h } from '../../panel/dom.js';
 import { initialOf } from '../parts.js';
 import { openLooks } from './looks.js';
@@ -137,19 +138,10 @@ export function openScreen(app) {
     const faces = app.faces();
     const { files } = looks;
     if (effect === 'call') return (files.call(faces.clues('summons', setup.summons[number].id))[0] ?? []).map((name) => [name]);
-    const clues = by.side === 'ally' ? faces.clues('characters', setup.units[by.index].id, weaponOf(by.index).weapon) : faces.clues('bosses', setup.foes[by.index].id);
+    const clues = by.side === 'ally' ? faces.clues('characters', setup.units[by.index].id, weaponOf(faces, setup, by.index)) : faces.clues('bosses', setup.foes[by.index].id);
     return [files[effect](clues, number)];
   }
-  /** 主角的动画和奥义要看手上拿什么；资料库里的武器没有游戏编号，就用导入时带着的。 */
-  function weaponOf(unit) {
-    const { leader, id } = setup.units[unit];
-    if (!leader) return {};
-    const faces = app.faces();
-    const own = setup.mainHand && faces.clues('weapons', setup.mainHand).images[0];
-    const weapon = own || faces.clues('characters', id).weapon;
-    return weapon ? { weapon } : {};
-  }
-  const handOf = ({ by }) => (by?.side === 'ally' ? weaponOf(by.index).weapon : undefined);
+  const handOf = ({ by }) => (by?.side === 'ally' ? weaponOf(app.faces(), setup, by.index) : '');
 
   function castsOf(act) {
     const groups = filesFor(act).map((names) => looks.readyOf(names, handOf(act)));
@@ -175,7 +167,7 @@ export function openScreen(app) {
       view.front.forEach((unit, slot) => {
         if (!unit) return;
         const who = { side: 'ally', index: unit.index };
-        seated.add(seat(who, slot, unit, weaponOf(unit.index)));
+        seated.add(seat(who, slot, unit, { weapon: weaponOf(app.faces(), setup, unit.index) }));
         stand(who, unit.hp, view.caOn ? unit.charge : 0);
       });
       for (const key of [...people.keys()]) if (!seated.has(key)) (people.delete(key), scene.actors.delete(key));

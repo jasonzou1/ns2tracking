@@ -23,6 +23,8 @@ const CHANNEL = 'gbf-pictures';
 const DOWNLOADING = 'gbf-download';
 /** 下载的时候每秒有好多个，隔一会儿才重新显示一次、告诉别的页一次。 */
 const [SHOW_EVERY_MS, TELL_EVERY_MS] = [1_500, 10_000];
+/** 下得越久，重新显示得越少：隔的时间是已经下了多久的几分之一，最长半分钟。 */
+const [SHOW_SHARE, SHOW_AT_LEAST_MS] = [0.1, 30_000];
 /** 从服务器下载的就是画质最高的。 */
 const BEST = 2;
 
@@ -173,11 +175,12 @@ export async function openPictures(onChange = () => {}) {
       navigator.locks.request(DOWNLOADING, { ifAvailable: true }, async (lock) => {
         if (!lock) return null;
         const store = await library();
-        let [shownAt, toldAt] = [performance.now(), performance.now()];
+        const startedAt = performance.now();
+        let [shownAt, toldAt] = [startedAt, startedAt];
         async function keep(type, name, content) {
           await store.keep(type, name, content);
           const now = performance.now();
-          if (now - shownAt >= SHOW_EVERY_MS) {
+          if (now - shownAt >= Math.min(SHOW_AT_LEAST_MS, Math.max(SHOW_EVERY_MS, (now - startedAt) * SHOW_SHARE))) {
             shownAt = now;
             onChange();
           }

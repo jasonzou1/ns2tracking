@@ -1,10 +1,11 @@
 /**
  * 导入游戏图片的卡片，侧边栏和练习场共用，样式在 import-card.css。
- * 图片从玩家自己选的缓存文件夹里读，不联网；缺的要不要向服务器要，是最下面的开关。
+ * 图片从玩家自己选的缓存文件夹里读，不联网；缺的要不要向服务器要，是最下面的开关。整批下载在练习场，见 practice/cache-card.js。
  */
 import { cacheFolderOf, describeProgress, describeResult } from '../core/cache/guide.js';
 import { IMAGE_LABELS } from '../core/cache/image-key.js';
 import { describeFailure } from '../core/cache/save.js';
+import { formatCount } from '../core/labels.js';
 import { CUSTOM } from '../core/practice/faces.js';
 import { card, foldable, h } from '../panel/dom.js';
 import { controls, copyButton, detail, facts, note, riskyButton } from '../panel/pages/parts.js';
@@ -85,8 +86,8 @@ const serverSwitch = (pictures) =>
     'div',
     { className: 'import-server' },
     h('label', {}, h('input', { type: 'checkbox', checked: pictures.isOnDemand, dataset: { focusKey: 'import-server' }, onchange: ({ target }) => pictures.turnOnDemand(target.checked) }), '缺的图向游戏的图片服务器要'),
-    detail('本机没有的图，看到哪张要哪张。这是插件唯一会联网的地方：服务器看得到你的 IP 和要了哪张图，也看得出不是游戏页面要的；账号和战斗资料不会发出去。Tarou 也是这样取图的，但是没有人能保证完全没事，介意的话不要打开。'),
-    detail('这样来的图先放在浏览器的缓存里，把卡片存成图片的时候画不进去。看过以后照上面再导入一次，就永久留在这台电脑上，不用再要。'),
+    detail('本机没有的图，看到哪张要哪张。插件只有这里和练习场的「本地缓存库」会联网：服务器看得到你的 IP 和要了哪张图，也看得出不是游戏页面要的；账号和战斗资料不会发出去。Tarou 也是这样取图的，但是没有人能保证完全没事，介意的话不要打开。'),
+    detail('这样来的图先放在浏览器的缓存里，把卡片存成图片的时候画不进去，战斗动画也不能这样要。想一次下全、存在这台电脑上，用练习场「素材和资料」里的「本地缓存库」。'),
   );
 
 /* ---------- 卡片 ---------- */
@@ -161,14 +162,14 @@ export function createImportCard(pictures, onChange) {
       '',
       h('h2', {}, '游戏的图片'),
       total > 0
-        ? detail(`已经导入了 ${total} 个。拿到了新角色，或者有的地方还是字，先在游戏里看一遍，再导入一次。`)
+        ? detail(`这台电脑上已经有 ${formatCount(total)} 个，导入的和下载的都算。拿到了新角色，或者有的地方还是字，先在游戏里看一遍，再导入一次。`)
         : detail('玩游戏的时候，浏览器已经把头像、图标存在你的电脑里了。从那里导入一次，侧边栏和练习场就能显示真的图；没导入也能用，只是用字代替。'),
       total > 0 ? foldable(sections, 'steps', '怎么导入', steps) : steps,
       zone,
       line,
       foldable(sections, 'help', '读不出来、找不到图？', renderHelp(where)),
       serverSwitch(pictures),
-      total > 0 && foldable(sections, 'counts', '都有哪些', facts(counts.map(([kind, count]) => [LABELS[kind] ?? kind, count])), controls(riskyButton('清空图片', 'import-clear', clear))),
+      total > 0 && foldable(sections, 'counts', '都有哪些', facts(counts.map(([kind, count]) => [LABELS[kind] ?? kind, count])), controls(riskyButton('清空图片和动画', 'import-clear', clear))),
       note('图片的版权属于游戏公司，只存在这台电脑上，请不要传给别人。'),
     );
   };

@@ -38,12 +38,18 @@ function potencyFrom({ potencies, written, inferred }) {
   };
 }
 
-/** @param {() => void} onChange 后台读到了新东西，或者资料库读好了 */
+/** @param {() => void} onChange 后台读到了新东西，图片多了、少了，或者资料库读好了，要重新显示 */
 export async function openPractice(onChange) {
+  let app = null;
+  /** 图片也可能是别的页存的，要重新看还缺哪些。 */
+  const onPictures = () => {
+    app?.downloads.refresh();
+    onChange();
+  };
   const [{ practice, encounters: met, characters: opened, statusNames }, { packs: packTable }, pictures] = await Promise.all([
     chrome.storage.local.get({ practice: {}, encounters: encounters.initial, characters: characters.initial, statusNames: {} }),
     openDatabase(),
-    openPictures(onChange),
+    openPictures(onPictures),
   ]);
   const settings = completePractice(practice);
   const model = await openStore(() => {
@@ -106,7 +112,7 @@ export async function openPractice(onChange) {
   const now = () => (derived ??= derive());
   const nowDressed = () => (dressed ??= now().dressFor(settings.team ?? now().inUse?.team));
 
-  const app = {
+  app = {
     settings,
     pictures,
     /** 读到过的队伍，现在用的在最前面。 */
@@ -153,6 +159,10 @@ export async function openPractice(onChange) {
     /** 没排过编队时跟着游戏里现在用的；还没读到的话，用打这个 Boss 有利的示例队伍。 */
     team: () => settings.team ?? app.inUse?.team ?? app.sampleFor(strongAgainst(app.foe().foe.element) ?? ANY_ELEMENT),
     sampleFor: (element) => completeTeam(sampleTeam(element)),
+    /** 有没有人能上场。 */
+    get canStart() {
+      return app.team().members.some((id) => app.catalog.find('characters', id));
+    },
     /** 读到的队伍 → 练习场的编队。 */
     teamFrom: (party) => now().bring({ party }).team,
     /** @param {import('../core/practice/setup.js').Team|null} team null 是跟着游戏里现在用的 */

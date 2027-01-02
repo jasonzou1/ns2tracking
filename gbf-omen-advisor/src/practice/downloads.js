@@ -9,9 +9,10 @@ import { openCatalog } from '../core/motion/catalog.js';
 import { castOf } from '../core/practice/cast.js';
 import { BOSS_IMAGES } from '../data/boss-images.js';
 import { GAME_IDS } from '../data/game/ids.js';
-import { askPermission } from '../images/server.js';
+import { askPermission, watchPermission } from '../images/server.js';
 import { h } from '../panel/dom.js';
 import { button } from '../panel/pages/parts.js';
+import { askConsent } from './consent.js';
 
 /** 至少隔这么久才改一次进度。 */
 const REPORT_EVERY_MS = 200;
@@ -41,6 +42,11 @@ export function openDownloads(app, onChange) {
   let running = null;
   /** 上一次怎么停的。 */
   let ending = '';
+  /** 上一次没下成，因为别的页正在下载。 */
+  let isElsewhere = false;
+  /** 在浏览器的弹窗里允许过没有。要在点按钮的那一刻就知道，所以先问好。 */
+  let isAllowed = false;
+  watchPermission((value) => (isAllowed = value));
 
   // 进度一直是同一组元素，显示在哪一页就放到哪一页。
   const bar = h('progress', { max: 1, value: 0, ariaLabel: '下载了多少' });
@@ -61,17 +67,59 @@ export function openDownloads(app, onChange) {
     return groups.get(group);
   }
 
+  async function run(label, { left, bytes: expected }) {
+    if (running) return;
+    if (!(await askPermission())) {
+      ending = REFUSED;
+      onChange();
+      return;
+    }
+    const control = new AbortController();
+    running = { control };
+    ending = '';
+    const startedAt = performance.now();
+    let reportedAt = -Infinity;
+    const onProgress = (progress) => {
+      const now = performance.now();
+      if (now - reportedAt < REPORT_EVERY_MS && !progress.isWaiting) return;
+      reportedAt = now;
+      bar.value = progress.total > 0 ? progress.done / progress.total : 1;
+      line.textContent = describeDownload(progress, { label, elapsed: now - startedAt, expected });
+    };
+    bar.value = 0;
+    line.textContent = `正在下载${label}……`;
+    onChange();
+    const result = await pictures.download(left, { signal: control.signal, onProgress });
+    running = null;
+    isElsewhere = result === null;
+    ending = describeEnd(result);
+    onChange();
+  }
+
   return {
+    /** 已经知道本机有哪些了。 */
+    get isReady() {
+      return depot !== null;
+    },
     get isRunning() {
       return running !== null;
     },
-    /** 正在下载时显示的进度，和停下来之后的说明。 */
+    /** 正在下载时显示的进度。 */
     view,
+    /** 上一次怎么停的，看过了就是空的。 */
     get ending() {
       return ending;
     },
-    /** 别的页存了东西，重新看有哪些。 */
-    refresh: load,
+    dismiss() {
+      ending = '';
+      onChange();
+    },
+    /** 图片多了、少了，重新看有哪些。 */
+    refresh() {
+      if (isElsewhere) ending = '';
+      isElsewhere = false;
+      load();
+    },
     wantsOf,
     /** 一场战斗要用的。 @param {import('../core/practice/setup.js').Setup} setup */
     wantsFor: (setup) => wantsOfBattle(catalog, castOf(app.faces(), setup, app.team())),
@@ -82,35 +130,12 @@ export function openDownloads(app, onChange) {
       return { left, bytes: sizeOf(left), bodies: left.filter(({ isBody }) => isBody).length };
     },
     /**
-     * 开始下载，要在点按钮的时候叫：第一次浏览器会弹窗问。
+     * 开始下载，要在点按钮的时候叫。第一次先说明会发生什么，同意了浏览器还会弹窗问。
      * @param {string} label 下的是什么，写在进度里 @param {Missing} missing
      */
-    async start(label, { left, bytes: expected }) {
-      if (running) return;
-      if (!(await askPermission())) {
-        ending = REFUSED;
-        onChange();
-        return;
-      }
-      const control = new AbortController();
-      running = { control };
-      ending = '';
-      const startedAt = performance.now();
-      let reportedAt = -Infinity;
-      const onProgress = (progress) => {
-        const now = performance.now();
-        if (now - reportedAt < REPORT_EVERY_MS && !progress.isWaiting) return;
-        reportedAt = now;
-        bar.value = progress.total > 0 ? progress.done / progress.total : 1;
-        line.textContent = describeDownload(progress, { label, elapsed: now - startedAt, expected });
-      };
-      bar.value = 0;
-      line.textContent = `正在下载${label}……`;
-      onChange();
-      const result = await pictures.download(left, { signal: control.signal, onProgress });
-      running = null;
-      ending = describeEnd(result);
-      onChange();
+    start(label, missing) {
+      if (isAllowed) run(label, missing);
+      else askConsent({ label, bytes: missing.bytes, onAgree: () => run(label, missing) });
     },
   };
 }

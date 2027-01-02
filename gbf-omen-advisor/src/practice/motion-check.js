@@ -1,8 +1,9 @@
 /**
- * 检查导入的战斗动画：哪些能放，哪些缺动作图，哪些读不懂。结果可以复制下来，方便报告问题。
+ * 检查存在本机的战斗动画：哪些能放，哪些缺动作图，哪些读不懂。结果可以复制下来，方便报告问题。
  */
 import { sheetKey } from '../core/cache/image-key.js';
 import { isMotionName } from '../core/cache/motion-key.js';
+import { formatCount } from '../core/labels.js';
 import { rehearse } from '../core/motion/rehearse.js';
 import { card, h } from '../panel/dom.js';
 import { button, controls, copyButton, detail, note } from '../panel/pages/parts.js';
@@ -80,7 +81,7 @@ export function createMotionCheck(pictures, onChange) {
     card(
       '',
       h('h2', {}, '战斗动画'),
-      detail(`导入了 ${pictures.motions.names.size} 个。战斗画面里有动画的人会动，没有的用立绘、头像代替。画面不对的话，点「检查」，把结果复制给作者看。`),
+      detail(`有 ${formatCount(pictures.motions.names.size)} 个。战斗画面里有动画的人会动，没有的用立绘、头像代替。画面不对的话，点「检查」，把结果复制给作者看。`),
       controls(button(isRunning ? '正在检查……' : '检查', 'motion-check', run, { disabled: isRunning }), result && copyButton('复制结果', 'motion-copy', asText)),
       line,
       result && Object.entries(result).map(listOf),

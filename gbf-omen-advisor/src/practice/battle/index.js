@@ -5,10 +5,10 @@ import { refusal } from '../../core/practice/battle/index.js';
 import { previewAttack, previewSkills } from '../../core/practice/hints.js';
 import { findPlan } from '../../core/practice/plan.js';
 import { openSession, replay, summarizeReplays } from '../../core/practice/session.js';
-import { createSetup } from '../../core/practice/setup.js';
 import { viewBattle } from '../../core/practice/view.js';
 import { h, replaceContent } from '../../panel/dom.js';
 import { button, controls, detail, segments } from '../../panel/pages/parts.js';
+import { createOffer } from '../offer.js';
 import { contentLines } from '../parts.js';
 import { hideTip } from '../tooltip.js';
 import { actions, bench, buttonKey, party } from './party.js';
@@ -30,11 +30,14 @@ export function openBattle(app, { leave }) {
   const field = h('div', { className: 'field' });
   const aside = h('aside', { className: 'side', ariaLabel: '提示和记录' });
   const screen = openScreen(app);
+  const offer = createOffer(app);
   const root = h('main', { className: 'battle' }, field, aside);
   /** @type {ReturnType<typeof openSession>|null} */
   let session = null;
   /** 正在播放的画面；`isBlocking` 时画面还是操作之前的，先跳过才能继续操作。 */
   let playing = null;
+  /** 播放的时候图片多了、编队换了，等放完再重新显示。 */
+  let isStale = false;
   /** 每一步的提示，见 side.js 的 Hints。算好了就记着，撤销回来不用再算。 */
   const hints = new WeakMap();
   let parts;
@@ -102,11 +105,9 @@ export function openBattle(app, { leave }) {
   /* ---------- 操作 ---------- */
 
   function start() {
-    const team = app.team();
-    const { statuses, ...catalog } = app.catalog.forTeam(team);
-    const setup = createSetup({ team, catalog, statuses, foes: [app.foe().foe], options: app.settings.options });
     ui.openSections.clear();
-    change(() => (session = openSession(setup, newSeed())));
+    change(() => (session = openSession(app.setup(), newSeed())));
+    offer.render(session.setup);
   }
 
   /** 撤销、重来这些，直接换到那时候的样子，不播放。 */
@@ -135,6 +136,7 @@ export function openBattle(app, { leave }) {
     if (!control.isBlocking) await play(parts, screen, frames, options);
     if (playing !== control) return;
     playing = null;
+    if (isStale) render();
     computeHints();
   }
 
@@ -204,11 +206,12 @@ export function openBattle(app, { leave }) {
     );
 
   function render() {
+    isStale = false;
     hideTip();
     ui.buttons.clear();
     const view = viewBattle(session.setup, session.state);
     parts = { caption: h('p', { className: 'caption' }), units: new Map(), foes: new Map() };
-    replaceContent(field, toolbar(view), stage(app, ui, view, parts, screen.element), actions(ui, view), party(app, ui, view, parts), bench(app, ui, view));
+    replaceContent(field, toolbar(view), offer.root, stage(app, ui, view, parts, screen.element), actions(ui, view), party(app, ui, view, parts), bench(app, ui, view));
     screen.update(session.setup, view);
     const known = hints.get(session.steps.at(-1));
     if (known) markButtons(ui, known.skills);
@@ -223,7 +226,11 @@ export function openBattle(app, { leave }) {
     root,
     start,
     refresh() {
-      if (session) return render();
+      if (session) {
+        offer.render(session.setup);
+        isStale = true;
+        return playing ? undefined : render();
+      }
       return field.replaceChildren(detail('还没开始。'), controls(button('用现在的编队开始', 'start', start, { className: 'strong' }), button('先去排编队', 'leave', leave)));
     },
   };

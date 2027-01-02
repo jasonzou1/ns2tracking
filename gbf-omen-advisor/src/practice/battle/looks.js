@@ -4,13 +4,10 @@
  * 人：游戏的动画，动作图齐了才用；没有就用背景透明的立绘；再没有用头像；连头像都没有就写一个字。
  * 特效：只用游戏的动画，没有的由 core/motion/sparks.js 代替。
  */
-import { sheetKey } from '../../core/cache/image-key.js';
 import { isMotionName } from '../../core/cache/motion-key.js';
 import { cardOf, standingOf } from '../../core/motion/figures.js';
 import { createFiles } from '../../core/motion/files.js';
-
-/** 主角手上拿的是主手武器的图，格斗武器左右手各一张。 */
-const IN_HAND = { weapon: '', weapon_l: '_1', weapon_r: '_2' };
+import { keyOfSheet } from '../../core/motion/sheets.js';
 
 /* ---------- 立绘 ---------- */
 
@@ -75,6 +72,8 @@ export function openLooks(app) {
   const ready = new Map();
   /** 缺动作图的 → 缺哪几张。 @type {Map<string, string[]>} */
   const lacking = new Map();
+  /** 缺过、后来补齐了的 → 补齐过几次。 @type {Map<string, number>} */
+  const mended = new Map();
   let files = createFiles(motions.names);
   let counted = motions.names.size;
 
@@ -83,9 +82,13 @@ export function openLooks(app) {
   async function loadFilm(name, weapon) {
     const opened = await motions.open(name);
     if (!opened) return null;
-    const keyOf = (sheet) => (Object.hasOwn(IN_HAND, sheet) ? weapon && sheetKey(`${weapon}${IN_HAND[sheet]}`) : sheetKey(sheet));
     const sheets = new Map();
-    await Promise.all(opened.pictures.map(async (sheet) => sheets.set(sheet, await (keyOf(sheet) && pictures.load(keyOf(sheet))))));
+    await Promise.all(
+      opened.pictures.map(async (sheet) => {
+        const key = keyOfSheet(sheet, weapon);
+        sheets.set(sheet, key && (await pictures.load(key)));
+      }),
+    );
     // 武器、盾牌这些没有也能放，只是手上空着；自己的动作图少一张就会缺胳膊少腿。
     const missing = opened.pictures.filter((sheet) => isMotionName(sheet) && !sheets.get(sheet));
     if (missing.length > 0) {
@@ -124,6 +127,11 @@ export function openLooks(app) {
         counted = motions.names.size;
         files = createFiles(motions.names);
       }
+      for (const [name, sheets] of lacking) {
+        if (!sheets.every((sheet) => pictures.index.has(keyOfSheet(sheet)))) continue;
+        lacking.delete(name);
+        mended.set(name, (mended.get(name) ?? 0) + 1);
+      }
       for (const [key, film] of ready) {
         if (film) continue;
         ready.delete(key);
@@ -138,8 +146,11 @@ export function openLooks(app) {
       const faces = app.faces();
       const kind = side === 'ally' ? 'characters' : 'bosses';
       const clues = faces.clues(kind, id, weapon);
+      const motions = side === 'ally' ? files.character(clues) : files.boss(clues);
       return {
-        motions: side === 'ally' ? files.character(clues) : files.boss(clues),
+        motions,
+        // 动作图常常比脚本晚到，补齐了要再试一次。
+        mended: motions.map((name) => mended.get(name) ?? 0),
         standing: side === 'ally' ? faces.standing(id) : [],
         portrait: faces.of(kind, id),
         weapon,

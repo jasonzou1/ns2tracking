@@ -19,8 +19,13 @@ const SETTLE_MS = 200;
 
 /* ---------- 下载 ---------- */
 
-/** 允许过下载没有。 @returns {Promise<boolean>} */
-export const isAllowed = () => chrome.permissions.contains(PERMISSION);
+/** 允许过下载没有；玩家在浏览器的设置里改了，会再说一次。 @param {(isAllowed: boolean) => void} tell */
+export function watchPermission(tell) {
+  const check = () => chrome.permissions.contains(PERMISSION).then(tell);
+  chrome.permissions.onAdded.addListener(check);
+  chrome.permissions.onRemoved.addListener(check);
+  check();
+}
 /** 请浏览器问玩家，只能在点了按钮的时候叫。已经允许过的不会再问。 @returns {Promise<boolean>} */
 export const askPermission = () => chrome.permissions.request(PERMISSION);
 

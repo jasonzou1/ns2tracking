@@ -13,10 +13,11 @@ import { DEFAULT_OPTIONS, MEMBER_SLOTS, SUMMON_SLOTS, WEAPON_SLOTS } from './set
  * @property {import('./setup.js').Options} options
  * @property {Record<string, string>} faces  指定的图片，见 faces.js
  * @property {'slow'|'fast'|'none'} speed    画面播放得多快
+ * @property {boolean} hidesOffer 缺素材的时候不再提示下载
  */
 
 /** @returns {Settings} */
-export const emptyPractice = () => ({ boss: '', team: null, teams: [], tune: {}, options: structuredClone(DEFAULT_OPTIONS), faces: {}, speed: 'fast' });
+export const emptyPractice = () => ({ boss: '', team: null, teams: [], tune: {}, options: structuredClone(DEFAULT_OPTIONS), faces: {}, speed: 'fast', hidesOffer: false });
 
 const SLOTS = { members: MEMBER_SLOTS, weapons: WEAPON_SLOTS, summons: SUMMON_SLOTS, mainHand: 1 };
 const TOTALS = { element: 'fire', attack: 50_000, hp: 20_000, bonuses: {} };
