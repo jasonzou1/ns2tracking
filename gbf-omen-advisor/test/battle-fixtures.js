@@ -1,38 +1,30 @@
 /**
- * 和后台一样的流水线：读资料、更新战斗状态、写战斗记录、找要提醒的事。
+ * 把后台整个跑起来：像游戏页面一样一条条交数据过去，每一步都能看到存了什么。
  */
-import { reduceBattle } from '../src/core/battle-state.js';
-import { emptyPages, readPage } from '../src/core/pages/index.js';
-import { addNotices, findNotices } from '../src/core/pages/notices.js';
-import { recordBattle } from '../src/core/record/battles.js';
-import { rememberStatusNames } from '../src/core/status-names.js';
+import { createBrain, emptySession } from '../src/background/brain.js';
+import { emptyPages } from '../src/core/pages/index.js';
 import { abilityResponse, startResponse } from './fixtures.js';
 import { NOON } from './page-fixtures.js';
 
+/** 页面脚本交过来的样子，见 src/content/bridge.js。 */
+export const gameMessage = ({ endpoint, path = '', request = null, response = null }) => ({ type: 'game', payload: JSON.stringify({ endpoint, path, request: JSON.stringify(request), response: JSON.stringify(response) }) });
+
 /** 一次次行动，每一步都返回全部资料。时间每次往后 10 秒，副本倒计时也跟着走。 */
 export function createRecorder({ from = {}, at = NOON, timer = 5400 } = {}) {
-  let data = { ...emptyPages(), ...from, state: null, statusNames: {} };
+  const brain = createBrain({ ...emptyPages(), ...from }, emptySession());
   let steps = 0;
   const step = (endpoint, request, response, path = '') => {
     steps += 1;
-    const now = at + steps * 10_000;
     const left = timer - steps * 10;
     if (response?.status) response.status.timer ??= left;
     if (endpoint === 'start') response.timer ??= left;
-    const event = { endpoint, path, request, response };
-    const before = { ...data };
-    data = { ...data, ...readPage(data, event, now) };
-    rememberStatusNames(data.statusNames, response);
-    const { state, outcome } = reduceBattle(data.state, event, data.statusNames);
-    const battles = recordBattle(data.battles, event, { before: data.state, after: state, outcome }, data.room?.choices ?? {}, now);
-    data = { ...data, state, battles };
-    data = { ...data, notices: addNotices(data.notices, findNotices(event, before, data), now) };
-    return data;
+    brain.handle(gameMessage({ endpoint, path, request, response }), { tab: 1, window: 1 }, at + steps * 10_000);
+    return { ...brain.data };
   };
   return {
     step,
     get data() {
-      return data;
+      return { ...brain.data };
     },
     start: (overrides) => step('start', { raid_id: overrides?.raid_id ?? 90001 }, startResponse(overrides)),
     skill: (id, scenario = [nothing], status = {}, request = {}) => step('ability_result', { ability_id: String(id), ...request }, abilityResponse(scenario, status)),

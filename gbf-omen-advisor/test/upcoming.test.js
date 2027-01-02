@@ -4,7 +4,7 @@ import { reduceBattle } from '../src/core/battle-state.js';
 import { describeNeed } from '../src/core/labels.js';
 import { recordOmens } from '../src/core/omen-book.js';
 import { conditionsOf } from '../src/core/guide.js';
-import { upcomingOmens } from '../src/core/upcoming.js';
+import { omenLines, upcomingOmens } from '../src/core/upcoming.js';
 import { after, atHp, atTurn, ctMax, debuffs, either, everyTurns, hits, special } from '../src/data/notation.js';
 import { abilityResponse, bossTurn, guideWith, omen, startResponse } from './fixtures.js';
 import { rawCt } from './session.js';
@@ -122,5 +122,21 @@ describe('接下来的预兆', () => {
   it('同一难度但实际条件和攻略不一样时，以见过的为准', () => {
     const shown = [omen(['敵に45回ダメージを与える'], { special_skill_name: 'A' })];
     assert.deepEqual(battle({ ct: 3, shown, omens: [entry('A', ctMax())] }).next(1)[0].needs, ['命中 45 次']);
+  });
+});
+
+describe('会出预兆的 HP', () => {
+  const linesOf = ({ context }, omens, sameDifficulty = true) => omenLines(context, context.state.bosses[0], { guide: guideWith(omens, HP_MAX), sameDifficulty });
+
+  it('打过去的也算，从高到低，不重复；100% 和打死不算线', () => {
+    const omens = [entry('A', atHp(70, 50)), entry('B', atHp(95, 50)), entry('C', atHp(100)), entry('D', ctMax())];
+    assert.deepEqual(linesOf(battle({ hp: 30, omens }), omens), [95, 70, 50]);
+  });
+
+  it('攻略里没有、难度不一样时，看自己打过的记录；都没有就是空的', () => {
+    const shown = [omen(['10 hits'], { is_ct_max: false })];
+    assert.deepEqual(linesOf(battle({ hp: 48, shown }), [entry('A', atHp(70))], false), [50]);
+    assert.deepEqual(linesOf(battle({ hp: 48, shown }), [entry('A', ctMax())]), [50]);
+    assert.deepEqual(linesOf(battle({ hp: 48 }), []), []);
   });
 });

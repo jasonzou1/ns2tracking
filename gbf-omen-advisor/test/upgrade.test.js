@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { FATAL_CHAIN_ID } from '../src/core/battle-state.js';
 import { createLearned, LEARNED_VERSION } from '../src/core/learner.js';
+import { notices } from '../src/core/pages/notices.js';
 import { upgradeKnowledge } from '../src/core/upgrade.js';
 
 describe('旧版本存下来的资料', () => {
@@ -35,6 +36,14 @@ describe('旧版本存下来的资料', () => {
     const upgraded = upgradeKnowledge(saved);
     assert.deepEqual(Object.keys(saved).filter((key) => upgraded[key] !== saved[key]), [], '没改的不用重新存');
     assert.deepEqual(upgradeKnowledge({}), {});
+  });
+
+  it('后来才有的提醒照新的默认来：默认不提醒的不会一更新就响，自己开关过的不变', () => {
+    const { kinds: _, ...old } = { ...notices.initial, off: ['hell'], volume: 0.2 };
+    const upgraded = upgradeKnowledge({ notices: old }).notices;
+    assert.deepEqual([upgraded.off, upgraded.kinds, upgraded.volume], [['hell', 'line'], notices.initial.kinds, 0.2]);
+    const opened = { ...upgraded, off: [] };
+    assert.equal(upgradeKnowledge({ notices: opened }).notices, opened);
   });
 
   it('以前把「奥義ゲージ+16%」当成状态名字的去掉，说明留着', () => {

@@ -6,6 +6,7 @@ import { castsOf, chargeRate, keepGains, measureGains } from './charge.js';
 import { addContribution, createContribution, skillUseOf } from './contribution.js';
 import { EnemyTurnRecorder } from './enemy-turn.js';
 import { givenBy, receive, settleSources } from './gained.js';
+import { withoutOthers } from './live/personal.js';
 import { LEADER_NAME } from './party.js';
 import { hitsOnBosses, isBossActing, readSwing, tallyScenario, toEntries, toList, valueOf } from './scenario.js';
 import { skillUserOf } from './skill-notes.js';
@@ -80,7 +81,11 @@ function readCt(recast, recastMax) {
   return { ct: Math.min(slots, Math.max(0, slots + 1 - number(recast, slots + 1))), ctMax: slots };
 }
 
-function readBoss(raw, pos) {
+/** 敌人身上的状态，去掉只对别的参战者算数的。 @param {string} me 自己的账号 */
+const mineOnly = (condition, me) => ({ ...condition, buff: withoutOthers(condition?.buff, me), debuff: withoutOthers(condition?.debuff, me) });
+
+function readBoss(raw, pos, me) {
+  const condition = mineOnly(raw.condition, me);
   return {
     pos,
     enemyId: String(raw.enemy_id ?? raw.cjs ?? ''),
@@ -93,8 +98,8 @@ function readBoss(raw, pos) {
     hpMax: number(raw.hpmax),
     ...readCt(raw.recast, raw.recastmax),
     alive: flag(raw.alive ?? 1),
-    ...readEffects(raw.condition),
-    marks: readMarks(raw.condition, {}),
+    ...readEffects(condition),
+    marks: readMarks(condition, {}),
     /** 状态编号 → 上状态时跳出来的名字，这场战斗里见过的。 */
     labels: {},
     /** 带着某个状态的时候，打过去打中几下、落空几下，键见 testKey。 @type {Record<string, Hits>} */
@@ -273,7 +278,7 @@ function readSummon(raw, key) {
 }
 
 /** 这场战斗的敌人。 @param {object} response 进入战斗时的 */
-export const readBosses = (response) => toList(response.boss?.param).map(readBoss);
+export const readBosses = (response) => toList(response.boss?.param).map((raw, pos) => readBoss(raw, pos, String(response.user_id ?? '')));
 
 /** 带进战斗的队员，照编队的顺序：前 4 个是前排，后面是后备。中途有人倒下换了人，顺序也不变。 @param {object} response 进入战斗时的 */
 export const readMembers = (response) => toList(response.player?.param).map(readMember);
@@ -338,8 +343,11 @@ function startBattle(previous, response, names) {
   const known = sameTurn?.omens ?? [];
   const summons = readSummons(response);
 
+  const me = String(response.user_id ?? '');
   const state = {
     raidId,
+    /** 自己的账号，只用来认出敌人身上哪些状态是别人专属的。 */
+    me,
     questId: String(response.quest_id ?? ''),
     turn,
     ended: false,
@@ -371,7 +379,7 @@ function startBattle(previous, response, names) {
   state.members.forEach((member, i) => keep(member, earlier?.members[i], ['normalHits', 'attackCount', 'labels', 'chargeGains', 'sources', 'swings']));
   state.bosses.forEach((boss, i) => {
     keep(boss, earlier?.bosses[i], ['labels', 'tests', 'latest']);
-    boss.marks = readMarks(toList(response.boss.param)[i].condition, earlier?.bosses[i]?.marks ?? {});
+    boss.marks = readMarks(mineOnly(toList(response.boss.param)[i].condition, me), earlier?.bosses[i]?.marks ?? {});
   });
   // 刚开战时，上面都是开场效果（敌人的先手、给我方的状态）发生之前的数值。
   applyScenario(state, toList(response.scenario), names);
@@ -413,7 +421,7 @@ function applyScenario(state, scenario, names) {
     }
     suffered.apply(entry);
     if (entry.to === 'boss' || entry.cmd === 'boss_gauge') {
-      if (state.bosses[pos]) applyToBoss(state.bosses[pos], entry);
+      if (state.bosses[pos]) applyToBoss(state.bosses[pos], entry, state.me);
     } else if (entry.to === 'player' || entry.to === undefined) {
       const member = state.members[COMMANDS_BY_INDEX.has(entry.cmd) ? entry.index : state.formation[pos]];
       if (member) applyToMember(member, entry);
@@ -480,7 +488,13 @@ function countSwing(members, entry) {
   if (member) member.swings = [...member.swings, swing.count].slice(-RECENT_SWINGS);
 }
 
-function applyToBoss(boss, entry) {
+/** 换成新的状态。 */
+function putCondition(boss, condition, me) {
+  const mine = mineOnly(condition, me);
+  Object.assign(boss, readEffects(mine), { marks: readMarks(mine, boss.marks) });
+}
+
+function applyToBoss(boss, entry, me) {
   switch (entry.cmd) {
     case 'recast':
       Object.assign(boss, readCt(entry.value, entry.max ?? boss.ctMax + 1));
@@ -493,7 +507,7 @@ function applyToBoss(boss, entry) {
       if (entry.recast !== undefined) Object.assign(boss, readCt(entry.recast, entry.recastmax ?? boss.ctMax + 1));
       break;
     case 'condition':
-      Object.assign(boss, readEffects(entry.condition), { marks: readMarks(entry.condition, boss.marks) });
+      putCondition(boss, entry.condition, me);
       break;
     case 'die':
       boss.alive = false;
@@ -688,6 +702,8 @@ function applyResult(previous, action, request, response, names) {
   const scenario = toList(response.scenario);
   // 出手时战斗已经被别人打完，或者服务器没接受这次操作：什么都没发生，不能当成「打出 0」。
   const isExecuted = scenario.length > 0 && !scenario.some(({ cmd }) => cmd === 'finished');
+  // 推送说打完了，自己却还打得动，那就是没打完。
+  if (isExecuted) state.ended = false;
   const status = response.status ?? {};
   const tally = tallyScenario(scenario, action);
   if (isExecuted) countAction(tally.total, action, used);
@@ -748,6 +764,32 @@ function withTaken(omen, fired) {
   const average = Math.round(amounts.reduce((sum, amount) => sum + amount, 0) / amounts.length);
   return { ...omen, taken: { average, max: Math.max(...amounts) } };
 }
+
+/**
+ * 别人打了敌人，服务器推来了新的 HP 和状态。只动敌人，自己这边的都不碰。
+ * @param {object} state
+ * @param {import('./live/push.js').BossNews[]} news
+ * @returns {object} 新的状态
+ */
+export function updateBosses(state, news) {
+  const bosses = state.bosses.map((known) => {
+    const found = news.find(({ pos }) => pos === known.pos);
+    if (!found) return known;
+    const boss = structuredClone(known);
+    if (found.hp !== null) {
+      boss.hp = Math.max(0, found.hp);
+      boss.alive = boss.hp > 0;
+    }
+    // 换了形态却没说上限是多少，就先当作满的，下次自己行动时会更正。
+    boss.hpMax = Math.max(found.hpMax ?? boss.hpMax, boss.hp);
+    if (found.condition) putCondition(boss, found.condition, state.me);
+    return boss;
+  });
+  return { ...state, bosses };
+}
+
+/** 服务器说已经打完了。 */
+export const endBattle = (state) => ({ ...state, ended: true, bosses: state.bosses.map((boss) => ({ ...boss, hp: 0 })) });
 
 /**
  * @param {object|null} previous 上一个状态

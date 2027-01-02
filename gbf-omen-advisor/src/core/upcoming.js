@@ -132,6 +132,17 @@ function upcomingOf(context, boss, found, ownLoss) {
   return [...fromGuide, ...fromBook].map((item) => ({ pos: boss.pos, ...item }));
 }
 
+/**
+ * 打到哪些 HP 会出预兆，已经打过去的也算，从高到低。没有资料时是空的。
+ * 有攻略就只看攻略：图鉴里记的是看到预兆时的 HP，队友打得快时会比真正的线低一截。
+ */
+export function omenLines({ book }, boss, found) {
+  const known = found?.sameDifficulty ? found.guide.omens.flatMap(({ when }) => when) : [];
+  const percentsIn = (triggers) => triggers.flatMap(({ type, percents }) => (type === 'hp' ? percents : []));
+  const lines = percentsIn(known).length > 0 ? percentsIn(known) : percentsIn(knownOmens(book, boss).map(({ entry }) => triggerOf(entry)));
+  return [...new Set(lines)].filter((line) => line > 0 && line < 100).sort((a, b) => b - a);
+}
+
 const sameMoment = (a, b) => a.pos === b.pos && a.turns === b.turns && JSON.stringify(a.trigger) === JSON.stringify(b.trigger);
 
 /**

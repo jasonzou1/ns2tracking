@@ -21,7 +21,7 @@ import { evaluatePlan } from './solver.js';
 import { assess, decide, planAhead } from './strategy.js';
 import { findNumbers, nameKey } from './text.js';
 import { translateComment } from './translate.js';
-import { upcomingOmens } from './upcoming.js';
+import { omenLines, upcomingOmens } from './upcoming.js';
 
 /**
  * @typedef {object} Context
@@ -473,6 +473,8 @@ export function buildView(context) {
     phase: state.ended ? 'ended' : 'battle',
     turn: state.turn,
     bosses: viewBosses(context, matches, [], []),
+    /** 按哪些 HP 分阶段。有好几个敌人时各有各的线，合在一起没有意义。 */
+    lines: state.bosses.length === 1 ? omenLines(context, state.bosses[0], matches[0]) : [],
     resolved: viewResolved(state, matches),
     omens: [],
     plan: null,

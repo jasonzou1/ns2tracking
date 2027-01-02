@@ -3,6 +3,7 @@
  */
 import { FATAL_CHAIN_ID, skillIdentity } from './battle-state.js';
 import { createLearned, LEARNED_VERSION } from './learner.js';
+import { NOTICE_KINDS } from './pages/notices.js';
 import { LEADER } from './party.js';
 import { isStatusName } from './status-names.js';
 
@@ -46,6 +47,18 @@ function upgradeNames(names) {
   );
 }
 
+/** 0.11 以前没有记下当时有哪些种类，只有这些。 */
+const FIRST_KINDS = ['hell', 'chest', 'drop', 'goal', 'honor', 'action', 'expedition', 'win', 'lose'];
+
+/** 存下来的是关掉了哪些。后来才有的、默认不提醒的种类要补进去，不然一更新就响起来。 */
+function upgradeNotices(notices) {
+  const kinds = Object.keys(NOTICE_KINDS);
+  const known = notices.kinds ?? FIRST_KINDS;
+  const added = kinds.filter((kind) => !known.includes(kind));
+  if (notices.kinds && added.length === 0) return notices;
+  return { ...notices, kinds, off: [...(notices.off ?? []), ...added.filter((kind) => NOTICE_KINDS[kind].isOff)] };
+}
+
 /** 每一项资料怎么换。没变的要原样返回，不然每次打开都会重新存一遍。 */
 function upgrades({ roster = {} }) {
   // 主角换职业后技能编号不变，学到的混在一起分不开；玩家自己设的，当成是给最近用的那个职业的。
@@ -65,6 +78,7 @@ function upgrades({ roster = {} }) {
       return skills === typed ? settings : { ...settings, potencies: { ...settings.potencies, skills } };
     },
     statusNames: upgradeNames,
+    notices: upgradeNotices,
   };
 }
 

@@ -35,7 +35,8 @@ import { normalizeText } from '../text.js';
 
 const after = (now, seconds) => (toNumber(seconds) === null ? null : now + toNumber(seconds) * 1000);
 
-const readPlayer = (raw) => ({
+/** 进战斗时的名单、之后推过来的「谁进来了」，写法一样。 @returns {Player} */
+export const readPlayer = (raw) => ({
   id: String(raw.user_id ?? ''),
   name: normalizeText(raw.nickname),
   rank: toNumber(raw.level),

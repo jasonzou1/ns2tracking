@@ -2,6 +2,7 @@
  * 提醒：打完了、掉了想要的东西、贡献够了……
  * 插件图标上显示数字，面板打开时写在最上面，再响一声。
  */
+import { totalHp } from '../live/live.js';
 import { questOfRaid, raidIdIn } from './quests.js';
 import { isOn } from './read.js';
 import { rewardsIn } from './rewards.js';
@@ -15,6 +16,9 @@ export const NOTICE_KINDS = {
   drop: { label: '掉了想要的道具' },
   goal: { label: '素材凑够目标数量' },
   honor: { label: '贡献到了定好的数' },
+  late: { label: 'Boss 快打完了，贡献还没到定好的数' },
+  other: { label: '另一个窗口的副本快打完了、打完了' },
+  line: { label: '队友把 Boss 打到了会出预兆的 HP', isOff: true },
   action: { label: '放了指定的技能或召唤' },
   expedition: { label: '探险队回来了' },
   win: { label: '战斗结束', isOff: true },
@@ -30,6 +34,8 @@ export const notices = {
     /** 最近的在前。 @type {Notice[]} */
     list: [],
     off: Object.entries(NOTICE_KINDS).flatMap(([kind, { isOff }]) => (isOff ? [kind] : [])),
+    /** 存下来的时候有哪些种类。以后多出来的，照新的默认来，见 upgrade.js。 */
+    kinds: Object.keys(NOTICE_KINDS),
     /** 提示音的音量，0 是不响。 */
     volume: 0.5,
     /** 想要的道具，名字里包含就算。 @type {string[]} */
@@ -93,6 +99,37 @@ function fromBattle(record, before, { honor, actions }) {
   const used = count(record) > count(before) ? record.turns.flatMap((turn) => turn.actions).at(-1) : null;
   const key = used && `${used.kind}:${used.id}`;
   if (key && actions[key]) found.push({ kind: 'action', id: `${key}:${raidId}:${count(record)}`, text: `放了「${actions[key]}」` });
+  return found;
+}
+
+/** Boss 剩百分之几时，说贡献还不够、另一场快打完了。 */
+const LATE_HP = 20;
+const NEAR_HP = 10;
+
+/**
+ * 队友打了一下之后，这一场有什么要提醒的。
+ * @param {import('../live/fights.js').Fight} before
+ * @param {import('../live/fights.js').Fight} after
+ * @param {{settings: typeof notices.initial, isFront: boolean}} known isFront 是不是正在打的那一场
+ */
+export function findTeamNotices(before, after, { settings, isFront }) {
+  const { state, live, room, view } = after;
+  const { raidId, questId } = state;
+  const name = room?.name || state.bosses[0]?.name || '副本';
+  const [from, to] = [before, after].map((fight) => totalHp(fight.state));
+  const crosses = (line) => from > line && to <= line;
+  const found = [];
+  if (state.ended) {
+    // 「战斗结束」开着的话，那边会说。
+    if (!before.state.ended && !isFront && settings.off.includes('win')) found.push({ kind: 'other', id: `other:${raidId}:over`, text: `${name}：队友打完了` });
+    return found;
+  }
+  const aim = settings.honor[questId];
+  const points = live.members.find(({ id }) => id === live.me)?.points ?? 0;
+  if (aim && points < aim && crosses(LATE_HP)) found.push({ kind: 'late', id: `late:${raidId}`, text: `${name}：只剩 ${LATE_HP}% 了，贡献才 ${points.toLocaleString('en-US')}，还差 ${(aim - points).toLocaleString('en-US')}` });
+  if (!isFront && crosses(NEAR_HP)) found.push({ kind: 'other', id: `other:${raidId}:near`, text: `${name}：只剩 ${NEAR_HP}% 了` });
+  const line = (view?.lines ?? []).findLast(crosses);
+  if (line !== undefined) found.push({ kind: 'line', id: `line:${raidId}:${line}`, text: `${name}：队友打到 ${line}% 了，留意预兆` });
   return found;
 }
 

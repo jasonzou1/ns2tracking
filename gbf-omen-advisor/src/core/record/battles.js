@@ -285,6 +285,12 @@ export function recordBattle(battles, event, change, choices, now) {
   return battles;
 }
 
+/** 队友打完了。自己也看到了结局的，以自己看到的为准。 */
+export const closeRecord = (battles, raidId) => battles.map((record) => (record.raidId === raidId && !record.result ? { ...record, result: 'over' } : record));
+
+/** 排名里写的贡献比自己数的多（中途才装的插件），以排名为准。 */
+export const correctHonor = (battles, raidId, honor) => (battles.some((record) => record.raidId === raidId && record.honor < honor) ? battles.map((record) => (record.raidId === raidId ? { ...record, honor } : record)) : battles);
+
 /* ---------- 算出来的数字 ---------- */
 
 const total = (parts) => Object.values(parts).reduce((sum, value) => sum + value, 0);
