@@ -57,7 +57,8 @@ export function renderDetails(result, { records, teams, canCompare }, ui) {
     h('h2', {}, '每个人打多少'),
     h('p', { className: 'detail' }, `八成的情况落在 ${range}`),
     changes.length > 0 && renderChanges(changes, ui),
-    table(['角色', '普攻一下', '奥义一次', '合计', '占比'], rows),
+    // 放不下时在 <wbr> 的地方折成两行。
+    table(['角色', ['普攻', h('wbr', {}), '一下'], ['奥义', h('wbr', {}), '一次'], '合计', '占比'], rows, { className: 'counts' }),
     h('p', { className: 'advice' }, advice),
     missing.map((text) => h('p', { className: 'note' }, text)),
     skills.length > 0 && foldable(ui, 'calc-skills', '每个技能打多少', renderSkills(skills)),

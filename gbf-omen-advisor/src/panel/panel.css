@@ -109,7 +109,9 @@ button[aria-current='true'] {
   font-weight: 600;
 }
 
+/* 卡片里面怎么排，看的是卡片有多宽 */
 .card {
+  container-type: inline-size;
   margin-bottom: 10px;
   padding: 14px;
   border: 1px solid var(--line);
@@ -553,13 +555,6 @@ pre {
 
 /* ---------- 伤害计算 ---------- */
 
-/* 放得下的时候，数字和单位不拆成两行 */
-@container (min-width: 25em) {
-  .details > table td {
-    white-space: nowrap;
-  }
-}
-
 /* 往下滚去改数值时，结果一直看得到 */
 .summary {
   position: sticky;
@@ -611,6 +606,7 @@ pre {
 }
 
 input {
+  max-width: 100%;
   padding: 3px 7px;
   border: 1px solid var(--line);
   border-radius: 5px;

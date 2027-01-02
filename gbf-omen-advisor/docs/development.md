@@ -18,7 +18,19 @@ npm test
 
 `src/core/` 里全是普通的函数，不碰浏览器，所以能直接在 Node 里测试。
 
-练习场不走这条路：它只从 `chrome.storage` 里读后台存好的角色和编队，自己的编队存在 `practice` 里，图片和资料包存在 IndexedDB 里。规则和假设见[练习场是怎么算的](practice.md)，还没做完的见 [todo.md](todo.md)。
+练习场不走这条路：它只从 `chrome.storage` 里读后台存好的角色和编队，自己的编队存在 `practice` 里，资料包存在 IndexedDB 里。规则和假设见[练习场是怎么算的](practice.md)，还没做完的见 [todo.md](todo.md)。
+
+## 图片
+
+插件不下载图片。玩家选中浏览器的缓存文件夹，`src/core/cache/` 认出几种缓存的格式，挑出用得到的图，`src/images/` 存进 IndexedDB。侧边栏和练习场共用这一份，一边导入了，另一边马上会更新。
+
+`src/core/` 里的页面内容只说「这是什么种类、可能是哪几个编号」（`pictures.js`），有没有这张图、怎么显示由 `src/panel/game-image.js` 管。一张都没有时，页面和只有文字时完全一样，所以新加内容不用另外处理没有图片的情况。
+
+网页上的 `<img>` 用不了游戏页面的缓存：浏览器按网站把缓存分开，扩展里写游戏的图片地址会重新下载一遍，所以走的是导入这条路。
+
+## 版面
+
+一栏、两栏还是三栏，看面板有多宽、字有多大，写在样式的 `@container` 里。战斗页自己排（`pages.css` 的「战斗」），其他页由 `src/panel/columns.js` 把卡片分到各栏。卡片也是一个 `@container`，里面的表格要不要折行，看的是卡片有多宽，不是面板有多宽。
 
 ## 更新资料
 
@@ -63,7 +75,7 @@ src/core/strategy.js       决定解还是扛、留哪些技能
 src/core/translate.js      翻译日文的效果说明
 src/core/briefing.js       攻略相关的面板内容
 src/core/outlook.js        预测这回合能打出多少伤害
-src/core/advisor.js        整理成战斗页的内容
+src/core/advisor.js        整理成战斗页的建议
 src/core/party.js          读编队页，记住角色有哪些技能
 src/core/party-view.js     编队页的内容、两支队伍比较
 src/core/damage/           伤害计算：公式、上限、多回合模拟、反推倍率、配队和比较
@@ -72,13 +84,18 @@ src/core/pages/            战斗以外的页面，每种资料一个文件，in
 src/core/record/           战斗记录：每回合做了什么、每个人打了多少
 src/core/practice/         练习场：资料格式、编队、提示、文字说明
 src/core/practice/battle/  练习场的战斗引擎：给它编队和种子，一条指令得出下一个战况
-src/core/cache/            从浏览器的缓存文件里找游戏图片
+src/core/pictures.js       每样东西该用游戏里的哪张图
+src/core/cache/            从浏览器的缓存文件里找游戏图片，guide.js 是给玩家看的导入说明
 src/data/bosses/           各 Boss 的攻略
 src/data/wiki/             角色、武器、召唤石的资料，整理自 gbf.wiki
 src/data/                  防御值、武器技能、神器技能、日文名等
-src/panel/                 侧边栏：panel.js 是入口，render*.js 是战斗页
+src/images/                导入的图片：存取，和导入用的卡片（侧边栏、练习场共用）
+src/panel/                 侧边栏：panel.js 是入口，render-*.js 是这回合怎么打
+src/panel/game-image.js    显示图片，没有时用字代替
+src/panel/columns.js       拉宽之后分栏
+src/panel/window.js        单独的窗口
 src/panel/calculator/      计算页
-src/panel/pages/           其余各页
+src/panel/pages/           各页，battle.js 是战斗页，battle-data.js 是上面的战斗数据
 src/practice/              练习场的页面：setup/ 是编队，battle/ 是战斗，materials.js 导入图片和资料包
 tools/build-library.mjs    由表格生成 src/data/wiki/
 ```

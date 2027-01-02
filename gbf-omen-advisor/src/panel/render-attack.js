@@ -4,6 +4,9 @@
 import { card, foldable, h, table } from './dom.js';
 import { withImages } from './game-image.js';
 
+/** 「3620 万～3920 万」整段放在一行，不在数字和「万」中间断开。 */
+const unbroken = (text) => h('span', { className: 'whole' }, text);
+
 const describeReach = ({ percent, chance }) => (chance === null ? `会打到 HP ${percent}%` : `约 ${chance}% 的机会打到 HP ${percent}%`);
 
 function describeLeft({ hpAfter, winChance }) {
@@ -29,7 +32,7 @@ export function renderOutlook(outlook) {
   return h(
     'div',
     { className: 'outlook' },
-    h('p', {}, '照这样打预计造成 ', h('strong', {}, damage), ' 伤害', range && `（${range}）`, hpAfter !== null && `，${describeLeft(outlook)}`),
+    h('p', {}, '照这样打预计造成 ', h('strong', {}, damage), ' 伤害', range && unbroken(`（${range}）`), hpAfter !== null && `，${describeLeft(outlook)}`),
     renderCrossed(crossed),
   );
 }
@@ -59,7 +62,7 @@ export function renderAttack(attack, actions) {
   return card(
     'attack',
     h('div', { className: 'total' }, h('h2', {}, '现在按攻击'), h('strong', {}, damage), hpAfter !== null && h('span', {}, describeLeft(attack))),
-    range && h('p', { className: 'detail' }, `八成的情况在 ${range}，只算自己打的`),
+    range && h('p', { className: 'detail' }, '八成的情况在 ', unbroken(range), '，只算自己打的'),
     renderCrossed(crossed),
     other && renderOther(other, crossed.length > 0),
     foldable(actions, 'attack-members', '每个人打多少', renderMembers(attack)),
