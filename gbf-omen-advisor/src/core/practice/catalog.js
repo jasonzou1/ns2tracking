@@ -16,15 +16,15 @@ const BARE = {
   summons: ({ gameId, ...item }) => completeSummon({ ...item, image: gameId, aura: [], subAura: [], call: { name: item.name, effects: [{ type: 'note', text: '召唤效果不知道' }], recast: 9, opening: 0 }, unread: [{ name: '加护', lines: [NO_READING] }] }),
 };
 
-/** 资料库里的武器、召唤石只有英文名，自己有的显示游戏里的名字。 */
+/** 资料库里的武器、召唤石和一部分角色只有英文名，自己有的显示游戏里的名字。 */
 const namesIn = (own) =>
-  new Map(['weapons', 'summons'].flatMap((kind) => (own?.[kind] ?? []).filter(({ isListed, name }) => isListed && name).map(({ id, name }) => [`${kind} ${entryIn(id)}`, name])));
+  new Map(KINDS.flatMap((kind) => (own?.[kind] ?? []).filter(({ isListed, name }) => isListed && name).map(({ id, name }) => [`${kind} ${entryIn(id)}`, name])));
 
 /**
  * @param {object} parts
  * @param {import('./pack.js').Pack[]} parts.packs 编号重复时用后面的
  * @param {ReturnType<typeof import('../library/library.js').createLibrary>|null} [parts.library]
- * @param {Pick<ReturnType<typeof import('./own.js').belongingsOf>, 'weapons'|'summons'>} [parts.own] 自己的东西，见 own.js
+ * @param {Partial<ReturnType<typeof import('./own.js').belongingsOf>>} [parts.own] 自己的东西，见 own.js
  */
 export function createCatalog({ packs, library = null, own }) {
   const names = namesIn(own);

@@ -92,6 +92,11 @@ describe('编队页上的编队搬进练习场', () => {
     assert.deepEqual(short.members.map((id) => id && (entryIn(id) ?? id)), [ownId(LEADER), 'Michael', null, null, 'Percival_(Grand)', null]);
   });
 
+  it('资料库里没有日文名的角色，显示游戏里的名字和是哪个版本', () => {
+    const summer = bring(deck({ people: [person('3040601000', 'アトゥム'), PEOPLE[3]] }));
+    assert.deepEqual(summer.units.slice(1, 3).map(({ name }) => name), ['アトゥム (Summer)', 'パーシヴァル (Grand)']);
+  });
+
   it('攻击力是自己的、每把武器的、自己的召唤石的加起来，擅长的武器 1.2 倍', () => {
     const swords = bring(deck({ weapons: [SCYTHE, weapon('1040099900', '新しい剣', { attack: 1_001, hp: 100 })] }));
     const [leader, michael] = swords.units;

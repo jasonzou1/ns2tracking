@@ -6,7 +6,7 @@
  */
 import { typicalPotency } from '../damage/infer.js';
 import { ABSENT } from '../library/listed.js';
-import { japaneseName } from '../library/match.js';
+import { baseName, japaneseName } from '../library/match.js';
 import { compact } from '../library/names.js';
 import { richer } from '../library/own-status.js';
 import { isSure, middle, usualPotency } from '../library/potencies.js';
@@ -342,11 +342,12 @@ const FROM = { characters: characterFrom, weapons: weaponFrom, summons: summonFr
  * @param {string} id 在编队里用的编号，见 ../library/listed.js
  * @param {number[]} options
  * @param {import('../library/listed.js').Measures} [measures]
- * @param {string} [name] 显示成这个名字，省略时照资料库的
+ * @param {string} [name] 显示成这个名字，省略时照资料库的。角色是哪个版本，游戏里的名字看不出来，照旧写在后面
  */
 export function itemFrom(kind, library, entryId, id, options, measures = {}, name = undefined) {
   const entry = library.find(kind, entryId);
-  return entry && FROM[kind](name ? { ...entry, name } : entry, library.read(kind, entryId, measures.stage), id, options, measures);
+  const version = kind === 'characters' ? entry?.name.slice(baseName(entry.name).length) : '';
+  return entry && FROM[kind](name ? { ...entry, name: name + version } : entry, library.read(kind, entryId, measures.stage), id, options, measures);
 }
 
 /**
