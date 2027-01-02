@@ -51,13 +51,13 @@ export async function openDepot({ images, motions, absent: table }) {
     readSheets: motions.readSheets,
     async get(type, name, signal) {
       const asks = type === 'motion' ? [() => downloadMotion(name, signal)] : pathsOf(name).map((path) => () => downloadPicture(path, signal));
-      let answer = { status: NOT_FOUND, bytes: null };
+      let answer = { status: NOT_FOUND, bytes: null, size: 0 };
       for (const ask of asks) {
         answer = await ask();
         if (answer.status !== NOT_FOUND) break;
       }
-      const { status, bytes } = answer;
-      return { status, content: bytes && READ[type](bytes), size: bytes?.byteLength ?? 0 };
+      const { status, bytes, size } = answer;
+      return { status, content: bytes && READ[type](bytes), size };
     },
     async keep(type, name, content) {
       if (type === 'picture') return images.put(withoutSkin(name), content);

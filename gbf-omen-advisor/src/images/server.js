@@ -32,11 +32,12 @@ export const askPermission = () => chrome.permissions.request(PERMISSION);
 /**
  * 不留在浏览器自己的缓存里：那里地方有限，会把游戏的挤掉。
  * @param {string} address @param {AbortSignal} signal
- * @returns {Promise<{status: number, bytes: ArrayBuffer|null}>} 连不上时抛出错误
+ * @returns {Promise<{status: number, bytes: ArrayBuffer|null, size: number}>} size 是传过来多大，脚本传的时候是压缩过的。连不上时抛出错误
  */
 async function download(address, signal) {
   const response = await fetch(address, { signal, cache: 'no-store', credentials: 'omit', redirect: 'error' });
-  return { status: response.status, bytes: response.ok ? await response.arrayBuffer() : null };
+  const bytes = response.ok ? await response.arrayBuffer() : null;
+  return { status: response.status, bytes, size: Number(response.headers.get('content-length')) || (bytes?.byteLength ?? 0) };
 }
 /** @param {string} path 在图片文件夹里的位置 @param {AbortSignal} signal */
 export const downloadPicture = (path, signal) => download(`${PICTURES}/${path}`, signal);

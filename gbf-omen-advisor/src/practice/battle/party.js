@@ -72,6 +72,10 @@ function skillButton(app, ui, faces, unit, skill, index) {
   );
 }
 
+/** 从游戏带进来、资料库里又没有的人，技能要在游戏里见过才知道。 */
+const unknownSkills = (isLeader) =>
+  withTip(h('p', { className: 'muted' }, '还不知道有哪些技能'), () => [isLeader ? '在游戏里打开一次换主角技能的页面，或者打一场，再开始战斗就有了。' : '在游戏里点开一次 TA 的详细页，再开始战斗就有了。']);
+
 /** 立绘上面停留时看到的：奥义和被动。 */
 const about = ({ name, ca, passives }) => [h('h3', {}, name), sectionList([{ label: '奥义', note: '', ...ca }, ...passives.map((passive) => ({ label: '被动', note: '', ...passive }))])];
 
@@ -79,7 +83,7 @@ const chargeText = (value) => `${Math.floor(value)}%`;
 
 function member(app, ui, faces, unit, parts) {
   if (!unit) return h('div', { className: 'member vacant' });
-  const { index, id, name, element, hpMax, chargeMax, isDown, isGuarding, guardReason, statuses, skills } = unit;
+  const { index, id, name, element, leader, hpMax, chargeMax, isDown, isGuarding, guardReason, statuses, skills } = unit;
   const hp = gauge('hp', `${name}的 HP`, hpMax, formatCount);
   const charge = gauge('charge', `${name}的奥义槽`, chargeMax, chargeText);
   hp.set(unit.hp);
@@ -97,7 +101,7 @@ function member(app, ui, faces, unit, parts) {
       pops,
     ),
     h('div', { className: 'states' }, statusChips(app, faces, statuses, MOST_STATUSES)),
-    h('div', { className: 'skills' }, skills.map((skill, i) => skillButton(app, ui, faces, unit, skill, i))),
+    h('div', { className: 'skills' }, skills.length > 0 ? skills.map((skill, i) => skillButton(app, ui, faces, unit, skill, i)) : unknownSkills(leader)),
     !isDown && toggle('防御', `guard:${index}`, isGuarding, () => ui.run({ type: 'guard', unit: index, on: !isGuarding }), { className: 'guard', disabled: Boolean(guardReason) && !isGuarding, title: guardReason ?? '这回合不攻击，受到的伤害大幅减少' }),
     canPick && button(`给${name}`, `pick:${index}`, () => ui.pick(index), { className: 'pick' }),
   );
