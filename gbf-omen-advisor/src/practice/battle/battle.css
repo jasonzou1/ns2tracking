@@ -118,7 +118,7 @@ progress::-webkit-progress-value {
 }
 
 /* 画面是方的，屏幕矮的时候小一点，下面的队员才看得到 */
-.stage { --view: min(54cqi, 54vh, 480px); }
+.stage { --view: min(54cqi, max(260px, 42vh), 480px); }
 
 .stage {
   position: relative;
