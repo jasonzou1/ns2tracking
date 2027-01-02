@@ -28,8 +28,8 @@ const SINGLE_HIT = /(?:^|_)hit\d+$/;
 
 const numbered = (number) => String(number + 1).padStart(2, '0');
 
-/** 盖满画面的，要从左上角开始画，不跟着谁走。 @param {string} name */
-export const isFullScreen = (name) => /^(?:ab_all|summon|raid_appear|burst)_/.test(name) || /^n?sp_\d+_\w+?_s[23](?:_|$)/.test(name);
+/** 盖满画面的，要从左上角开始画，不跟着谁走。以前的召唤石只有编号，画在敌人身上。 @param {string} name */
+export const isFullScreen = (name) => /^(?:ab_all|summon_\d+|raid_appear|burst)_/.test(name) || /^n?sp_\d+_\w+?_s[23](?:_|$)/.test(name);
 
 /** @param {Iterable<string>} names 本机有的动画 */
 export function createFiles(names) {

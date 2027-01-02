@@ -3,8 +3,6 @@
  */
 import { boundsOf } from './bounds.js';
 
-/** 每隔这么多格量一次画到了哪里，格格都量太慢。 */
-const LOOK_EVERY = 4;
 /** 文件有问题时一个动作可能没完没了。 */
 const MOST_FRAMES = 2400;
 
@@ -29,7 +27,8 @@ export function rehearse(create) {
       for (let i = 0; i < Math.min(length, MOST_FRAMES); i += 1) {
         motion.tick();
         frames += 1;
-        if (i % LOOK_EVERY === 0 && boundsOf(motion)) isBlank = false;
+        // 有的特效只亮两三格，所以每一格都看；看到过画面就不用再看了。
+        if (isBlank && boundsOf(motion)) isBlank = false;
       }
     } catch (error) {
       errors.push(`${where}：${error.message}`);

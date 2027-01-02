@@ -2,7 +2,8 @@
  * 读一个动画文件：一个人物（或者一招特效）和它会做的动作。
  *
  * 人物的文件里有一个大片段，上面贴着标签（`wait` 待机、`attack` 普攻、`mortal_A` 奥义……），
- * 跳到一个标签就放那个动作，动作本身又是一个叫「文件名_标签」的小片段。特效的文件没有标签，从头放到尾。
+ * 跳到一个标签就放那个动作，动作本身又是一个叫「文件名_标签」的小片段。特效的文件一般没有标签，
+ * 主要的一段出现以后放到尾。
  */
 import { boundsOf } from './bounds.js';
 import { draw } from './draw.js';
@@ -38,7 +39,11 @@ export class Motion {
     this.pictures = pictures;
     this.#enter = enter;
     let body = root;
-    for (let i = 0; i < MOST_LAYERS && body[name] instanceof Group; i += 1) body = body[name];
+    for (let i = 0; i < MOST_LAYERS && body[name] instanceof Group; i += 1) {
+      // 外面一层先把里面的放上去。等走到第一格才放的话，里面的会从头走起，正要做的动作就没了。
+      if (body instanceof Clip) body.settle();
+      body = body[name];
+    }
     this.body = body;
   }
 
@@ -78,10 +83,16 @@ export class Motion {
     if (part) Clip.methods.gotoAndPlay.call(part, 0);
     return true;
   }
-  /** 特效从头放。 */
+  /**
+   * 特效从主要的那一段出现的时候开始放。大多数一开始就有；敌人普攻打中时的（`ehit_…`）先停在空的几格等着，
+   * 以前的召唤石前面还有登场的样子。
+   */
   start() {
     this.#enter();
-    for (const clip of new Set([this.root, this.body])) if (clip instanceof Clip) Clip.methods.gotoAndPlay.call(clip, 0);
+    const { root, body } = this;
+    const [main] = this.#parts;
+    if (root !== body && root instanceof Clip) Clip.methods.gotoAndPlay.call(root, 0);
+    if (body instanceof Clip) Clip.methods.gotoAndPlay.call(body, main ? body.shownFrom(main) : 0);
     for (const part of this.#parts) if (Object.hasOwn(part.labels, BEGIN)) Clip.methods.gotoAndPlay.call(part, BEGIN);
   }
 

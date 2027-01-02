@@ -13,14 +13,14 @@ const clip = (name, body, { labels = '{}', loop = true } = {}) =>
     ? `(a.${name}=function(b,d,e){this.initialize(b,d,e,${labels}),${body}}).prototype=p(a.${name},new c.Rectangle(0,0,0,0),null)`
     : kindOf(name, 'b,d,e', `null==e&&(e=!1),this.initialize(b,d,e,${labels}),${body}`, 'MovieClip');
 
-/** 一个小人：会待机、普攻、放奥义、挨打、倒下。动作图是 `<name>_a`、`<name>_b` 两张。 */
-export function npcFile(name) {
+/** 一个小人：会待机、普攻、放奥义、挨打、倒下。动作图是 `<name>_a`、`<name>_b` 两张。新一点的文件最外面一层也是片段。 */
+export function npcFile(name, { isNew = false } = {}) {
   const [body, glow] = [`${name}_a`, `${name}_b`];
   const show = (label, from, frames, rest) =>
     `this.${name}_${label}=new a.mc_${name}_${label},this.${name}_${label}._off=!0,this.timeline.addTween(c.Tween.get(this.${name}_${label}).wait(${from}).to({_off:!1},0).to({_off:!0},${frames}).wait(${rest}))`;
   const play = (label) => `this.${name}_${label}.gotoAndPlay(0)`;
   return wrap([
-    kindOf(name, '', `this.initialize(),this.${name}=new a.mc_${name},this.addChild(this.${name})`, 'Container'),
+    isNew ? clip(name, `this.${name}=new a.mc_${name},this.timeline.addTween(c.Tween.get(this.${name}).wait(1))`) : kindOf(name, '', `this.initialize(),this.${name}=new a.mc_${name},this.addChild(this.${name})`, 'Container'),
     bitmap('head', body, [4, 4, 60, 60]),
     bitmap('torso', body, [70, 4, 50, 70]),
     bitmap('arm', body, [130, 4, 20, 50]),
@@ -101,8 +101,18 @@ export function npcFile(name) {
   ]);
 }
 
+/** 特效最外面的一段。敌人普攻的（`ehit_…`）先停在空的几格等着，第 5 格才有东西。 */
+const outer = (name, isWaiting) =>
+  isWaiting
+    ? [
+        `this.frame_4=function(){this.stop()},this.frame_5=function(){this.${name}_special.gotoAndPlay(0)},this.frame_11=function(){this.stop()}`,
+        'this.timeline.addTween(c.Tween.get(this).wait(4).call(this.frame_4).wait(1).call(this.frame_5).wait(6).call(this.frame_11).wait(1))',
+        `this.${name}_special=new a.mc_${name}_special,this.${name}_special._off=!0,this.timeline.addTween(c.Tween.get(this.${name}_special).wait(5).to({_off:!1},0).wait(7))`,
+      ].join(',')
+    : `this.frame_0=function(){this.${name}_special.gotoAndPlay(0)},this.frame_6=function(){this.stop()},this.timeline.addTween(c.Tween.get(this).call(this.frame_0).wait(6).call(this.frame_6)),this.${name}_special=new a.mc_${name}_special,this.timeline.addTween(c.Tween.get({}).to({state:[{t:this.${name}_special}]}).wait(7))`;
+
 /** 一招特效：光圈放大，中间让人物换动作、跳出伤害。动作图是 `<name>`。 */
-export function effectFile(name, motion = 'mortal_A') {
+export function effectFile(name, motion = 'mortal_A', { isWaiting = false } = {}) {
   return wrap([
     clip(name, `this.frame_0=function(){},this.timeline.addTween(c.Tween.get(this).call(this.frame_0).wait(1)),this.${name}=new a.${name}_1,this.timeline.addTween(c.Tween.get({}).to({state:[{t:this.${name}}]}).wait(2))`),
     bitmap('ring', name, [0, 0, 120, 120]),
@@ -117,6 +127,6 @@ export function effectFile(name, motion = 'mortal_A') {
       ].join(','),
       { loop: false },
     ),
-    clip(`${name}_1`, `this.frame_0=function(){this.${name}_special.gotoAndPlay(0)},this.frame_6=function(){this.stop()},this.timeline.addTween(c.Tween.get(this).call(this.frame_0).wait(6).call(this.frame_6)),this.${name}_special=new a.mc_${name}_special,this.timeline.addTween(c.Tween.get({}).to({state:[{t:this.${name}_special}]}).wait(7))`, { loop: false }),
+    clip(`${name}_1`, outer(name, isWaiting), { loop: false }),
   ]);
 }

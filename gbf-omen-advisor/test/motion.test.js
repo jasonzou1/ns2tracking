@@ -36,14 +36,20 @@ function assertFrames(actual, label) {
   });
 }
 
-test('每个动作每一格画出来的都和原版 CreateJS 一样', () => {
-  const motion = readMotion(NPC, npcFile(NPC))();
-  for (const label of ['wait', 'attack', 'mortal_A', 'damage', 'dead']) {
-    assert.ok(motion.play(label));
-    assertFrames(playThrough(motion), label);
-  }
-  assert.deepEqual([...motion.problems], []);
-});
+for (const isNew of [false, true])
+  test(`每个动作每一格画出来的都和原版 CreateJS 一样${isNew ? '（外面多一层片段的新文件）' : ''}`, () => {
+    const create = readMotion(NPC, npcFile(NPC, { isNew }));
+    const motion = create();
+    for (const label of ['wait', 'attack', 'mortal_A', 'damage', 'dead']) {
+      assert.ok(motion.play(label));
+      assertFrames(playThrough(motion), label);
+      // 一上台就做这个动作。
+      const fresh = create();
+      fresh.play(label);
+      assertFrames(playThrough(fresh), label);
+    }
+    assert.deepEqual([...motion.problems], []);
+  });
 
 test('特效从头放到尾，中间叫游戏换动作、跳伤害', () => {
   const cues = [];
@@ -57,6 +63,18 @@ test('特效从头放到尾，中间叫游戏换动作、跳伤害', () => {
     'effect',
   );
   assert.deepEqual(cues, GOLDEN.cues);
+});
+
+test('先停在空的几格等着的特效、以前的召唤石，从主要的一段开始放', () => {
+  const framesOf = (motion, begin = () => motion.start()) => (begin(), Array.from({ length: 16 }, () => nextFrame(motion)));
+  const EHIT = 'ehit_9990000';
+  const waiting = readMotion(EHIT, effectFile(EHIT, 'mortal_A', { isWaiting: true }))();
+  assert.equal(waiting.length, 21);
+  assert.deepEqual(framesOf(waiting), framesOf(readMotion(EHIT, effectFile(EHIT))()));
+  const SUMMON = 'summon_2010000000';
+  const old = readMotion(SUMMON, npcFile(SUMMON));
+  const [started, played] = [old(), old()];
+  assert.deepEqual(framesOf(started), framesOf(played, () => played.play('attack')));
 });
 
 test('会做的动作和各有几格', () => {

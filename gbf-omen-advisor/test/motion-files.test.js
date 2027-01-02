@@ -27,7 +27,7 @@ describe('谁用哪个动画文件', () => {
     'esp_7300000_02_all',
     'summon_2040000000_01_attack',
     'summon_2040000000_01_damage',
-    'summon_2030000000_01',
+    'summon_2030000000',
   ]);
 
   it('人物：立绘一样的先用，没有就用前面最近的那张', () => {
@@ -69,12 +69,12 @@ describe('谁用哪个动画文件', () => {
 
   it('召唤先放一段，再放打中的那段', () => {
     assert.deepEqual(files.call({ images: ['2040000000'] }), [['summon_2040000000_01_attack', 'summon_2040000000_01_damage']]);
-    assert.deepEqual(files.call({ images: ['2030000000'] }), [['summon_2030000000_01']]);
+    assert.deepEqual(files.call({ images: ['2030000000_02'] }), [['summon_2030000000']]);
   });
 
   it('哪些盖满画面', () => {
-    const names = ['nsp_3040000000_02_s2', 'sp_1040000000_1_s3', 'ab_all_3040000000_03', 'summon_2040000000_01_attack', 'nsp_3040000000_02', 'sp_1040000000_1', 'ab_3040000000_01', 'phit_3040000000_02', 'npc_3040000000_01_s2'];
-    assert.deepEqual(names.map(isFullScreen), [true, true, true, true, false, false, false, false, false]);
+    const names = ['nsp_3040000000_02_s2', 'sp_1040000000_1_s3', 'ab_all_3040000000_03', 'summon_2040000000_01_attack', 'nsp_3040000000_02', 'sp_1040000000_1', 'ab_3040000000_01', 'phit_3040000000_02', 'npc_3040000000_01_s2', 'summon_2030000000'];
+    assert.deepEqual(names.map(isFullScreen), [true, true, true, true, false, false, false, false, false, false]);
   });
 
   it('什么都没导入', () => {

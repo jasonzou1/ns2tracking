@@ -299,6 +299,9 @@ describe('排练导入的动画', () => {
     assert.match(check(NSP, effectFile(NSP).replace('a.mChangeMotion', 'a.nope.mChangeMotion')).problems.join(), /mChangeMotion/);
     const empty = effectFile(NSP).replace('this.instance=new a.ring', 'this.instance=new c.Container');
     assert.equal(check(NSP, empty).isBlank, false, '自己不画，只叫人换动作、跳伤害的特效是正常的');
-    assert.equal(check(NSP, empty.replaceAll('lib/raid/extension', 'lib/sound')).isBlank, true);
+    const silent = (source) => source.replaceAll('lib/raid/extension', 'lib/sound');
+    assert.equal(check(NSP, silent(empty)).isBlank, true);
+    const blink = effectFile(NSP).replace('.to({scaleX:2,scaleY:2,rotation:90,alpha:.3},15,c.Ease.get(1))', '');
+    assert.equal(check(NSP, silent(blink)).isBlank, false, '只亮一格也算');
   });
 });

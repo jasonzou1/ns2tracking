@@ -183,6 +183,11 @@ export class Clip extends Group {
     if (this.mode === MODES.own) timeline.act(from, isJump);
   }
 
+  /** 里面的一样东西从第几格开始看得到。 @param {Node} node */
+  shownFrom(node) {
+    return this.timeline.tweens.find(({ target }) => target === node)?.shownFrom ?? 0;
+  }
+
   tick() {
     if (this.mode === MODES.own && !this.isPaused) this.#moveTo(this.timeline.count + 1);
     super.tick();

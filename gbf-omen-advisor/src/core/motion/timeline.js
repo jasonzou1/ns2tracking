@@ -122,6 +122,11 @@ export class Tween extends Track {
     }
   }
 
+  /** 它管的东西从第几格开始看得到；一直都在的，和没说的，就是第 0 格。 */
+  get shownFrom() {
+    return this.#steps.find(({ values }) => !values._off)?.from ?? 0;
+  }
+
   /** 做完从第几格到第几格要做的事。 @returns {boolean} 做着做着跳到别处去了，后面的不用做了 */
   act(start, end, isJump, hasStart) {
     const at = this.frame;
