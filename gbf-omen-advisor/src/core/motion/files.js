@@ -20,10 +20,11 @@ const SINGLE_HIT = /(?:^|_)hit\d+$/;
 
 /**
  * @typedef {object} Clues 知道些什么
- * @property {string[]} images 立绘的编号，最可能的在前面
- * @property {string} [motion] 实战里人物用的文件
- * @property {string} [hit]    实战里普攻特效用的文件
- * @property {string} [weapon] 主角的主手武器
+ * @property {string[]} images    立绘的编号，最可能的在前面
+ * @property {string[]} [looks]   已经知道是哪个文件的：人物，最合适的在前面。实战里见过，或者 catalog.js 的表里写着
+ * @property {string[]} [hits]    普攻特效
+ * @property {string[]} [charges] 奥义
+ * @property {string} [weapon]    主角的主手武器
  */
 
 const numbered = (number) => String(number + 1).padStart(2, '0');
@@ -31,7 +32,10 @@ const numbered = (number) => String(number + 1).padStart(2, '0');
 /** 盖满画面的，要从左上角开始画，不跟着谁走。以前的召唤石只有编号，画在敌人身上。 @param {string} name */
 export const isFullScreen = (name) => /^(?:ab_all|summon_\d+|raid_appear|burst)_/.test(name) || /^n?sp_\d+_\w+?_s[23](?:_|$)/.test(name);
 
-/** @param {Iterable<string>} names 本机有的动画 */
+/** 主角是古兰（0）还是姬塔（1），不是主角就没有。 @param {Clues} clues */
+export const genderOf = ({ looks = [] }) => looks.map((name) => LEADER_MOTION.exec(name)?.[1]).find(Boolean);
+
+/** @param {Iterable<string>} names 有哪些动画：本机的，或者服务器上的 */
 export function createFiles(names) {
   const all = new Set(names);
   /** 「种类_编号」→ 编号后面的部分 @type {Map<string, string[]>} */
@@ -80,20 +84,24 @@ export function createFiles(names) {
       return all.size === 0;
     },
     /** 下面每一种都可能有好几个，能用的第一个就是。 @param {Clues} clues */
-    character: ({ images, motion = '' }) => unique([...known(motion), ...find('npc', images)]),
+    character: ({ images, looks = [] }) => unique([...known(...looks), ...find('npc', images)]),
     /** @param {Clues} clues */
     boss: ({ images }) => find('enemy', images),
     /** 普攻打中时的特效。 @param {Clues} clues */
-    hit: ({ images, hit = '' }) => unique([...known(hit), ...find('phit', images), ...find('ehit', images)]),
+    hit: ({ images, hits = [] }) => unique([...known(...hits), ...find('phit', images), ...find('ehit', images)]),
     /** 奥义。 @param {Clues} clues */
-    charge({ images, motion = '', weapon }) {
-      const gender = LEADER_MOTION.exec(motion)?.[1];
-      return gender ? (weapon ? find('sp', [`${weapon}_${gender}`], CHARGES) : []) : find('nsp', images, CHARGES);
+    charge(clues) {
+      const { images, weapon, charges = [] } = clues;
+      const gender = genderOf(clues);
+      const own = gender ? (weapon ? find('sp', [`${weapon}_${gender}`], CHARGES) : []) : find('nsp', images, CHARGES);
+      return unique([...known(...charges), ...own]);
     },
     /** 第几个技能的特效。 @param {Clues} clues @param {number} number 从 0 数 */
     skill: ({ images }, number) => unique([...findNumber('ab_all', images, number), ...findNumber('ab', images, number)]),
     /** 敌人的第几个特殊技。 @param {Clues} clues @param {number} number 从 0 数 */
     special: ({ images }, number) => findNumber('esp', images, number),
+    /** 敌人的全部特殊技。 @param {Clues} clues */
+    specials: ({ images }) => find('esp', images).filter((name) => !SINGLE_HIT.test(name)),
     /** 召唤先放 `_attack`，再放 `_damage`；以前的召唤石只有一个文件。 @param {Clues} clues @returns {string[][]} 每一组依次放 */
     call: ({ images }) =>
       find('summon', images, ['attack', ''])

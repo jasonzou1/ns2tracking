@@ -137,7 +137,7 @@ export function openLooks(app) {
     planOf({ side, id, weapon }) {
       const faces = app.faces();
       const kind = side === 'ally' ? 'characters' : 'bosses';
-      const clues = faces.clues(kind, id);
+      const clues = faces.clues(kind, id, weapon);
       return {
         motions: side === 'ally' ? files.character(clues) : files.boss(clues),
         standing: side === 'ally' ? faces.standing(id) : [],

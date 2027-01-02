@@ -137,7 +137,7 @@ export function openScreen(app) {
     const faces = app.faces();
     const { files } = looks;
     if (effect === 'call') return (files.call(faces.clues('summons', setup.summons[number].id))[0] ?? []).map((name) => [name]);
-    const clues = by.side === 'ally' ? { ...faces.clues('characters', setup.units[by.index].id), ...weaponOf(by.index) } : faces.clues('bosses', setup.foes[by.index].id);
+    const clues = by.side === 'ally' ? faces.clues('characters', setup.units[by.index].id, weaponOf(by.index).weapon) : faces.clues('bosses', setup.foes[by.index].id);
     return [files[effect](clues, number)];
   }
   /** 主角的动画和奥义要看手上拿什么；资料库里的武器没有游戏编号，就用导入时带着的。 */

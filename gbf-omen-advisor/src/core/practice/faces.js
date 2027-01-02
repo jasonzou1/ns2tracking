@@ -1,7 +1,8 @@
 /**
  * 每样东西用哪张图：玩家指定的优先，其次是资料包里写的、在战斗里见过的编号，最后是资料库里写着的游戏编号。
- * 都没有就是 null，界面上用名字代替。
+ * 都没有就是 null，界面上用名字代替。战斗动画也按同样的编号找。
  */
+import { BOSS_IMAGES } from '../../data/boss-images.js';
 import { splitKey } from '../cache/image-key.js';
 import { entryIn } from '../library/listed.js';
 import { iconKey } from './status-icons.js';
@@ -25,8 +26,9 @@ export const faceKey = (kind, id) => `${kind} ${entryIn(id) ?? id}`;
  * @param {Record<string, import('../pages/encounters.js').SeenBoss>} [parts.bosses] 打过的 Boss
  * @param {(kind: keyof typeof IMAGE_KINDS, id: string) => {image?: string, skills?: {image?: string}[]}|null|undefined} [parts.written] 资料包里的这件东西
  * @param {Map<string, string[]>} [parts.statusIcons] 见 status-icons.js
+ * @param {import('../motion/catalog.js').Catalog|null} [parts.catalog] 服务器上有哪些动画，有的话能补上照编号找不到的
  */
-export function createFaces({ index, chosen, own = null, library = null, bosses = {}, written = () => null, statusIcons = new Map() }) {
+export function createFaces({ index, chosen, own = null, library = null, bosses = {}, written = () => null, statusIcons = new Map(), catalog = null }) {
   const seen = new Map();
   for (const kind of ['characters', 'summons']) {
     // 同一个资料库角色对上好几个自己的（不同立绘）时，用最近见过的。
@@ -37,8 +39,18 @@ export function createFaces({ index, chosen, own = null, library = null, bosses 
   const namesOf = (kind, id) => {
     const entry = entryIn(id);
     const met = kind === 'bosses' ? bosses[id] : seen.get(faceKey(kind, id));
-    return [written(kind, id)?.image, ...(met?.images ?? []), entry && library?.find(kind, entry)?.gameId].filter(Boolean);
+    const number = kind === 'bosses' ? BOSS_IMAGES[id] : entry && library?.find(kind, entry)?.gameId;
+    // 没见过的角色不知道是第几张立绘，用最新的；头像和动画要是同一张。
+    const newest = kind === 'characters' && number && catalog?.artsOf(number).at(-1);
+    return [written(kind, id)?.image, ...(met?.images ?? []), newest || number].filter(Boolean);
   };
+  /** 玩家从游戏的图片里指定了哪个编号；没指定、用的是自己的图片文件，都是空的。 */
+  const pickedName = (kind, id) => {
+    const picked = splitKey(chosen[faceKey(kind, id)] ?? '');
+    return picked.kind === IMAGE_KINDS[kind] || (kind === 'characters' && picked.kind === 'leader') ? picked.name : '';
+  };
+  /** 站在战斗画面里的样子，指定过的先用。 */
+  const looksOf = (kind, id) => [...new Set([pickedName(kind, id), ...namesOf(kind, id)].filter(Boolean))];
 
   /** 主角的图是另一种；Boss 的立绘很少进缓存，用副本列表里的那张。 */
   function standIn(kind, id, names, sizes) {
@@ -48,10 +60,20 @@ export function createFaces({ index, chosen, own = null, library = null, bosses 
   }
 
   return {
-    /** 动画文件的名字里有编号，主角的要看实战里用的是哪个。 @returns {import('../motion/files.js').Clues} */
-    clues(kind, id) {
-      const { motion, hit, weapon } = (kind !== 'bosses' && seen.get(faceKey(kind, id))) || {};
-      return { images: namesOf(kind, id), motion, hit, weapon };
+    /**
+     * 动画文件的名字里有编号，主角的要看实战里用的是哪个。
+     * @param {keyof typeof IMAGE_KINDS} kind @param {string} id
+     * @param {string} [weapon] 主角现在拿着哪把武器，没写就是见到的时候拿的
+     * @returns {import('../motion/files.js').Clues}
+     */
+    clues(kind, id, weapon) {
+      const met = (kind !== 'bosses' && seen.get(faceKey(kind, id))) || {};
+      // 换了一张立绘，实战里见过的就不是这个样子的了。
+      const picked = pickedName(kind, id);
+      const isOther = picked !== '' && !met.motion?.includes(picked.split('_')[0]);
+      const only = (name) => (name && !isOther ? [name] : []);
+      const clues = { images: looksOf(kind, id), looks: only(met.motion), hits: only(met.hit), weapon: weapon || met.weapon };
+      return kind === 'characters' && catalog ? catalog.complete(clues) : clues;
     },
     /** @param {keyof typeof IMAGE_KINDS} kind @param {string} id @param {string[]} [sizes] 先找这几种尺寸 */
     of(kind, id, sizes = []) {
@@ -64,7 +86,7 @@ export function createFaces({ index, chosen, own = null, library = null, bosses 
     },
     /** 角色的立绘，可能有好几张。 @param {string} id @returns {string[]} */
     standing(id) {
-      const names = namesOf('characters', id);
+      const names = looksOf('characters', id);
       const large = LARGE.map((size) => index.find(IMAGE_KINDS.characters, names, [size])).filter((key, i) => key && splitKey(key).size === LARGE[i]);
       return [index.find('body', names), ...large].filter(Boolean);
     },

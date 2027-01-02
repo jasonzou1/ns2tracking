@@ -4,6 +4,7 @@
  */
 import { editsFor, composeSetups } from '../core/damage/setup.js';
 import { strongAgainst } from '../core/elements.js';
+import { openCatalog } from '../core/motion/catalog.js';
 import { currentParty, listParties } from '../core/pages/current.js';
 import { encounters, latestBoss } from '../core/pages/encounters.js';
 import { LEADER } from '../core/party.js';
@@ -128,6 +129,7 @@ export async function openPractice(onChange) {
         library: app.library,
         bosses: seen.bosses,
         statusIcons,
+        catalog: openCatalog(),
         written: (kind, id) => (kind === 'bosses' ? app.foes.find((boss) => boss.id === id) : app.catalog.find(kind, id)),
       }),
     packs: () => packs,

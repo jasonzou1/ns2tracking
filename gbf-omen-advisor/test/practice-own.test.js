@@ -223,14 +223,29 @@ describe('练习场：把自己的东西搬进来', () => {
   it('找动画要用的：编号，还有实战里写着的文件名、主角的主手武器', () => {
     const items = { characters: [{ id: 'own:1', images: ['310601_sw_1_01'], icons: [], motion: 'kks_sw_1_01', hit: 'phit_sw_0001', weapon: '1040990001' }] };
     const faces = createFaces({ index: createImageIndex([]), chosen: {}, own: items, bosses: { wilnas: { images: ['7300001'] } } });
-    assert.deepEqual(faces.clues('characters', 'own:1'), { images: ['310601_sw_1_01'], motion: 'kks_sw_1_01', hit: 'phit_sw_0001', weapon: '1040990001' });
-    assert.deepEqual(faces.clues('bosses', 'wilnas').images, ['7300001']);
+    assert.deepEqual(faces.clues('characters', 'own:1'), { images: ['310601_sw_1_01'], looks: ['kks_sw_1_01'], hits: ['phit_sw_0001'], weapon: '1040990001' });
+    assert.equal(faces.clues('characters', 'own:1', '1040990002').weapon, '1040990002', '编队里换了主手武器');
+    assert.deepEqual(faces.clues('bosses', 'wilnas').images, ['7300001', '7300553'], '打过的用见到的，再后面是同名的敌人');
+    assert.deepEqual(faces.clues('bosses', 'fediel').images, ['7300653'], '没打过的');
+  });
+
+  it('自己指定了别的立绘，动画也跟着换；用自己的图片文件就不换', () => {
+    const items = { characters: [{ id: 'own:1', images: ['3040111000_02'], icons: [], motion: 'npc_3040111000_02', hit: 'phit_3040111000' }] };
+    const cluesOf = (picture) => createFaces({ index: createImageIndex([]), chosen: { [faceKey('characters', 'own:1')]: picture }, own: items }).clues('characters', 'own:1');
+    const { images, looks, hits } = cluesOf('npc/raid_normal/3710001000_01');
+    assert.deepEqual([images, looks, hits], [['3710001000_01', '3040111000_02'], [], []]);
+    assert.deepEqual(cluesOf('npc/s/3040111000_01').looks, ['npc_3040111000_02'], '还是同一个人的，实战里见过的照样算数');
+    assert.deepEqual(cluesOf('custom//mine').images, ['3040111000_02']);
   });
 
   it('资料库里写着游戏编号的，不用见过也能找到图片', () => {
     const numbered = createLibrary({ ...ENTRIES, characters: [{ ...ENTRIES.characters[0], gameId: '3040111000' }] });
     const faces = createFaces({ index: createImageIndex(['npc/m/3040111000_01']), chosen: {}, library: numbered });
     assert.equal(faces.of('characters', 'lib:Gabriel_(Grand)'), 'npc/m/3040111000_01');
+    const catalog = { artsOf: (id) => [`${id}_01`, `${id}_02`], complete: (clues) => clues };
+    const latest = createFaces({ index: createImageIndex(['npc/m/3040111000_01', 'npc/m/3040111000_02']), chosen: {}, library: numbered, catalog });
+    assert.equal(latest.of('characters', 'lib:Gabriel_(Grand)'), 'npc/m/3040111000_02', '知道有几张立绘时用最新的');
+    assert.deepEqual(latest.clues('characters', 'lib:Gabriel_(Grand)').images, ['3040111000_02']);
   });
 });
 

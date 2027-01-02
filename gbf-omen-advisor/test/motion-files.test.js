@@ -38,9 +38,9 @@ describe('谁用哪个动画文件', () => {
   });
 
   it('实战里写着用哪个就用哪个；主角只能这样知道', () => {
-    assert.equal(files.character({ images: ['3040000000_02'], motion: 'npc_3040000000_01' })[0], 'npc_3040000000_01');
-    assert.deepEqual(files.character({ images: ['310601_sw_1_01'], motion: 'kks_sw_1_01' }), ['kks_sw_1_01']);
-    assert.deepEqual(files.character({ images: ['310601_sw_1_01'], motion: 'kks_sw_0_01' }), [], '没导入的不算');
+    assert.equal(files.character({ images: ['3040000000_02'], looks: ['npc_3040000000_01'] })[0], 'npc_3040000000_01');
+    assert.deepEqual(files.character({ images: ['310601_sw_1_01'], looks: ['kks_kn_1_01', 'kks_sw_1_01'] }), ['kks_sw_1_01']);
+    assert.deepEqual(files.character({ images: ['310601_sw_1_01'], looks: ['kks_sw_0_01'] }), [], '没导入的不算');
   });
 
   it('普攻特效没写第几张的是最开始那张的', () => {
@@ -52,19 +52,21 @@ describe('谁用哪个动画文件', () => {
   it('敌人和普攻打中时的特效', () => {
     assert.deepEqual(files.boss({ images: ['7300000'] }), ['enemy_7300000']);
     assert.deepEqual(files.hit({ images: ['7300000'] }), ['ehit_7300000']);
-    assert.deepEqual(files.hit({ images: ['3040000000_01'], hit: 'phit_sw_0001' }), ['phit_sw_0001', 'phit_3040000000_02']);
+    assert.deepEqual(files.hit({ images: ['3040000000_01'], hits: ['phit_sw_0001'] }), ['phit_sw_0001', 'phit_3040000000_02']);
   });
 
   it('奥义：盖满画面的先用；主角的看主手武器和性别', () => {
     assert.deepEqual(files.charge({ images: ['3040000000_02'] }), ['nsp_3040000000_02_s2', 'nsp_3040000000_02', 'nsp_3040000000_02_s2_b', 'nsp_3040000000_03_s3']);
-    assert.deepEqual(files.charge({ images: ['310601_sw_1_01'], motion: 'kks_sw_1_01', weapon: '1040000000' }).slice(0, 2), ['sp_1040000000_1_s2', 'sp_1040000000_1']);
-    assert.deepEqual(files.charge({ images: ['310601_sw_1_01'], motion: 'kks_sw_1_01' }), []);
+    assert.deepEqual(files.charge({ images: ['310601_sw_1_01'], looks: ['kks_sw_1_01'], weapon: '1040000000' }).slice(0, 2), ['sp_1040000000_1_s2', 'sp_1040000000_1']);
+    assert.deepEqual(files.charge({ images: ['310601_sw_1_01'], looks: ['kks_sw_1_01'] }), []);
+    assert.equal(files.charge({ images: ['3040000000_02'], charges: ['nsp_3040999000_01', 'nsp_3040000000_03_s3'] })[0], 'nsp_3040000000_03_s3', '知道是借别人的就用那个，没导入的不算');
   });
 
   it('技能、特殊技按第几个对上', () => {
     const images = ['3040000000_02'];
     assert.deepEqual([0, 1, 2].map((number) => files.skill({ images }, number)), [['ab_3040000000_01'], [], ['ab_all_3040000000_03']], '每一下一个文件的那种不用');
     assert.deepEqual([0, 1, 2].map((number) => files.special({ images: ['7300000'] }, number)), [['esp_7300000_01'], ['esp_7300000_02_all'], []]);
+    assert.deepEqual(files.specials({ images: ['7300000'] }).sort(), ['esp_7300000_01', 'esp_7300000_02_all']);
   });
 
   it('召唤先放一段，再放打中的那段', () => {
