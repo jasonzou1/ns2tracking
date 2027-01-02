@@ -51,7 +51,13 @@ export function openDownloads(app, onChange) {
   // 进度一直是同一组元素，显示在哪一页就放到哪一页。
   const bar = h('progress', { max: 1, value: 0, ariaLabel: '下载了多少' });
   const line = h('p', { className: 'note' });
-  const view = h('div', { className: 'download' }, bar, h('div', { className: 'controls' }, line, button('停下来', 'download-stop', () => running?.control.abort())));
+  const stop = button('停下来', 'download-stop', () => running?.control.abort());
+  const view = h('div', { className: 'download' }, bar, h('div', { className: 'controls' }, line, stop));
+  const showRunning = (isRunning, text) => {
+    bar.hidden = !isRunning;
+    stop.hidden = !isRunning;
+    line.textContent = text;
+  };
 
   const load = () =>
     pictures.library().then((opened) => {
@@ -87,12 +93,14 @@ export function openDownloads(app, onChange) {
       line.textContent = describeDownload(progress, { label, elapsed: now - startedAt, expected });
     };
     bar.value = 0;
-    line.textContent = `正在下载${label}……`;
+    showRunning(true, `正在下载${label}……`);
     onChange();
     const result = await pictures.download(left, { signal: control.signal, onProgress });
     running = null;
     isElsewhere = result === null;
     ending = describeEnd(result);
+    // 玩家正在打字的话要等一下才重新显示，不能让进度停在那里。
+    showRunning(false, ending);
     onChange();
   }
 

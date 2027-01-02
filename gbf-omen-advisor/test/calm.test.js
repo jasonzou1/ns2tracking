@@ -66,6 +66,22 @@ describe('重新显示', () => {
     assert.equal(shown.count, 1);
   });
 
+  it('没有收到松手的，鼠标再动的时候没按着就算松手了', async () => {
+    const shown = counter();
+    const move = (buttons) => page.dispatchEvent(Object.assign(new Event('pointermove'), { buttons }));
+    fire('pointerdown');
+    shown.request();
+    move(1);
+    await pause();
+    assert.equal(shown.count, 0);
+    move(0);
+    await pause();
+    assert.equal(shown.count, 1);
+    move(0);
+    await pause();
+    assert.equal(shown.count, 1);
+  });
+
   it('正在打字的时候等到离开输入框', async () => {
     const shown = counter();
     field = {};
