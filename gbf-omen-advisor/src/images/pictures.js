@@ -108,7 +108,7 @@ export async function openPictures(onChange = () => {}) {
      * @param {(progress: import('../core/cache/read-cache.js').Progress & {saved: number, savedMotions: number}) => void} onProgress
      */
     async importFrom(files, onProgress) {
-      let progress = { seen: 0, found: 0, motions: 0, broken: 0, packed: [] };
+      let progress = { seen: 0, found: 0, motions: 0, broken: 0 };
       let [saved, savedMotions, reported] = [0, 0, 0];
       const report = () => onProgress({ ...progress, saved, savedMotions });
       let batch = [];

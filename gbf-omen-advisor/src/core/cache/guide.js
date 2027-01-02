@@ -73,9 +73,9 @@ export const describeProgress = (progress) => `看过 ${progress.seen} 项，找
  * @returns {{text: string, isLocked: boolean}} isLocked 是文件多半正被浏览器占用，要先复制一份
  */
 export function describeResult(progress) {
-  const { seen, found, motions, saved, savedMotions, broken, packed } = progress;
+  const { seen, found, motions, saved, savedMotions, broken } = progress;
   const isLocked = broken > found + motions;
-  const missed = [broken > 0 && `，${broken} 处读不出来`, packed.length > 0 && `，有的动画用 ${packed.join('、')} 压缩，还解不开`].filter(Boolean).join('');
+  const missed = broken > 0 ? `，${broken} 处读不出来` : '';
   if (isLocked) return { isLocked, text: `找到 ${countsOf(progress)}${missed}。文件可能正被浏览器占用，照下面说的先复制一份再选。` };
   if (seen === 0) return { isLocked, text: '这个文件夹里没有浏览器的缓存，也没有图片，看看是不是选错了。' };
   if (found + motions === 0) return { isLocked, text: `看过 ${seen} 项，没有游戏的图${missed}。可能是别的浏览器用户的文件夹，或者还没在游戏里看过。` };

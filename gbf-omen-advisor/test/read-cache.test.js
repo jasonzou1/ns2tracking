@@ -12,6 +12,9 @@ import { motionOf } from '../src/core/cache/motion-key.js';
 import { findGameFiles } from '../src/core/cache/read-cache.js';
 import { createRandom } from '../src/core/damage/simulate.js';
 
+/** 下面「动画的脚本」那一份，事先压好，旧的 Node 没有 Zstandard。 */
+const ZSTD_SCRIPT = 'KLUv/SBgRQIAkgMNEbA9f0uOd4SMyZmVtPBMPhwPxF8B15IMfsnANq7wM6jXb52U+iv2V6LOUda3BWsPC4snBAYASRVAVV7OBljc1RTAGsoT';
+
 const { expected, caches } = JSON.parse(gunzipSync(readFileSync(new URL('cache-samples.json.gz', import.meta.url))));
 const toFiles = (cache) => Object.entries(cache).map(([path, content]) => ({ path, blob: new Blob([Buffer.from(content, 'base64')]) }));
 
@@ -125,20 +128,19 @@ describe('告诉玩家去哪里找缓存', () => {
   });
 
   it('导入的结果：说清楚找到几张，不行时说可能的原因', () => {
-    const textOf = (progress) => describeResult({ seen: 0, found: 0, motions: 0, saved: 0, savedMotions: 0, broken: 0, packed: [], ...progress }).text;
+    const textOf = (progress) => describeResult({ seen: 0, found: 0, motions: 0, saved: 0, savedMotions: 0, broken: 0, ...progress }).text;
     assert.equal(describeProgress({ seen: 120, found: 8, motions: 0 }), '看过 120 项，找到 8 张图……');
     assert.equal(describeProgress({ seen: 120, found: 8, motions: 3 }), '看过 120 项，找到 8 张图、3 个动画……');
     assert.equal(textOf({ seen: 900, found: 60, saved: 50 }), '导入好了：找到 60 张图，新存了 50 张图。');
     assert.equal(textOf({ seen: 900, found: 60, motions: 9, savedMotions: 9 }), '导入好了：找到 60 张图、9 个动画，新存了 0 张图、9 个动画。');
     assert.match(textOf({ seen: 900, found: 60, saved: 50, broken: 2 }), /新存了 50 张图，2 处读不出来/);
-    assert.match(textOf({ seen: 900, found: 60, saved: 50, packed: ['Brotli'] }), /有的动画用 Brotli 压缩，还解不开/);
     assert.match(textOf({ seen: 900, found: 60 }), /以前导入过/);
     assert.match(textOf({ seen: 900 }), /没有游戏的图/);
     assert.match(textOf({}), /没有浏览器的缓存/);
   });
 
   it('读不出来的比找到的还多，多半是文件被占用', () => {
-    const isLocked = (found, broken, motions = 0) => describeResult({ seen: 900, found, motions, saved: found, savedMotions: motions, broken, packed: [] }).isLocked;
+    const isLocked = (found, broken, motions = 0) => describeResult({ seen: 900, found, motions, saved: found, savedMotions: motions, broken }).isLocked;
     assert.deepEqual([isLocked(0, 3), isLocked(60, 3), isLocked(0, 0), isLocked(0, 3, 5)], [true, false, false, false]);
   });
 });
@@ -156,7 +158,7 @@ describe('读 Chrome 的缓存', () => {
       let progress;
       assert.deepEqual(await collect(toFiles(cache), (now) => (progress = now)), wanted);
       assert.equal(wanted.length, 5);
-      assert.deepEqual(progress, { seen: Object.keys(expected).length + 2, found: 5, motions: 0, broken: 0, packed: [] }, '多看的两项是游戏页面和它的图标');
+      assert.deepEqual(progress, { seen: Object.keys(expected).length + 2, found: 5, motions: 0, broken: 0 }, '多看的两项是游戏页面和它的图标');
     });
   }
 
@@ -176,7 +178,8 @@ describe('读 Chrome 的缓存', () => {
       'cjs/npc_3040036000_03.js': '<!DOCTYPE html><title>404</title>',
       'cjs/npc_3040036000_04.js': gzipSync(script).subarray(0, 30),
       'cjs/npc_3040037000_01.js': brotliCompressSync(script),
-      'cjs/npc_3040037000_02.js': Buffer.from('28b52ffd0458', 'hex'),
+      'cjs/npc_3040037000_02.js': Buffer.from(ZSTD_SCRIPT, 'base64'),
+      'cjs/npc_3040037000_04.js': Buffer.from('28b52ffd0458', 'hex'),
       'cjs/npc_3040037000_03.js': '',
       'cjs/npc_3040036000_01.png': Buffer.from(wanted[0].content, 'base64'),
     };
@@ -187,8 +190,9 @@ describe('读 Chrome 的缓存', () => {
       (now) => (progress = now),
     ))
       found.push(motion ? [motion.name, source === script] : image.key);
-    assert.deepEqual(found, [['npc_3040036000_01', true], ['npc_3040036000_02', true], 'atlas//npc_3040036000_01']);
-    assert.deepEqual(progress, { seen: 8, found: 1, motions: 2, broken: 1, packed: ['Brotli', 'Zstandard'] });
+    const same = (name) => [name, true];
+    assert.deepEqual(found, [...['npc_3040036000_01', 'npc_3040036000_02', 'npc_3040037000_01', 'npc_3040037000_02'].map(same), 'atlas//npc_3040036000_01']);
+    assert.deepEqual(progress, { seen: 9, found: 1, motions: 4, broken: 2 });
   });
 
   it('文件残缺时跳过读不了的部分，不会出错', async () => {

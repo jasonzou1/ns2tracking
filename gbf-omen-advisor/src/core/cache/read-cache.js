@@ -10,7 +10,7 @@ import { imageKeyOf, imageTypeOf } from './image-key.js';
 import { motionOf } from './motion-key.js';
 import { readSimpleCache, SIMPLE_FILE } from './simple-cache.js';
 import { readSqlCache, SQL_FILE } from './sql-cache.js';
-import { Packed, unpackText } from './unpack.js';
+import { unpackText } from './unpack.js';
 
 /**
  * @typedef {object} CacheEntry
@@ -32,7 +32,6 @@ import { Packed, unpackText } from './unpack.js';
  * @property {number} found   找到几张图
  * @property {number} motions 找到几个动画
  * @property {number} broken  几处读不出来
- * @property {string[]} packed 有的动画用这几种方式压缩，还解不开
  */
 
 /** 普通的文件，路径就当作地址。 */
@@ -85,15 +84,12 @@ async function loadScript(body) {
  */
 export async function* findGameFiles(files, onProgress = () => {}) {
   const progress = { seen: 0, found: 0, motions: 0, broken: 0 };
-  /** @type {Set<string>} */
-  const packed = new Set();
   /** 缓存文件随时可能被浏览器改写，读坏一处不影响其他的。 */
   const attempt = async (read) => {
     try {
       return await read();
-    } catch (error) {
-      if (error instanceof Packed) packed.add(error.format);
-      else progress.broken += 1;
+    } catch {
+      progress.broken += 1;
       return null;
     }
   };
@@ -113,7 +109,7 @@ export async function* findGameFiles(files, onProgress = () => {}) {
         progress.found += 1;
         yield { image, blob };
       }
-      onProgress({ ...progress, packed: [...packed] });
+      onProgress({ ...progress });
     }
   }
 }
