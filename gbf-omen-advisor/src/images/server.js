@@ -1,13 +1,44 @@
 /**
- * 缺的图向游戏的图片服务器要。整个插件只有这里会联网：开关默认关着，清单的安全策略也只放行这一个地址。
+ * 游戏的文件服务器：放图片和动画的地方，和发战斗数据的不是同一个。整个插件只有这里会联网，
+ * 清单的安全策略也只放行这一个地址。两种用法，都要玩家自己打开：
  *
- * 就是普通的 <img>，看得到，但是浏览器不让读里面的内容，所以不会存进图片库，由浏览器照平常的规矩缓存。
+ * - 看到哪张要哪张：就是普通的 <img>，看得到，但是浏览器不让读里面的内容，所以存不进图片库。
+ * - 下载到本地缓存库：要先在浏览器的弹窗里允许，才读得到内容。
+ *
+ * 只要地址里写明的那一个文件，不带账号，也不假装是游戏发的。
  */
 import { pathOf } from '../core/cache/image-key.js';
 
-const ADDRESS = 'https://prd-game-a-granbluefantasy.akamaized.net/assets/img/sp';
+const HOST = 'https://prd-game-a-granbluefantasy.akamaized.net';
+const PICTURES = `${HOST}/assets/img/sp`;
+const SCRIPTS = `${HOST}/assets/js/cjs`;
+/** 浏览器弹窗里问的就是这一个。 */
+const PERMISSION = { origins: [`${HOST}/*`] };
 /** 没有的图往往好几张一起发现，等一下再重新显示。 */
 const SETTLE_MS = 200;
+
+/* ---------- 下载 ---------- */
+
+/** 允许过下载没有。 @returns {Promise<boolean>} */
+export const isAllowed = () => chrome.permissions.contains(PERMISSION);
+/** 请浏览器问玩家，只能在点了按钮的时候叫。已经允许过的不会再问。 @returns {Promise<boolean>} */
+export const askPermission = () => chrome.permissions.request(PERMISSION);
+
+/**
+ * 不留在浏览器自己的缓存里：那里地方有限，会把游戏的挤掉。
+ * @param {string} address @param {AbortSignal} signal
+ * @returns {Promise<{status: number, bytes: ArrayBuffer|null}>} 连不上时抛出错误
+ */
+async function download(address, signal) {
+  const response = await fetch(address, { signal, cache: 'no-store', credentials: 'omit', redirect: 'error' });
+  return { status: response.status, bytes: response.ok ? await response.arrayBuffer() : null };
+}
+/** @param {string} path 在图片文件夹里的位置 @param {AbortSignal} signal */
+export const downloadPicture = (path, signal) => download(`${PICTURES}/${path}`, signal);
+/** @param {string} name 动画的名字 @param {AbortSignal} signal */
+export const downloadMotion = (name, signal) => download(`${SCRIPTS}/${name}.js`, signal);
+
+/* ---------- 看到哪张要哪张 ---------- */
 
 /** @param {() => void} onChange 开关动过，或者有的图要不到，要换一张 */
 export async function openServer(onChange) {
@@ -29,7 +60,7 @@ export async function openServer(onChange) {
   /** 开关关着、不是服务器上的图、要过没有的，都是 null。 @param {string} key */
   const addressOf = (key) => {
     const path = isOn && !missing.has(key) && pathOf(key);
-    return path ? `${ADDRESS}/${path}` : null;
+    return path ? `${PICTURES}/${path}` : null;
   };
 
   return {

@@ -3,7 +3,7 @@
  */
 
 /** 硬盘或者浏览器给的空间用完了。 @param {any} error */
-const isFull = (error) => error?.name === 'QuotaExceededError';
+export const isFull = (error) => error?.name === 'QuotaExceededError';
 
 /**
  * 存一批东西。整批存不进去时一个一个来，只丢掉有问题的那几个。

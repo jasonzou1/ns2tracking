@@ -8,6 +8,8 @@ import { BORROWED, JOBS, LEADERS, NUMBERED, SHARED } from '../../data/game/motio
 import { createFiles } from './files.js';
 
 const NONE = '-';
+/** 召唤的两段：先放召唤石自己的，再放打中敌人的。 */
+const [CALL, HIT] = [/_attack$/, '_damage'];
 /** 武器编号的第五个数字是种类。 */
 const WEAPON_KINDS = ['sw', 'kn', 'sp', 'ax', 'wa', 'gu', 'me', 'bw', 'mc', 'kt'];
 /** 主角的图：职业、武器、性别、配色。 */
@@ -33,13 +35,20 @@ function* numbered() {
 }
 
 function build() {
-  const names = new Set(linesOf(SHARED).flat());
+  const shared = linesOf(SHARED).flat();
+  const names = new Set(shared);
   /** 种类 → 有哪些编号 @type {Map<string, string[]>} */
   const ids = new Map();
+  /** 编号 → 它的全部动画 @type {Map<string, string[]>} */
+  const byId = new Map();
+  const pushTo = (map, key, ...values) => (map.has(key) ? map.get(key).push(...values) : map.set(key, values));
   for (const { id, kind, rests } of numbered()) {
-    if (!ids.has(kind)) ids.set(kind, []);
-    ids.get(kind).push(id);
-    for (const rest of rests) names.add(rest === NONE ? `${kind}_${id}` : `${kind}_${id}_${rest}`);
+    const own = rests.map((rest) => (rest === NONE ? `${kind}_${id}` : `${kind}_${id}_${rest}`));
+    // 召唤分两段，表里只写了前一段。
+    if (kind === 'summon') own.push(...own.filter((name) => CALL.test(name)).map((name) => name.replace(CALL, HIT)));
+    pushTo(ids, kind, id);
+    pushTo(byId, id, ...own);
+    for (const name of own) names.add(name);
   }
   const leaders = linesOf(LEADERS).flatMap(([head, ...looks]) => looks.map((look) => `${head}_${look}`));
   for (const name of leaders) names.add(name);
@@ -70,7 +79,7 @@ function build() {
   function dress(clues) {
     const { images, looks = [], hits = [] } = clues;
     // 有几套皮肤用的是另一套的动画。
-    const [, , elsewhere] = images.map((image) => borrowed.get(`npc_${/^\d+/.exec(image)}_01`)).find((row) => row?.[2]) ?? [];
+    const [, , elsewhere] = images.map((image) => borrowed.get(`npc_${/\d+/.exec(image)}_01`)).find((row) => row?.[2]) ?? [];
     const look = files.character({ images, looks })[0] ?? elsewhere;
     const [hit, charge] = borrowed.get(look) ?? [];
     return { ...clues, looks: look ? unique([...looks, look]) : looks, hits: hit ? unique([...hits, hit]) : hits, charges: charge ? [charge] : [] };
@@ -82,6 +91,12 @@ function build() {
     files,
     /** @param {string} kind 动画的种类，例如 `npc` @returns {string[]} 编号，旧的在前 */
     idsOf: (kind) => ids.get(kind) ?? [],
+    /** 一个编号的全部动画。 @param {string} id @returns {string[]} */
+    motionsOf: (id) => byId.get(id) ?? [],
+    /** 主角的动画。 */
+    leaders,
+    /** 几个人共用的普攻特效和奥义。 */
+    shared,
     /** 一个角色有哪几张立绘，旧的在前：`3040036000_01`、`3040036000_02`…… @param {string} id */
     artsOf: (id) => unique(files.character({ images: [id] }).map((name) => /^npc_(\d+_\d\d)/.exec(name)?.[1]).filter(Boolean)).sort(),
     /**

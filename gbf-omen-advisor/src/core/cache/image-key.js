@@ -37,6 +37,8 @@ const ITEM = { kind: 'item', label: '道具', folder: ['assets', 'item'], type: 
 const RAID_SIZE = 'qm';
 /** 动作图放在哪个文件夹。别的网站也会放，那时靠名字认。 */
 const MOTIONS = 'cjs';
+/** 动作图里整片的背景是 jpg，别的都是 png。 */
+const BACKDROP = /_bg\d*$/;
 /** 动作图的名字（动画脚本里写的）→ 图片的键。敌人的另算一种。 @param {string} name */
 export const sheetKey = (name) => KINDS.filter(({ folder }) => folder === MOTIONS).map(({ kind, prefix = '' }) => name.startsWith(prefix) && `${kind}//${name.slice(prefix.length)}`).find(Boolean);
 /** 种类 → 中文名。 @type {Record<string, string>} */
@@ -115,7 +117,8 @@ export function pathOf(key) {
   const found = KINDS.find((each) => each.kind === kind);
   if (!found) return null;
   const { folder, type, prefix = '' } = found;
-  return [folder, size, `${prefix}${name}.${size === RAID_SIZE ? 'png' : type}`].filter(Boolean).join('/');
+  const actual = size === RAID_SIZE ? 'png' : folder === MOTIONS && BACKDROP.test(name) ? 'jpg' : type;
+  return [folder, size, `${prefix}${name}.${actual}`].filter(Boolean).join('/');
 }
 
 const SIGNATURES = [

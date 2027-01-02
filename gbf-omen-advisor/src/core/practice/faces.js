@@ -52,6 +52,10 @@ export function createFaces({ index, chosen, own = null, library = null, bosses 
   /** 站在战斗画面里的样子，指定过的先用。 */
   const looksOf = (kind, id) => [...new Set([pickedName(kind, id), ...namesOf(kind, id)].filter(Boolean))];
 
+  /** 技能图标、背景的编号，不知道是空的。 */
+  const iconOf = (id, skill) => written('characters', id)?.skills?.[skill]?.image ?? seen.get(faceKey('characters', id))?.icons[skill] ?? '';
+  const backgroundOf = (boss) => bosses[boss]?.background ?? '';
+
   /** 主角的图是另一种；Boss 的立绘很少进缓存，用副本列表里的那张。 */
   function standIn(kind, id, names, sizes) {
     if (kind === 'characters') return index.find('leader', names, sizes);
@@ -90,9 +94,10 @@ export function createFaces({ index, chosen, own = null, library = null, bosses 
       const large = LARGE.map((size) => index.find(IMAGE_KINDS.characters, names, [size])).filter((key, i) => key && splitKey(key).size === LARGE[i]);
       return [index.find('body', names), ...large].filter(Boolean);
     },
+    iconOf,
     /** 技能图标。 @param {string} id 角色 @param {number} skill 第几个技能 */
     skill(id, skill) {
-      const icon = written('characters', id)?.skills?.[skill]?.image ?? seen.get(faceKey('characters', id))?.icons[skill];
+      const icon = iconOf(id, skill);
       return icon ? index.find('ability', [icon]) : null;
     },
     /** 状态图标。 @param {string} status @param {string} [element] */
@@ -103,9 +108,12 @@ export function createFaces({ index, chosen, own = null, library = null, bosses 
       }
       return null;
     },
+    /** 全部认得的状态图标，同一种状态的几个编号放在一起。 @returns {string[][]} */
+    statusNames: () => [...statusIcons.values()],
+    backgroundOf,
     /** 打这个 Boss 时的背景。 */
     background(boss) {
-      const name = bosses[boss]?.background;
+      const name = backgroundOf(boss);
       return name ? index.exact('background', name) : null;
     },
   };

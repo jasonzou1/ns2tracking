@@ -1,9 +1,9 @@
 /**
- * 存在本机的大件：导入的图片、战斗动画和资料包。加起来可能有几百 MB，放不进 chrome.storage，所以用 IndexedDB。
+ * 存在本机的大件：图片、战斗动画和资料包。加起来可能有几 GB，放不进 chrome.storage，所以用 IndexedDB。
  */
 const VERSION = 1;
 /** 库 → 里面的表。后来加的另开一个库，以前的不用跟着改。 */
-const DATABASES = { 'gbf-practice': ['images', 'packs'], 'gbf-motions': ['motions'] };
+const DATABASES = { 'gbf-practice': ['images', 'packs'], 'gbf-motions': ['motions'], 'gbf-library': ['sheets', 'absent'] };
 
 const settled = (request) =>
   new Promise((resolve, reject) => {
@@ -27,6 +27,12 @@ function tableOf(db, name) {
   return {
     keys: () => read((table) => table.getAllKeys()),
     values: () => read((table) => table.getAll()),
+    /** 全部，键和值一对一对的。 @returns {Promise<[string, any][]>} */
+    async entries() {
+      const table = db.transaction(name).objectStore(name);
+      const [keys, values] = await Promise.all([settled(table.getAllKeys()), settled(table.getAll())]);
+      return keys.map((key, i) => [key, values[i]]);
+    },
     /** 没有时是 undefined。 @param {string} key */
     get: (key) => read((table) => table.get(key)),
     /** @param {[string, any][]} entries */
@@ -46,7 +52,9 @@ async function openTables([name, tables]) {
 
 let opened = null;
 
-/** @returns {Promise<Record<'images'|'packs'|'motions', ReturnType<typeof tableOf>>>} */
+/** @typedef {ReturnType<typeof tableOf>} Table */
+
+/** @returns {Promise<Record<'images'|'packs'|'motions'|'sheets'|'absent', Table>>} */
 export function openDatabase() {
   opened ??= Promise.all(Object.entries(DATABASES).map(openTables)).then((tables) => Object.fromEntries(tables.flat()));
   return opened;

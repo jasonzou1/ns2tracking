@@ -20,7 +20,8 @@
     "service_worker": "src/background/service-worker.js",
     "type": "module"
   },
-  "permissions": ["sidePanel", "storage"],
+  "permissions": ["sidePanel", "storage", "unlimitedStorage"],
+  "optional_host_permissions": ["https://prd-game-a-granbluefantasy.akamaized.net/*"],
   "content_scripts": [
     {
       "matches": ["*://game.granbluefantasy.jp/*", "*://gbf.game.mbga.jp/*"],
@@ -35,6 +36,6 @@
     }
   ],
   "content_security_policy": {
-    "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: https://prd-game-a-granbluefantasy.akamaized.net; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: https://prd-game-a-granbluefantasy.akamaized.net; connect-src https://prd-game-a-granbluefantasy.akamaized.net; object-src 'none'; base-uri 'none'; form-action 'none'"
   }
 }

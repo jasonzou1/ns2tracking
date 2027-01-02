@@ -14,12 +14,14 @@ import { libraryFoes, packFoe } from '../core/practice/foes.js';
 import { belongingsOf, dressLeader, importNotes, teamFrom } from '../core/practice/own.js';
 import { readPack } from '../core/practice/pack.js';
 import { completePractice, completeTeam } from '../core/practice/settings.js';
+import { createSetup } from '../core/practice/setup.js';
 import { statusIconsIn } from '../core/practice/status-icons.js';
 import { tuneFoe } from '../core/practice/tune.js';
 import { SAMPLE_LEADER, SAMPLE_PACK, sampleTeam } from '../data/practice-samples.js';
 import { openDatabase } from '../images/database.js';
 import { openPictures } from '../images/pictures.js';
 import { knownFrom, openStore } from '../panel/calculator/store.js';
+import { openDownloads } from './downloads.js';
 
 const SAMPLES = readPack(SAMPLE_PACK).pack;
 /** 敌人没有属性时，示例队伍用这种。 */
@@ -156,6 +158,12 @@ export async function openPractice(onChange) {
       change(team);
       app.useTeam(team);
     },
+    /** 用现在的编队打现在选的 Boss，就是战斗引擎要的样子。 */
+    setup() {
+      const team = app.team();
+      const { statuses, ...catalog } = app.catalog.forTeam(team);
+      return createSetup({ team, catalog, statuses, foes: [app.foe().foe], options: settings.options });
+    },
     save: () => chrome.storage.local.set({ practice: settings }),
 
     /** @param {unknown} json @returns {Promise<string[]>} 有问题时说明哪里不对，没问题是空的 */
@@ -174,5 +182,7 @@ export async function openPractice(onChange) {
       refresh();
     },
   };
+  /** 本地缓存库的下载。 */
+  app.downloads = openDownloads(app, onChange);
   return app;
 }
