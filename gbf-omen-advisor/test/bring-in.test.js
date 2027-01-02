@@ -11,7 +11,7 @@ import { belongingsOf, dressLeader, TYPICAL_LEADER } from '../src/core/practice/
 import { readPack } from '../src/core/practice/pack.js';
 import { describeMeasures } from '../src/core/practice/preview.js';
 import { completeTeam } from '../src/core/practice/settings.js';
-import { composeTeam, SUPPORT } from '../src/core/practice/setup.js';
+import { composeTeam, SUPPORT, swapSlots } from '../src/core/practice/setup.js';
 import { SAMPLE_LEADER, SAMPLE_PACK } from '../src/data/practice-samples.js';
 import { openLibrary } from '../src/panel/library.js';
 import { deckResponse } from './fixtures.js';
@@ -228,6 +228,20 @@ describe('战斗里看到的 HP', () => {
     assert.equal(forgetSeen(before, before).typed, typed);
     assert.deepEqual(forgetSeen(before, { ...before, members: [null] }).typed, typed);
     assert.deepEqual(forgetSeen(before, { ...before, weapons: [null] }).typed, { 2: { attack: 50_000 }, 3: { hp: 9_999 } });
+  });
+
+  it('两个人互换，填过的数值跟着人走，没填过的不留空位', () => {
+    const swap = (list, from, to) => {
+      const copy = structuredClone({ ...team, typed: { ...team.typed, 3: { hp: 9_999 } } });
+      swapSlots(copy, list, from, to);
+      return forgetSeen(team, copy);
+    };
+    const [leader, michael, ...others] = team.members;
+    assert.deepEqual(swap('members', 1, 4).members, [leader, others[2], others[0], others[1], michael, others[3]]);
+    assert.deepEqual(swap('members', 1, 4).typed, { 3: { hp: 9_999 }, 4: { hp: 25_000, isSeenHp: true } });
+    assert.deepEqual(swap('members', 1, 3).typed, { 1: { hp: 9_999 }, 3: { hp: 25_000, isSeenHp: true } });
+    assert.deepEqual(swap('members', 2, 4).typed, { 1: { hp: 25_000, isSeenHp: true }, 3: { hp: 9_999 } });
+    assert.deepEqual([swap('weapons', 0, 1).weapons[0], swap('weapons', 0, 1).typed], [team.weapons[1], { 3: { hp: 9_999 } }], '换了主手，战斗里看到的 HP 不算数');
   });
 
   it('选的技能跟着编号走', () => assert.ok(optionsIn(team.weapons[0]).some((option) => option > 0)));

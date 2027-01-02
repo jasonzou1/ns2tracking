@@ -60,6 +60,17 @@ export const SUPPORT = 5;
 /** @type {Options} */
 export const DEFAULT_OPTIONS = { foeHpPercent: 100, startCharge: 0, othersDamage: 0, potions: { green: 3, blue: 1 }, turnSeconds: 20 };
 
+/* ---------- 改编队 ---------- */
+
+/** 两格互换，队员填过的数值跟着人走。直接改传进来的编队。 @param {Team} team @param {'members'|'weapons'|'summons'} list @param {number} from @param {number} to */
+export function swapSlots(team, list, from, to) {
+  const slots = team[list];
+  [slots[from], slots[to]] = [slots[to], slots[from]];
+  if (list !== 'members') return;
+  const { [from]: first, [to]: second, ...others } = team.typed;
+  team.typed = { ...others, ...(first && { [to]: first }), ...(second && { [from]: second }) };
+}
+
 /* ---------- 合在一起 ---------- */
 
 const total = (items, key) => items.reduce((sum, item) => sum + (item?.[key] ?? 0), 0);

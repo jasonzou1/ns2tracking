@@ -1,6 +1,7 @@
 /**
  * 编队页：左边是对手、队员、武器盘、召唤石和各种设定，右边挑东西放进选中的格子。
  */
+import { swapSlots } from '../../core/practice/setup.js';
 import { h, replaceContent } from '../../panel/dom.js';
 import { button } from '../../panel/pages/parts.js';
 import { createOffer } from '../offer.js';
@@ -53,12 +54,7 @@ export function openSetup(app, { start }) {
       const slots = app.team()[list];
       return ui.fits(list, to, slots[from]) && (slots[to] === null || ui.fits(list, from, slots[to]));
     },
-    swap: (list, from, to) =>
-      ui.edit((team) => {
-        const slots = team[list];
-        [slots[from], slots[to]] = [slots[to], slots[from]];
-        if (list === 'members') [team.typed[from], team.typed[to]] = [team.typed[to], team.typed[from]];
-      }),
+    swap: (list, from, to) => ui.edit((team) => swapSlots(team, list, from, to)),
     /** 放进选中的格子；原来是空的，就接着选下一个空格子，可以一路点下去。 */
     place(id) {
       const { list, index } = ui.slot;
