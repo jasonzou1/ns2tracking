@@ -103,7 +103,12 @@ export const battle = {
     if (!view || view.phase === 'waiting') return [others, hint, roomCard(data, ui), waiting('等待战斗数据', '进入战斗后这里会自动显示。已经在战斗里的话，刷新一下游戏页面。')];
     if (view.phase === 'error') return [others, errorCard(view)];
     const record = battles.find(({ raidId }) => raidId === state.raidId);
-    const parts = { ...renderAdvice(view, ui), data: [renderBuffs(view), ...(record ? renderData(data, record, ui) : [teamCard(data, ui)])] };
+    const [fight, ...details] = record ? renderData(data, record, ui) : [];
+    const advice = renderAdvice(view, ui);
+    // 三栏的时候队友放在建议下面：没有预兆的回合，那里空着一大片。
+    const team = teamCard(data, ui);
+    const isWide = ui.columns >= 3;
+    const parts = { ...advice, now: [...advice.now, isWide && team], data: [renderBuffs(view), fight, !isWide && team, ...details] };
     // 没有预兆的回合，最要紧的是后面的预兆要留什么，从上往下排时放在数据前面。
     const order = view.omens.length > 0 ? ['now', 'data', 'later'] : ['now', 'later', 'data'];
     return [topBar(view, data, ui.now), others, hint, h('div', { className: 'battle' }, order.map((part) => h('div', { className: `part-${part}` }, parts[part])))];

@@ -25,6 +25,9 @@ const factsOf = (record, { damage, elapsed, speed }) =>
     ['回合', String(record.turn)],
   ].filter(Boolean);
 
+/** 一排大数字里放不下这么多，这几样点开之后才有。 */
+const SMALL = new Set(['每分钟', '名次']);
+
 /** Boss 的图和名字。 */
 const bossName = (record) => named(gameImage(bossPicture({ image: record.image, questId: record.questId }), record.name), record.name);
 
@@ -36,12 +39,12 @@ function teamLine({ fighters }) {
 
 function battleCard(record, { now, set }) {
   const summary = summarizeBattle(record);
-  const tags = [formatMoment(record.at, now), RESULT_LABELS[record.result], record.isSolo && '单人'].filter(Boolean).join(' · ');
+  const tags = [formatMoment(record.at, now), RESULT_LABELS[record.result], record.isSolo && '单人', record.standing && `第 ${record.standing.place} 名`].filter(Boolean).join(' · ');
   return card(
     '',
     h('div', { className: 'title' }, h('h2', {}, bossName(record)), h('span', { className: 'muted age' }, tags)),
     teamLine(summary),
-    h('dl', { className: 'tiles' }, factsOf(record, summary).filter(([name]) => name !== '每分钟').map(([name, value]) => h('div', {}, h('dt', {}, name), h('dd', {}, value)))),
+    h('dl', { className: 'tiles' }, factsOf(record, summary).filter(([name]) => !SMALL.has(name)).map(([name, value]) => h('div', {}, h('dt', {}, name), h('dd', {}, value)))),
     controls(button('看每回合做了什么', `open:${record.raidId}`, () => set({ raidId: record.raidId }))),
   );
 }

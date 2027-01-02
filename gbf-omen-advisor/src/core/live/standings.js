@@ -1,6 +1,7 @@
 /**
  * 从听到的动静里算出来的：贡献排名、每个阶段是谁打的、照这个速度还要多久。
  */
+import { ELEMENTS, REAL_ELEMENTS } from '../elements.js';
 import { settle } from './live.js';
 
 /** 在三个 HP 相差很大的敌人身上量过：打 100 点伤害得 1 点贡献。上弱体、给强化也会得一点，所以反过来估伤害会偏高。 */
@@ -33,6 +34,14 @@ export function pickRows(rows) {
   const isShown = (i) => rows.length <= MAX_SHORT || i < MAX_TOP || (mine >= 0 && Math.abs(i - mine) <= 1);
   return { shown: rows.filter((_, i) => isShown(i)), rest: rows.filter((_, i) => !isShown(i)) };
 }
+
+/** 各种属性有几个人、一共占多少贡献，不知道属性的不算。 @param {Standing[]} rows @returns {{element: string, count: number, share: number}[]} */
+export const elementsOf = (rows) =>
+  REAL_ELEMENTS.map((key) => {
+    const { label } = ELEMENTS[key];
+    const people = rows.filter(({ element }) => element === label);
+    return { element: label, count: people.length, share: people.reduce((sum, { share }) => sum + (share ?? 0), 0) };
+  }).filter(({ count }) => count > 0);
 
 /** 多久没涨贡献了。还在涨的、没报过贡献所以说不准的是 null。 @param {import('./live.js').Live} live @param {import('./live.js').Member} member */
 export function idleOf({ openedAt, listed, isOver }, { points, movedAt, joinedAt }, now) {

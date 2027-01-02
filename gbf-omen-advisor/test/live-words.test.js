@@ -38,10 +38,17 @@ describe('一条动静', () => {
     assert.equal(describeDrop([50.29, 50.25]), '50.29% → 50.25%');
   });
 
+  it('只有一行的地方，写了贡献就不写 HP', () => {
+    const raid = createRaid();
+    raid.push(1, { ...bossNews(percent(77)), ...mvp({ 甲: 1000 }) });
+    const { feed } = raid.push(2, { ...bossNews(percent(75)), ...mvp({ 甲: 1500 }) });
+    assert.deepEqual(feed.map((deed) => describeDeed(deed, true).map(({ text }) => text)), [['贡献 +500'], ['HP 80% → 77%']]);
+  });
+
   it('人太多时只写前几个；没见过名字的写编号的最后几位', () => {
     const nameOf = namesOf([person('甲'), person('乙')].map(({ user_id, nickname }) => ({ id: user_id, name: nickname })));
-    assert.equal(listPeople([IDS.甲, IDS.乙], nameOf), '甲、乙');
-    assert.equal(listPeople([IDS.甲, IDS.乙, IDS.丙, IDS.丁], nameOf), '甲、乙、没见过名字的人（0003）等 4 人');
+    assert.deepEqual(listPeople([IDS.甲, IDS.乙], nameOf), ['甲', '、', '乙']);
+    assert.equal(listPeople([IDS.甲, IDS.乙, IDS.丙, IDS.丁], nameOf).join(''), '甲、乙、没见过名字的人（0003）等 4 人');
   });
 });
 

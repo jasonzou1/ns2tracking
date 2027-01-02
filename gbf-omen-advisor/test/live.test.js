@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { settle } from '../src/core/live/live.js';
 import { readPush } from '../src/core/live/push.js';
-import { paceOf, stagesOf, standingsOf } from '../src/core/live/standings.js';
+import { elementsOf, paceOf, stagesOf, standingsOf } from '../src/core/live/standings.js';
 import { bossNews, createRaid, IDS, mvp, namesIn, percent, person, ranking, status } from './live-fixtures.js';
 
 /** 动态写成一行一条，最近的在前：`甲 80→79 +1000`。 */
@@ -103,6 +103,15 @@ describe('名单和贡献', () => {
     assert.deepEqual(rows.map(({ id, place, share }) => [namesIn([id])[0], place, share]), [['甲', 1, 60], ['我', 2, 20], ['乙', 2, 20], ['丙', null, null], ['丁', null, null]]);
     assert.deepEqual([total, mine.place, mine.toNext, mine.toPrevious], [1000, 2, 400, 0]);
     assert.equal(standingsOf(createRaid({ turn: 3 }).live).mine, null);
+  });
+
+  it('每个人主角的属性：名单里有，半路进来的也有；只在排名里见过的不知道', () => {
+    const raid = createRaid({ multi_raid_member_info: [person('我', { pc_attribute: '4' }), person('甲', { pc_attribute: 1 }), person('乙', { pc_attribute: '4' })] });
+    raid.push(1, { memberJoin: { member: person('丙', { pc_attribute: '5' }), mvpList: [] } });
+    raid.push(2, mvp({ 我: 500, 甲: 300, 乙: 100, 丁: 100 }));
+    const { rows } = standingsOf(raid.live);
+    assert.deepEqual(rows.map(({ id, element }) => [namesIn([id])[0], element]), [['我', '风'], ['甲', '火'], ['乙', '风'], ['丁', ''], ['丙', '光']]);
+    assert.deepEqual(elementsOf(rows), [{ element: '火', count: 1, share: 30 }, { element: '风', count: 2, share: 60 }, { element: '光', count: 1, share: 0 }]);
   });
 });
 

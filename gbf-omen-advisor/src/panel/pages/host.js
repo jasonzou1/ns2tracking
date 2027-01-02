@@ -22,6 +22,7 @@ const REST_MS = 250;
  * @typedef {object} Ui
  * @property {number} now
  * @property {number|null} windowId 面板开在浏览器的哪个窗口里，单独开着的是 null
+ * @property {number} columns 现在的宽度该分几栏
  * @property {(message: object) => void} send 发给后台
  * @property {(store: string, action: string, payload?: any) => void} edit 改某一块资料
  * @property {(id: string) => void} open 切到别的页
@@ -83,6 +84,7 @@ export function createHost(root, { send, open, windowId }) {
     const ui = {
       now: Date.now(),
       windowId,
+      columns: columnsNow(),
       send,
       edit: (store, action, payload) => send({ type: 'edit', store, action, payload }),
       open,
@@ -96,7 +98,7 @@ export function createHost(root, { send, open, windowId }) {
     };
     const nodes = page.render({ ...saved, ...completePages(saved) }, ui).filter(Boolean);
     if (page.hasOwnLayout) updateContent(root, ...nodes);
-    else showInColumns(nodes, columnsNow(), `${page.id}/${JSON.stringify(kept.local)}`);
+    else showInColumns(nodes, ui.columns, `${page.id}/${JSON.stringify(kept.local)}`);
   }
   const isBusy = watchHands(root, () => isStale && draw());
 

@@ -1,5 +1,5 @@
 /**
- * 战斗页上的数据：这一场打得怎么样、队友打了多少、敌我身上有什么状态。
+ * 战斗页上的数据：这一场打得怎么样、每个人打了多少、敌我身上有什么状态。
  */
 import { formatDuration } from '../../core/clock.js';
 import { turnsLeft } from '../../core/gained.js';
@@ -13,7 +13,6 @@ import { statusesOf } from '../../core/status-names.js';
 import { foldable, h } from '../dom.js';
 import { gameImage, withImages } from '../game-image.js';
 import { damageChart } from './battle-parts.js';
-import { teamCard } from './battle-team.js';
 import { controls, copyButton, detail, field, note, titled, toggle } from './parts.js';
 
 /* ---------- 这一场的数字 ---------- */
@@ -104,13 +103,12 @@ function statusCard(data, ui) {
 
 /* ---------- 入口 ---------- */
 
-/** @param {import('../../core/record/battles.js').BattleRecord} record 正在打的这一场 @returns {(Node|null)[]} */
+/** @param {import('../../core/record/battles.js').BattleRecord} record 正在打的这一场 @returns {(Node|null)[]} 先是这一场的数字，再是细的 */
 export function renderData(data, record, ui) {
   const summary = summarizeBattle(record);
   const latest = record.turns.flatMap(({ actions }) => actions).findLast(({ kind }) => kind === 'attack');
   return [
     fightCard(data, record, summary, ui),
-    teamCard(data, ui),
     titled('伤害', null, ui.now, damageChart(summary, ui, 'live'), latest?.strike && note(`最近一次攻击：${describeStrike(latest.strike)}`)),
     statusCard(data, ui),
   ];

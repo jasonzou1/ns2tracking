@@ -3,11 +3,12 @@
  * 数据是游戏推给页面的，见 core/live/live.js。
  */
 import { formatAgo, formatDuration, formatLeft, formatSince } from '../../core/clock.js';
+import { elementOf } from '../../core/elements.js';
 import { formatCount, formatDamage } from '../../core/labels.js';
 import { describeDeed, FEED_KINDS, joinPhrases, listPeople, namesOf, othersFeed } from '../../core/live/describe.js';
 import { settle, totalHp } from '../../core/live/live.js';
 import { namePersonal } from '../../core/live/personal.js';
-import { DAMAGE_PER_POINT, idleOf, paceOf, pickRows, stagesOf, standingsOf } from '../../core/live/standings.js';
+import { DAMAGE_PER_POINT, elementsOf, idleOf, paceOf, pickRows, stagesOf, standingsOf } from '../../core/live/standings.js';
 import { jobPicture, statusPicture } from '../../core/pictures.js';
 import { foldable, h } from '../dom.js';
 import { gameImage } from '../game-image.js';
@@ -21,6 +22,19 @@ const MAX_PEOPLE = 3;
 
 const describeShare = (share) => (share > 0 && share < 1 ? '不到 1%' : `${Math.round(share)}%`);
 
+/* ---------- 怎么写一个人 ---------- */
+
+/** 主角的属性，不知道的时候没有。 @param {string} element 「火」 */
+const elementMark = (element) => element && h('span', { className: 'element', title: `主角是${element}属性`, dataset: { element: elementOf(element) } }, element);
+
+/** 自己写「你」。`draw` 前面带着主角的属性。 @param {import('../../core/live/live.js').Live} live */
+function callers({ members, me }) {
+  const known = namesOf(members);
+  const elements = new Map(members.map(({ id, element }) => [id, element]));
+  const nameOf = (id) => (id === me ? '你' : known(id));
+  return { nameOf, draw: (id) => h('span', { className: 'person' }, elementMark(elements.get(id)), nameOf(id)) };
+}
+
 /* ---------- 房间里的人 ---------- */
 
 const describeMark = ({ rating, comment }) => [rating > 0 && '★'.repeat(rating), comment].filter(Boolean).join(' ') || '标记过';
@@ -30,7 +44,7 @@ function markButton(player, mark, { edit }) {
   return toggle(mark ? '★' : '☆', `mark:${player.id}`, Boolean(mark), () => (mark ? edit('players', 'remove', player.id) : edit('players', 'mark', player)), { ariaLabel: label, title: `${label}。标记过的人下次遇到会认出来，在「玩家」页能写备注`, className: 'star' });
 }
 
-const describePlayer = ({ rank, element, isHost, group }) => [rank && `Rank ${rank}`, element, isHost && '房主', group !== null && `第 ${group} 组`].filter(Boolean).join(' · ');
+const describePlayer = ({ rank, isHost, group }) => [rank && `Rank ${rank}`, isHost && '房主', group !== null && `第 ${group} 组`].filter(Boolean).join(' · ');
 
 /** 只有名单，没有贡献。 */
 function playerList(list, marked, ui) {
@@ -39,7 +53,7 @@ function playerList(list, marked, ui) {
     return h(
       'li',
       { className: player.isDead ? 'faded' : '' },
-      h('span', {}, gameImage(jobPicture(player.job), '', { className: 'symbol' }), ' ', player.name, ' ', h('span', { className: 'muted' }, [describePlayer(player), player.isDead && '倒下了'].filter(Boolean).join(' · ')), mark && h('small', {}, describeMark(mark))),
+      h('span', {}, gameImage(jobPicture(player.job), '', { className: 'symbol' }), ' ', h('span', { className: 'person' }, elementMark(player.element), player.name), ' ', h('span', { className: 'muted' }, [describePlayer(player), player.isDead && '倒下了'].filter(Boolean).join(' · ')), mark && h('small', {}, describeMark(mark))),
       markButton(player, mark, ui),
     );
   };
@@ -79,6 +93,13 @@ function describePace({ live, state, room, view }, now) {
   );
 }
 
+/** 房间里各种属性有几个人，停在上面能看到占多少贡献。只知道一个人的就不写。 */
+function describeElements(rows) {
+  const elements = elementsOf(rows);
+  if (elements.reduce((sum, { count }) => sum + count, 0) < 2) return null;
+  return detail('主角属性 ', elements.map(({ element, count, share }) => h('span', { className: 'tally', title: `${element}属性 ${count} 人，一共占贡献的 ${describeShare(share)}` }, elementMark(element), count)));
+}
+
 /** 状态：有图标就放图标，名字写在后面；不认识又没有图标的只写有几个。 */
 function statusNames(statuses) {
   const known = statuses.map(({ id, name }) => ({ name, icon: gameImage(statusPicture(id), name || `不认识的状态（编号 ${id}）`, { className: 'symbol', isLabel: !name }) }));
@@ -97,11 +118,12 @@ function standing(row, most, { live, players, statusNames: names }, ui) {
     'li',
     { className: isMe ? 'standing mine' : 'standing', dataset: { key: id } },
     h('span', { className: 'place' }, place === null ? '' : String(place)),
-    h('span', { className: 'who', title: describePlayer(row) }, gameImage(jobPicture(row.job), '', { className: 'symbol' }), h('span', {}, person.name, isMe && '（你）', tags.length > 0 && h('small', {}, tags.join(' · ')))),
+    h('span', { className: 'who' }, gameImage(jobPicture(row.job), '', { className: 'symbol' }), elementMark(row.element), h('span', { title: [person.name, describePlayer(row)].filter(Boolean).join(' · ') }, isMe ? '你' : person.name)),
     h('span', { className: 'points', title: points > 0 ? `大约打了 ${formatDamage(points * DAMAGE_PER_POINT)} 伤害` : '' }, points === null ? '还没有' : formatCount(points)),
-    h('span', { className: 'share' }, share === null ? '' : describeShare(share)),
+    h('span', { className: 'share' }, share === null ? '' : share > 0 && share < 1 ? '<1%' : describeShare(share)),
     isMe ? h('span', {}) : markButton(person, mark, ui),
     points > 0 && h('progress', { value: points, max: most, ariaLabel: `${person.name}的贡献` }),
+    tags.length > 0 && h('p', { className: 'deed muted' }, tags.join(' · ')),
     marks.length > 0 && h('p', { className: 'deed' }, 'Boss 身上只对 TA 有效的：', statusNames(namePersonal(marks, names))),
   );
 }
@@ -116,9 +138,10 @@ function standingsView(data, ui) {
   return [
     mine && mine.points > 0 ? describeMine(mine) : h('p', {}, '你还没有贡献。'),
     describePace(data, ui.now),
+    describeElements(rows),
     list(shown),
     rest.length > 0 && foldable(ui, 'team-rest', `其余 ${rest.length} 人`, ui.openSections.has('team-rest') && list(rest)),
-    recent.length > 0 && [h('h3', { className: 'section' }, '刚刚'), feedList('deeds short', recent, data, ui)],
+    recent.length > 0 && [h('h3', { className: 'section' }, '刚刚'), feedList(recent, data, ui, true)],
     note(live.isTopOnly && `游戏只报前 ${live.listed} 名，别人的贡献看不到，占比也只算这些人。`, '停在贡献上能看到大约打了多少伤害：100 点伤害算 1 点贡献。上状态也给贡献，所以会偏高。'),
   ];
 }
@@ -126,7 +149,7 @@ function standingsView(data, ui) {
 /* ---------- 分阶段 ---------- */
 
 function stagesView({ live, view }, ui) {
-  const nameOf = namesOf(live.members);
+  const { draw } = callers(live);
   const stages = stagesOf(live, view.lines ?? [], ui.now);
   const write = ({ people }) => {
     const top = people.slice(0, MAX_PEOPLE);
@@ -134,7 +157,8 @@ function stagesView({ live, view }, ui) {
     const shown = mine >= MAX_PEOPLE ? [...top, people[mine]] : top;
     const rest = people.filter((person) => !shown.includes(person));
     const sum = rest.reduce((total, { share }) => total + share, 0);
-    return [...shown.map(({ id, share }) => `${id === live.me ? '你' : nameOf(id)} ${describeShare(share)}`), rest.length > 0 && `其余 ${rest.length} 人 ${describeShare(sum)}`].filter(Boolean).join('，');
+    const parts = [...shown.map(({ id, share }) => [draw(id), ` ${describeShare(share)}`]), ...(rest.length > 0 ? [`其余 ${rest.length} 人 ${describeShare(sum)}`] : [])];
+    return parts.map((part, i) => [i > 0 && '，', part]);
   };
   return [
     h(
@@ -146,7 +170,7 @@ function stagesView({ live, view }, ui) {
           {},
           h('div', { className: 'title' }, h('strong', {}, `${Math.ceil(stage.from)}% → ${Math.ceil(stage.to)}%`), h('span', { className: 'muted' }, stage.isDone ? `用了 ${formatDuration(stage.took)}` : `已经 ${formatDuration(stage.took)}`)),
           h('p', {}, stage.people.length > 0 ? write(stage) : h('span', { className: 'muted' }, '还没有人涨贡献')),
-          stage.by.length > 0 && stage.to > 0 && h('p', { className: 'muted' }, `${listPeople(stage.by, (id) => (id === live.me ? '你' : nameOf(id)))} 打过了 ${Math.ceil(stage.to)}%`),
+          stage.by.length > 0 && stage.to > 0 && h('p', { className: 'muted' }, listPeople(stage.by, draw), ` 打过了 ${Math.ceil(stage.to)}%`),
         ),
       ),
     ),
@@ -156,18 +180,19 @@ function stagesView({ live, view }, ui) {
 
 /* ---------- 动态 ---------- */
 
-function deedLine(deed, nameOf, { now }) {
+function deedLine(deed, { nameOf, draw }, { now }, isShort) {
   const isGuess = deed.kind === 'hit' && !deed.isSure && deed.by.length > 0;
-  const who = deed.by.length > 0 ? listPeople(deed.by, nameOf) : deed.kind === 'over' ? '' : '有人';
-  const phrases = describeDeed(deed);
+  const nobody = deed.kind === 'over' ? [] : ['有人'];
+  const who = (write) => (deed.by.length > 0 ? listPeople(deed.by, write) : nobody);
+  const phrases = describeDeed(deed, isShort);
   return h(
     'li',
     { className: 'deed', dataset: { key: String(deed.id) } },
     h('span', { className: 'muted age' }, formatSince(deed.at, now)),
     h(
       'span',
-      { title: `${who} ${joinPhrases(phrases)}` },
-      h('strong', {}, who),
+      { title: [...who(nameOf), ' ', joinPhrases(describeDeed(deed))].join('') },
+      h('strong', {}, who(draw)),
       isGuess && h('span', { className: 'muted' }, '？'),
       ' ',
       phrases.map(({ text, statuses }, i) => [i > 0 && '，', text, statuses && [' ', statusNames(statuses)]]),
@@ -175,9 +200,10 @@ function deedLine(deed, nameOf, { now }) {
   );
 }
 
-function feedList(className, deeds, { live }, ui) {
-  const nameOf = namesOf(live.members);
-  return h('ul', { className }, deeds.map((deed) => deedLine(deed, (id) => (id === live.me ? '你' : nameOf(id)), ui)));
+/** @param {boolean} [isShort] 每条只占一行 */
+function feedList(deeds, { live }, ui, isShort = false) {
+  const names = callers(live);
+  return h('ul', { className: isShort ? 'deeds short' : 'deeds' }, deeds.map((deed) => deedLine(deed, names, ui, isShort)));
 }
 
 function feedView(data, ui) {
@@ -185,7 +211,7 @@ function feedView(data, ui) {
   const deeds = othersFeed(settle(data.live)).filter(FEED_KINDS[kind].has);
   return [
     segments('只看哪一种', 'feed', Object.entries(FEED_KINDS).map(([key, { label }]) => [key, label]), kind, (value) => ui.set({ feed: value })),
-    deeds.length > 0 ? feedList('deeds', deeds, data, ui) : h('p', { className: 'detail deeds' }, '还没有。'),
+    deeds.length > 0 ? feedList(deeds, data, ui) : h('p', { className: 'detail deeds' }, '还没有。'),
     note('推送里只有结果：Boss 的 HP 和状态、谁的贡献涨了，没有写是哪个技能。名字后面有「？」的，是按时间推断的。'),
   ];
 }

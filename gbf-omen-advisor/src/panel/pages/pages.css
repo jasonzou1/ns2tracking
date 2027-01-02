@@ -626,6 +626,65 @@ li small,
   content: '＋';
 }
 
+/* ---------- 主角的属性 ---------- */
+
+/* 颜色照游戏里的习惯；里面写着字，分不清颜色也认得。底色自己带，深浅色都一样 */
+.element {
+  flex: none;
+  display: inline-block;
+  min-width: 1.55em;
+  border-radius: 4px;
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.55;
+  text-align: center;
+}
+
+.element[data-element='fire'] {
+  background: #c93a22;
+}
+
+.element[data-element='water'] {
+  background: #1a72bd;
+}
+
+.element[data-element='earth'] {
+  background: #94561a;
+}
+
+.element[data-element='wind'] {
+  background: #217e45;
+}
+
+.element[data-element='light'] {
+  background: #f2c93f;
+  color: #3a2c00;
+}
+
+.element[data-element='dark'] {
+  background: #7a4fc0;
+}
+
+/* 属性和名字不拆到两行 */
+.person,
+.tally {
+  display: inline-block;
+}
+
+.person .element {
+  margin-right: 4px;
+}
+
+.tally {
+  margin-right: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tally .element {
+  margin-right: 3px;
+}
+
 /* ---------- 战斗：队友和贡献 ---------- */
 
 .card > .segments:not(:first-child) {
@@ -641,9 +700,9 @@ li small,
 /* 名次、名字、贡献、占比、标记排一行，下面一条细的长条，都从名字那里开始，好比长短 */
 .standing {
   display: grid;
-  grid-template-columns: 1.5em minmax(0, 1fr) auto 3.2em 1.7rem;
+  grid-template-columns: 1.3em minmax(0, 1fr) auto 2.4em 1.6rem;
   align-items: center;
-  gap: 1px 6px;
+  gap: 1px 5px;
   padding: 4px 0;
   font-variant-numeric: tabular-nums;
 }
@@ -657,8 +716,21 @@ li small,
 .who {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
+}
+
+/* 名字放不下就省略，停在上面看全名；挤成几行的话每个人高低不齐，不好比 */
+.who > :last-child,
+.short .person {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.short .person {
+  max-width: 8.5em;
+  vertical-align: bottom;
 }
 
 .who .symbol {
@@ -747,8 +819,11 @@ li small,
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  margin-right: 6px;
   vertical-align: middle;
+}
+
+.mark + .mark {
+  margin-left: 6px;
 }
 
 .mark .symbol {

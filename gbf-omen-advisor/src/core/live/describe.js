@@ -12,10 +12,10 @@ export function namesOf(members) {
   return (id) => known.get(id) || `没见过名字的人（${id.slice(-4)}）`;
 }
 
-/** 「甲、乙、丙等 5 人」。 @param {string[]} ids */
-export function listPeople(ids, nameOf) {
-  const names = ids.slice(0, MAX_NAMES).map(nameOf).join('、');
-  return ids.length > MAX_NAMES ? `${names}等 ${ids.length} 人` : names;
+/** 「甲、乙、丙等 5 人」，一段一段的；每个人怎么写由 `write` 决定。 @template T @param {string[]} ids @param {(id: string) => T} write @returns {(T|string)[]} */
+export function listPeople(ids, write) {
+  const names = ids.slice(0, MAX_NAMES).flatMap((id, i) => (i > 0 ? ['、', write(id)] : [write(id)]));
+  return ids.length > MAX_NAMES ? [...names, `等 ${ids.length} 人`] : names;
 }
 
 /** 写到一位小数，和最上面那条一样；看不出变了时再多写一位。 @param {[number, number]} hp 从百分之几到百分之几 */
@@ -28,9 +28,10 @@ export function describeDrop(hp) {
 /**
  * @typedef {{text: string, statuses?: import('./live.js').Status[]}} Phrase statuses 写在文字后面
  * @param {import('./live.js').Deed} deed
+ * @param {boolean} [isShort] 只有一行的地方：贡献涨了多少已经说明打了多少，就不写 HP
  * @returns {Phrase[]} 是谁做的不写在里面
  */
-export function describeDeed(deed) {
+export function describeDeed(deed, isShort = false) {
   const { kind, hp, points, times, debuffs, buffs, lost, locals, text } = deed;
   switch (kind) {
     case 'join':
@@ -49,7 +50,7 @@ export function describeDeed(deed) {
         buffs.length > 0 && { text: 'Boss 多了', statuses: buffs },
         lost.length > 0 && { text: 'Boss 没了', statuses: lost },
         points > 0 && { text: `贡献 +${formatCount(points)}${times > 1 ? `（${times} 次）` : ''}` },
-        hp && { text: `HP ${describeDrop(hp)}` },
+        hp && !(isShort && points > 0) && { text: `HP ${describeDrop(hp)}` },
       ].filter(Boolean);
   }
 }
