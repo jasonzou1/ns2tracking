@@ -42,7 +42,7 @@ async function fromDrop({ items }) {
 /** 要原样粘贴的一行字。 */
 const copyable = (text, label, focusKey) => h('div', { className: 'import-copy' }, h('code', {}, text), copyButton(label, focusKey, () => text));
 
-const UPLOAD = '浏览器会问「要上传这些文件吗」，那是它固定的说法：文件只在这个页面里读，不会发到任何地方。';
+const UPLOAD = '浏览器会问「将……文件上传到此网站？」，点「上传」。那是它固定的说法：文件只在这个页面里读，不会发到任何地方。';
 
 const renderSteps = (where) =>
   h(
