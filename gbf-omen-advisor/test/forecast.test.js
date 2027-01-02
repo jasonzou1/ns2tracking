@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { createEvidence } from '../src/core/damage/observe.js';
 import { attack, bossTurn, chargeAttack, hit, member, omen } from './fixtures.js';
+import { browse } from './page-fixtures.js';
+import { deck, enter } from './party-fixtures.js';
 import { bossWith, createSession } from './session.js';
 
 const NAMES = ['剣士', '術士', '歌姫', '盾騎士'];
@@ -51,6 +54,38 @@ describe('现在按攻击能打多少', () => {
     const buffs = ['1', '2', '3', '4', '5', '6'];
     const strange = session.skill(301, [conditionOf('player', [], buffs), conditionOf('boss', ['8001', '8002', '8003'])]);
     assert.equal(strange.attack.doubt, '现在的增减益和记录里差得比较多，数字只供参考。');
+  });
+
+  it('换了武器盘，以前的记录就只当参考', () => {
+    const session = createSession();
+    const grid = (weapon, value, turn) => {
+      session.start(null, { weapon: { weapon }, turn });
+      return session.attack([...everyone(1, value), bossTurn], { turn: turn + 1 }).attack;
+    };
+    near(grid('1040000001', 1_000_000, 5).damage, 4_000_000);
+    const changed = session.start(null, { weapon: { weapon: '1040000002' }, turn: 6 }).attack;
+    near(changed.damage, 4_000_000);
+    assert.equal(changed.doubt, '武器盘换过了，有的记录是带着以前那套打的，再打一回合就准了。');
+    const after = grid('1040000002', 3_000_000, 6);
+    assert.match(after.damage, /^11\d\d 万$/, '新的记录说了算');
+    assert.equal(after.doubt, '');
+    assert.match(session.start(null, { weapon: { weapon: '1040000001' }, turn: 7 }).attack.damage, /^4[5-9]\d 万$/, '换回来也一样');
+  });
+
+  it('一次都没打过时，按编队页上的武器盘算；打过就用实战的', () => {
+    const { parties, current } = browse([deck(), enter()]);
+    const calculator = { icons: { 'a.png': 'magna', 'b.png': 'cap' } };
+    const session = createSession({ parties, current, calculator, roster: {}, evidence: createEvidence() });
+    const { response } = enter();
+    const before = session.start(null, response).attack;
+    assert.deepEqual([...new Set(before.members.map(({ basis }) => basis))], ['按武器盘算']);
+    assert.equal(before.doubt, '这队人还没有攻击记录，先按编队页上的武器盘算，没算增益和防御 DOWN。打过一回合就用实战的数字。');
+    assert.ok(parties[0].estimate.strong > 0 && /万$/.test(before.damage));
+    const { attack: after } = session.attack([...everyone(2, 1_000_000), bossTurn], { turn: 6 });
+    assert.deepEqual([after.damage, after.doubt], ['800 万', '']);
+    // 武器盘没读到过的，打过才知道。
+    const unknown = browse([enter()]);
+    assert.equal(createSession({ ...unknown, roster: {}, evidence: createEvidence() }).start(null, response).attack, null);
   });
 
   it('奥义：没放过的先粗估，放过之后用实际数字；开关奥义都算给你看', () => {

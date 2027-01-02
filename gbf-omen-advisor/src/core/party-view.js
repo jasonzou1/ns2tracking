@@ -56,11 +56,11 @@ function viewPartner(partner, role, characters) {
   };
 }
 
-const viewWeapon = (weapon, slot) =>
+const viewWeapon = (names) => (weapon, slot) =>
   weapon && {
     slot,
     label: weaponLabel(slot),
-    name: weapon.name,
+    name: weapon.name || lookupName(names, 'weapon', weapon.id) || `武器 ${weapon.id}`,
     picture: weaponPicture(weapon),
     element: weapon.element,
     level: weapon.level,
@@ -87,16 +87,17 @@ export function viewParty(party, { characters = {}, names, icons = {} }) {
     estimate,
     aura,
     members: [viewLeader(leader, gear), ...front.map((partner) => viewPartner(partner, 'front', characters)), ...bench.map((partner) => viewPartner(partner, 'bench', characters))],
-    weapons: gear.weapons.map(viewWeapon).filter(Boolean),
+    weapons: gear.weapons.map(viewWeapon(names)).filter(Boolean),
     summons: [...gear.summons.map((item, i) => summon(item, summonLabel(i))), ...gear.subSummons.map((item, i) => summon(item, `只算数值 ${i + 1}`)), summon(support, '好友')].filter(Boolean),
     totals: viewTotals(party, icons),
+    isPartial: party.isPartial ?? false,
   };
 }
 
 const weaponText = ({ name, level, notes }) => `${name}${level ? ` Lv${level}` : ''}${notes.length > 0 ? `（${notes.join('，')}）` : ''}`;
 
 /** 写成文字，方便贴到别处。 @param {ReturnType<typeof viewParty>} view */
-export function partyAsText({ name, place, estimate, members, weapons, summons, totals }) {
+export function partyAsText({ name, place, estimate, members, weapons, summons, totals, isPartial }) {
   const people = (list) => list.map((member) => `${member.name}${member.tags.length > 0 ? `（${member.tags.join('，')}）` : ''}`).join('、');
   const lines = [
     [`${name}${place && `（${place}）`}`],
@@ -104,7 +105,7 @@ export function partyAsText({ name, place, estimate, members, weapons, summons, 
     ['前排', people(members.filter(({ role }) => role !== 'bench'))],
     ['主角的技能', members[0].details.flatMap(({ items }) => items.map((item) => item.name)).join('、')],
     ['后备', people(members.filter(({ role }) => role === 'bench'))],
-    ['武器', weapons.map((weapon) => `${weapon.label} ${weaponText(weapon)}`).join('、')],
+    ['武器', [...weapons.map((weapon) => `${weapon.label} ${weaponText(weapon)}`), ...(isPartial ? ['其他的还没读到'] : [])].join('、')],
     ['召唤石', summons.map((summon) => `${summon.label} ${summon.name}`).join('、')],
     ['合计', totals.map(({ label, text }) => `${label} ${text}`).join('、')],
   ];

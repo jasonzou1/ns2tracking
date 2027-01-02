@@ -4,12 +4,12 @@ import { createImageIndex, TALL } from '../src/core/cache/image-index.js';
 import { ELEMENTS, strongAgainst } from '../src/core/elements.js';
 import { createLibrary } from '../src/core/library/library.js';
 import { createSource } from '../src/core/library/source.js';
-import { encounters } from '../src/core/pages/encounters.js';
+import { encounters, latestBoss } from '../src/core/pages/encounters.js';
 import { LEADER } from '../src/core/party.js';
 import { createCatalog } from '../src/core/practice/catalog.js';
 import { createFaces, faceKey } from '../src/core/practice/faces.js';
 import { libraryFoes } from '../src/core/practice/foes.js';
-import { belongingsOf, ownId, teamFrom } from '../src/core/practice/own.js';
+import { belongingsOf, dressLeader, importNotes, ownId, teamFrom } from '../src/core/practice/own.js';
 import { readPack } from '../src/core/practice/pack.js';
 import { previewItem, viewTeam } from '../src/core/practice/preview.js';
 import { completePractice, completeTeam, emptyPractice } from '../src/core/practice/settings.js';
@@ -37,6 +37,13 @@ describe('遇到过的 Boss 和召唤石', () => {
     const [[id, seen]] = Object.entries(bosses);
     assert.equal(libraryFoes().find((foe) => foe.id === id).name, '威尔纳斯');
     assert.deepEqual(seen, { images: ['7300001', '6050001'], background: 'common_063', quest: '300000', element: 'fire', hp: 464_000_000, ct: 2, at: AT });
+  });
+
+  it('最近打过的那个：一场里有好几个时取 HP 最多的，没打过是 null', () => {
+    const foes = [{ id: 'a', name: '甲' }, { id: 'b', name: '乙' }, { id: 'c', name: '丙' }, { id: 'd', name: '丁' }];
+    const bosses = { a: { at: 9, hp: 1 }, b: { at: 9, hp: 2 }, c: { at: 5, hp: 9 }, gone: { at: 99, hp: 1 } };
+    assert.deepEqual(latestBoss({ bosses }, foes), { id: 'b', name: '乙', at: 9 });
+    assert.equal(latestBoss({ bosses: {} }, foes), null);
   });
 
   it('攻略里没有的 Boss 不记', () => assert.deepEqual(meet({ boss: { param: [{ name: { ja: 'Lv1 スライム', en: '' }, hp: 100, hpmax: 100 }] } }).bosses, {}));
@@ -133,6 +140,50 @@ describe('练习场：把自己的东西搬进来', () => {
     assert.deepEqual([team.grid, team.totals], ['totals', { element: 'water', attack: 40_000, hp: 25_000, bonuses: { magna: 300 } }]);
     const { units } = composeTeam(team, catalog.forTeam(team));
     assert.deepEqual(units.map(({ attack, hp }) => [attack, hp]), [[40_000, 30_000], [44_000, 25_000], [36_000, 20_000]]);
+  });
+
+  it('主角的技能和奥义跟着编队存：带过别的组合，也照这支队伍的', () => {
+    const [cut, heal] = [skill('3', '敵に水属性ダメージ', 1, 5), skill('4', '味方全体のHPを回復', 2, 6)];
+    const seen = { ...ROSTER[LEADER], sets: [ROSTER[LEADER].skills, [cut, heal]] };
+    const party = { ...PARTY, gear: { ...PARTY.gear, leader: { job: '', image: '', skills: [{ id: 'x', name: cut.name }, { id: 'y', name: heal.name }] } } };
+    const now = { ...NOW, members: [{ power: 100, ca: { potency: { multiplier: 1_250, cap: 3_000_000, hits: 1 }, basis: 'inferred' } }, ...NOW.members.slice(1)] };
+    const team = teamFrom(party, now, own, completeTeam(), seen);
+    assert.deepEqual(team.leader, { skills: [cut, heal], ca: { multiplier: 1_250, cap: 3_000_000 } });
+
+    const dressed = dressLeader(own, team.leader);
+    const leader = createCatalog({ packs: [samples, dressed.pack], library }).find('characters', ownId(LEADER));
+    assert.deepEqual([leader.skills.map(({ name }) => name), leader.ca.multiplier, leader.ca.cap, leader.leader], [['技3', '技4'], 1_250, 3_000_000, true]);
+    assert.deepEqual(dressed.characters.find(({ id }) => id === leader.id).icons, [cut.icon, heal.icon]);
+    // 倍率只是按常见的猜的，就不写死。
+    assert.equal(teamFrom(PARTY, { ...NOW, members: [{ power: 100, ca: { potency: { multiplier: 450, cap: 1 }, basis: 'typical' } }] }, own, completeTeam(), seen).leader.ca, null);
+    assert.equal(dressLeader(own, null), own);
+  });
+
+  it('直接用合计时，选了主手武器就用它的奥义；没选就用主角自己的', () => {
+    const { weapons: [sword] } = load({ weapons: [{ id: 'sword', name: '剑', element: 'water', kind: 'sword', skills: [], ca: { name: '斩', multiplier: 999, cap: 777 } }] });
+    const shop = createCatalog({ packs: [samples, own.pack, { weapons: [sword] }], library });
+    const team = completeTeam(teamFrom(PARTY, NOW, own, completeTeam()));
+    const caOf = (each) => composeTeam(each, shop.forTeam(each)).units[0].ca;
+    assert.equal(caOf(team).multiplier, 450);
+    assert.deepEqual([caOf({ ...team, mainHand: ['sword'] }).name, caOf({ ...team, mainHand: ['sword'] }).multiplier], ['斩', 999]);
+    // 以前存的编队里留着排过的武器，用合计时不算数。
+    assert.equal(caOf({ ...team, weapons: ['sword', ...team.weapons.slice(1)] }).multiplier, 450);
+  });
+
+  it('哪些是估计的、哪些没带进来，都写明白', () => {
+    const notesOf = (found, setups = {}, seen = ROSTER[LEADER]) => importNotes(found, { now: NOW, guessed: null, unknown: [], ...setups }, own, teamFrom(found.party, NOW, own, completeTeam()), seen).join('\n');
+    const everyone = { ...PARTY, members: PARTY.members.slice(0, 3) };
+    assert.equal(notesOf({ party: everyone }), '');
+    assert.match(notesOf({ party: PARTY }), /^没带进来的队员：没见过。/);
+    assert.match(notesOf({ party: { ...everyone, support: { id: '2040999000', name: '別の石' } } }), /^没带进来的召唤石：別の石。/);
+    assert.match(notesOf({ party: everyone, isStale: true }), /武器盘可能也换过/);
+    assert.match(notesOf({ party: everyone }, {}, null), /主角没见过/);
+    assert.match(notesOf({ party: { ...everyone, gear: { ...everyone.gear, leader: { skills: [{ name: '没见过的技能' }] } } } }), /先用最近一场带的/);
+    assert.match(notesOf({ party: everyone }, { unknown: [{}, {}] }), /有 2 项不认得/);
+    assert.match(notesOf({ party: everyone }, { now: { ...NOW, attack: null } }), /反推不出攻击力，攻击力先按 40,000 算/);
+    const partial = { ...everyone, isPartial: true };
+    assert.match(notesOf({ party: partial }, { guessed: { count: 6, hit: 1_080_000 } }), /看了 6 轮普攻，一下约 108 万/);
+    assert.match(notesOf({ party: partial }, { now: { ...NOW, attack: null } }), /^武器盘还没读到，攻击力先按 40,000 算。/);
   });
 
   it('图片按战斗里见过的编号找，指定过的优先，没有就是 null', () => {

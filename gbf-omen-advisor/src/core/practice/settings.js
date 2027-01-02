@@ -6,8 +6,8 @@ import { DEFAULT_OPTIONS, MEMBER_SLOTS, SUMMON_SLOTS, WEAPON_SLOTS } from './set
 
 /**
  * @typedef {object} Settings
- * @property {string} boss
- * @property {import('./setup.js').Team|null} team 还没排过是 null，这时照 Boss 的属性用示例队伍
+ * @property {string} boss 空的就跟着最近打过的
+ * @property {import('./setup.js').Team|null} team 自己排的；null 是跟着游戏里现在用的队伍，还没读到时照 Boss 的属性用示例队伍
  * @property {{name: string, team: import('./setup.js').Team}[]} teams 存下来的编队
  * @property {Record<string, object>} tune   Boss → 改过的数值，见 tune.js
  * @property {import('./setup.js').Options} options
@@ -18,7 +18,7 @@ import { DEFAULT_OPTIONS, MEMBER_SLOTS, SUMMON_SLOTS, WEAPON_SLOTS } from './set
 /** @returns {Settings} */
 export const emptyPractice = () => ({ boss: '', team: null, teams: [], tune: {}, options: structuredClone(DEFAULT_OPTIONS), faces: {}, speed: 'fast' });
 
-const SLOTS = { members: MEMBER_SLOTS, weapons: WEAPON_SLOTS, summons: SUMMON_SLOTS };
+const SLOTS = { members: MEMBER_SLOTS, weapons: WEAPON_SLOTS, summons: SUMMON_SLOTS, mainHand: 1 };
 const TOTALS = { element: 'fire', attack: 50_000, hp: 20_000, bonuses: {} };
 
 /** 缺的补上，这样旧版本存的、别人给的编队也能用。 @returns {import('./setup.js').Team} */
@@ -28,6 +28,7 @@ export const completeTeam = (team = {}) => ({
   totals: { ...TOTALS, ...team.totals },
   skillLevel: team.skillLevel ?? AUTO_LEVEL,
   typed: team.typed ?? {},
+  leader: team.leader ?? null,
 });
 
 /** @param {Partial<Settings>} [saved] @returns {Settings} */

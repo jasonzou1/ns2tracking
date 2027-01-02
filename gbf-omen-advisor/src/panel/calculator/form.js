@@ -10,6 +10,7 @@ import { ELEMENTS } from '../../core/elements.js';
 import { baseName } from '../../core/library/match.js';
 import { NO_MATCH } from '../../core/library/source.js';
 import { formatDamage } from '../../core/labels.js';
+import { SOURCES } from '../../core/pages/current.js';
 import { LEADER, traitsKey } from '../../core/party.js';
 import { iconPicture } from '../../core/pictures.js';
 import { JAPANESE_NAMES } from '../../data/japanese-names.js';
@@ -29,7 +30,10 @@ const MATCHUP_OPTIONS = [
 ];
 const BOSS_OPTIONS = [{ value: '', label: '自己填' }, ...LIBRARY.map(({ id, zh, hp }) => ({ value: id, label: `${zh}（HP ${formatDamage(hp[0])}）` }))];
 
-const partyLabel = ({ name, estimate }) => (estimate.strong > 0 ? `${name}（预测伤害 ${formatDamage(estimate.strong)}）` : name);
+function partyLabel({ id, name, estimate }, inUse) {
+  const notes = [id === inUse?.party.id && '现在用的', estimate.strong > 0 && `预测伤害 ${formatDamage(estimate.strong)}`].filter(Boolean);
+  return notes.length > 0 ? `${name}（${notes.join('，')}）` : name;
+}
 
 function describeDefense({ boss, defense, conditions }) {
   if (!boss) return '';
@@ -38,23 +42,24 @@ function describeDefense({ boss, defense, conditions }) {
 }
 
 export function renderTarget(current, ui) {
-  const { choices, party, boss } = current;
+  const { choices, party, boss, inUse } = current;
   const defenseNote = describeDefense(current);
   const enemyField = (label, key, options) =>
     labeled(label, numberInput({ write: ({ settings }, value) => put(settings.enemy, key, value), ...options }, ui));
   return card(
     'target',
     h('h2', {}, '队伍与敌人'),
-    choices.length === 1 && h('p', { className: 'detail' }, '在游戏里打开编队页，那支队伍会自动出现在这里。也可以全部自己填。'),
+    choices.length === 1 && h('p', { className: 'detail' }, '在游戏里打开编队页，或者进一场战斗，那支队伍会自动出现在这里。也可以全部自己填。'),
+    party === inUse?.party && h('p', { className: 'detail' }, `正在跟着现在用的队伍走：${SOURCES[inUse.from]}。`),
     h(
       'div',
       { className: 'fields' },
       labeled(
         '队伍',
-        select(choices.map((choice) => ({ value: choice.id, label: partyLabel(choice) })), {
+        select(choices.map((choice) => ({ value: choice.id, label: partyLabel(choice, inUse) })), {
           value: party.id,
           focusKey: 'calc-party',
-          onchange: (id) => ui.rebuild(({ settings }) => (settings.selected = id)),
+          onchange: (id) => ui.rebuild((model) => (model.selected = id === inUse?.party.id ? '' : id)),
         }),
         { className: 'wide' },
       ),
@@ -217,6 +222,17 @@ export function renderWeapons(current, icons, ui) {
   );
 }
 
+/** 只从战斗里知道队员的队伍，没有武器盘可以填，说明数字是怎么来的。 */
+export function renderUnknownWeapons(ui) {
+  const source = h('p', { className: 'detail' });
+  ui.track(({ setups: { guessed } }) => {
+    source.textContent = guessed
+      ? `现在是按最近一场实战估计的：看了 ${guessed.count} 轮普攻，一下约 ${formatDamage(guessed.hit)}；放过的奥义和技能用实战里的平均伤害。当时的增益已经算在里面。`
+      : '打过一轮普攻之后，会先按实战里的数字估计。';
+  });
+  return card('weapons', h('h2', {}, '武器盘'), h('p', {}, '还没读到。在游戏里打开一次这支队伍的编队页，就会换成真正的数值，也能试着换武器技能。'), source);
+}
+
 /** 说明攻击力是怎么来的、填的数值对不对。 */
 function describeSource({ now, isSolved }, { estimate }) {
   if (isSolved) return '攻击力是从编成页的预测伤害反推的。和页面上显示的不一样，说明有加成没填全：伤害仍然是准的，但「再加一个武器技能」会偏高。';
@@ -333,7 +349,7 @@ function renderMember(slot, face, current, { roster, library }, ui) {
   const digest = h('span', { className: 'muted' });
   ui.track(({ setups: { now } }) => {
     const { power, da, ta, ca } = now.members[slot];
-    digest.textContent = `攻击力 ${power}% · 二连 ${da}% · 三连 ${ta}% · 奥义 ${ca.potency.multiplier}%`;
+    digest.textContent = `攻击力 ${power}% · 二连 ${da}% · 三连 ${ta}% · 奥义 ${ca.potency ? `${ca.potency.multiplier}%` : formatDamage(ca.damage)}`;
   });
   const strengths = [
     potencyRow({ title: '奥义', book: 'cas', key }, member.name, ({ setups: { now } }) => now.members[slot].ca, ui),

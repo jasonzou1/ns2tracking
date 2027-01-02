@@ -26,7 +26,7 @@ export function totalsForm(ui, { totals }) {
       .filter(([, bonus]) => bonus.group === group)
       .map(([key, { label, isFlat }]) => row(label, numberField(label, `total:${key}`, { value: totals.bonuses[key], placeholder: 0, min: -100 }, setBonus(key)), isFlat ? '' : '%'));
   return [
-    detail('不排武器，直接写合计：照游戏里编队页和「スキル効果量」的数字填。点「用读到的编队」会自动填好。'),
+    detail('不排武器，直接写合计：照游戏里编队页和「スキル効果量」的数字填。用读到的编队时已经自动填好。'),
     h(
       'div',
       { className: 'fields' },
@@ -99,7 +99,7 @@ export function optionsCard(app, ui, team) {
 
 export function teamsCard(app, ui) {
   const { teams } = app.settings;
-  const parties = app.parties();
+  const parties = app.parties().filter(({ gear }) => gear);
   const name = field('编队的名字', 'team-name', '', () => {}, { placeholder: '给现在的编队起个名字' });
   const save = () => {
     const title = name.value.trim() || `编队 ${teams.length + 1}`;
@@ -109,7 +109,7 @@ export function teamsCard(app, ui) {
   return card(
     'teams',
     h('h2', {}, '换一套编队'),
-    parties.length > 0 && group('读到的', controls(parties.map((party, i) => button(party.name, `party:${i}`, () => ui.useTeam(app.teamFrom(party)))))),
+    parties.length > 0 && group('读到的', controls(parties.map((party, i) => button(party.name, `party:${i}`, () => ui.useTeam(app.teamFrom(party)), { title: '带进来之后就是自己的编队，不再跟着游戏里换' })))),
     group('示例', controls(REAL_ELEMENTS.map((element) => button(ELEMENTS[element].label, `sample:${element}`, () => ui.useTeam(app.sampleFor(element)), { title: `${ELEMENTS[element].label}属性的示例队伍` })))),
     group(
       '存下来的',

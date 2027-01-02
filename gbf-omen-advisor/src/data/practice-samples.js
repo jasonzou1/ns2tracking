@@ -6,13 +6,15 @@
 import { ELEMENTS, REAL_ELEMENTS } from '../core/elements.js';
 import { FORMAT } from '../core/practice/pack.js';
 
+export const SAMPLE_LEADER = 'sample-leader';
+
 const status = (id, target, rest) => ({ type: 'status', status: id, target, ...rest });
 /** 打得越多下，每一下的上限越低。 */
 const damage = (multiplier, hits = 1, rest) => ({ type: 'damage', multiplier, hits, cap: Math.round(900_000 / hits ** 0.6 / 1000) * 1000, ...rest });
 
 const CHARACTERS = [
   {
-    id: 'sample-leader',
+    id: SAMPLE_LEADER,
     name: '示例·主角',
     leader: true,
     attack: 9_000,
@@ -139,7 +141,7 @@ export const SAMPLE_PACK = {
 export const sampleTeam = (element) => {
   const id = (kind) => `sample-${element}-${kind}`;
   return {
-    members: ['sample-leader', 'sample-striker', 'sample-caster', 'sample-guardian', 'sample-healer', 'sample-ougi'],
+    members: [SAMPLE_LEADER, 'sample-striker', 'sample-caster', 'sample-guardian', 'sample-healer', 'sample-ougi'],
     weapons: ['staff', 'axe', 'axe', 'axe', 'spear', 'spear', 'spear', 'bow', 'blade', 'blade', null, null, null].map((kind) => kind && id(kind)),
     summons: ['omega', 'spirit', 'spirit', 'spirit', 'spirit', 'omega'].map(id),
     grid: 'weapons',

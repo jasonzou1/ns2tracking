@@ -44,8 +44,9 @@ export function createCatalog({ packs, library = null }) {
      * 一支队伍用到的，给 setup.js 用。
      * @param {import('./setup.js').Team} team
      */
-    forTeam({ members, weapons, summons }) {
-      const items = KINDS.map((kind, i) => [...new Set([members, weapons, summons][i])].flatMap((id) => find(kind, id) ?? []));
+    forTeam({ members, weapons, summons, mainHand = [] }) {
+      const ids = { characters: members, weapons: [...weapons, ...mainHand], summons };
+      const items = KINDS.map((kind) => [...new Set(ids[kind])].flatMap((id) => find(kind, id) ?? []));
       return {
         ...Object.fromEntries(KINDS.map((kind, i) => [kind, Object.fromEntries(items[i].map((item) => [item.id, item]))])),
         statuses: mergeStatuses([...packs.map(({ statuses }) => statuses ?? {}), ...items.flat().map(({ statuses }) => statuses ?? {})]),

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { reduceBattle } from '../src/core/battle-state.js';
-import { charactersIn, findParty, fingerprint, readParty, rememberCharacters, rememberParty, traitsKey } from '../src/core/party.js';
+import { charactersIn, findParty, fingerprint, LEADER, leaderSkills, readParty, rememberCharacters, rememberParty, traitsKey } from '../src/core/party.js';
 import { deckResponse, startResponse } from './fixtures.js';
 
 describe('读编队页', () => {
@@ -81,7 +81,16 @@ describe('见过的角色', () => {
 
   it('战斗里的编号去掉立绘部分，才能和编队页对上', () => {
     const members = [{ index: 0, pid: '100001', name: '玩家' }, { index: 1, pid: '3040000001_02', image: '3040999000_01', name: '剣士', hpMax: 30_000 }];
-    assert.deepEqual(charactersIn({ members, skills: [] })[1], { id: '3040000001', name: '剣士', pid: '3040000001_02', image: '3040999000_01', hp: 30_000, skills: [] });
+    assert.deepEqual(charactersIn({ members, skills: [] })[1], { id: '3040000001', name: '剣士', pid: '3040000001_02', image: '3040999000_01', hp: 30_000 });
+  });
+
+  it('到了后备或者倒下之后，游戏不再给技能，以前记下的还在', () => {
+    const [leader, partner] = inBattle();
+    const roster = {};
+    rememberCharacters(roster, [leader, partner], 1);
+    const later = charactersIn(reduceBattle(null, { endpoint: 'start', request: null, response: startResponse({ ability: {} }) }).state);
+    rememberCharacters(roster, later, 2);
+    assert.deepEqual([roster.leader.skills, roster[partner.id].skills, roster[partner.id].at], [leader.skills, partner.skills, 2]);
   });
 
   it('编队页只有名字，不会冲掉以前在战斗里记下的技能', () => {
@@ -92,6 +101,23 @@ describe('见过的角色', () => {
     assert.equal(roster[partner.id].name, '新译名');
     assert.deepEqual(roster[partner.id].skills, partner.skills);
     assert.deepEqual(roster['9'], { pid: null, skills: [], name: '新人', at: 2 });
+  });
+
+  it('主角带过的技能组合都记着，按名字找出这支队伍带的是哪一组', () => {
+    const roster = {};
+    const set = (...names) => names.map((name) => ({ id: `id-${name}`, name, text: '', iconType: 1, recastMax: 5 }));
+    const fight = (skills, at) => rememberCharacters(roster, [{ id: LEADER, name: '主角', pid: '1', ...(skills && { skills }) }], at);
+    fight(set('甲', '乙', '丙'), 1);
+    fight(set('甲', '丁'), 2);
+    fight(set('甲', '乙', '丙'), 3);
+    fight(null, 4);
+    const leader = roster[LEADER];
+    assert.deepEqual(leader.sets.map((skills) => skills.map(({ name }) => name).join('')), ['甲乙丙', '甲丁']);
+    const partyWith = (...names) => ({ gear: { leader: { skills: names.map((name) => ({ id: '', name })) } } });
+    const pick = (party) => [leaderSkills(leader, party).skills.map(({ name }) => name).join(''), leaderSkills(leader, party).isKnown];
+    // 编队页上可能不写职业自带的那个技能，所以写着的都有就算。
+    assert.deepEqual([pick(partyWith('丁')), pick(partyWith('丙', '乙')), pick(partyWith('戊')), pick({})], [['甲丁', true], ['甲乙丙', true], ['甲乙丙', false], ['甲乙丙', true]]);
+    assert.deepEqual(leaderSkills(undefined, partyWith('甲')), { skills: [], isKnown: false });
   });
 
   it('太多时丢掉最久没见的', () => {

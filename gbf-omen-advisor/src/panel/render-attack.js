@@ -56,7 +56,7 @@ function renderMembers({ members, chain, after }) {
 /** 「现在按攻击」卡片。 */
 export function renderAttack(attack, actions) {
   if (!attack) {
-    return card('attack', h('h2', {}, '现在按攻击'), h('p', { className: 'detail' }, '这队人还没有攻击记录，打过一回合后就能预测伤害。'));
+    return card('attack', h('h2', {}, '现在按攻击'), h('p', { className: 'detail' }, '这队人还没有攻击记录，打过一回合，或者在游戏里打开过这支队伍的编队页，就能预测伤害。'));
   }
   const { damage, range, hpAfter, crossed, other, doubt } = attack;
   return card(

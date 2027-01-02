@@ -102,7 +102,7 @@ const describeFound = ({ count, low, high, isCapped, isRough }) =>
 const describeExtra = ({ multiplier, hits, more = [], flat = 0 }) =>
   [multiplier === 0 && flat === 0 && '不打伤害', hits > 1 && `打 ${hits} 下`, ...more.map((part) => `另加 ${part.multiplier}%${part.hits > 1 ? ` × ${part.hits}` : ''}`), flat > 0 && `另加固定 ${formatCount(flat)}`].filter(Boolean);
 
-const BASIS_TEXT = { measured: '还反推不出来，先用实战平均', typical: '没有实战记录，按常见的猜', none: '不打伤害' };
+const BASIS_TEXT = { measured: '用实战里的平均伤害', typical: '没有实战记录，按常见的猜', none: '不打伤害' };
 
 /** 倍率和上限是怎么知道的。 @param {{basis: import('./setup.js').Basis, found: import('./potency.js').Found|null}} strength */
 export function describeBasis({ basis, found, potency }) {

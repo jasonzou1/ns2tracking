@@ -22,8 +22,10 @@ const SUPPORT = SUMMON_SLOTS - 1;
  * @property {(string|null)[]} summons 主召唤、副召唤 4 个、好友召唤
  * @property {'weapons'|'totals'} grid 按武器盘算，还是直接用合计
  * @property {Totals} totals
+ * @property {(string|null)[]} [mainHand] 直接用合计时的主手武器，只有一格，只用来决定主角的奥义
  * @property {number|'auto'} [skillLevel] 资料库里的武器，技能当作几级；auto 是每把武器练满时的等级
  * @property {Record<number, {attack?: number, hp?: number}>} typed 按游戏里显示的数值填的攻击和 HP
+ * @property {import('./own.js').LeaderKit|null} [leader] 从游戏带入时，主角带的技能和奥义；null 是最近一场带的
  *
  * @typedef {object} Totals 不排武器，直接填合计
  * @property {string} element 主角的属性
@@ -86,6 +88,7 @@ export function composeTeam(team, catalog) {
   const weapons = pickAll('weapons', team.weapons);
   const summons = pickAll('summons', team.summons);
   const isTotals = team.grid === 'totals';
+  const [inHand] = isTotals ? pickAll('weapons', team.mainHand ?? []) : weapons;
   const mainElement = teamElement(team, weapons);
   const own = summons.slice(0, SUPPORT);
   const loadout = { weapons, auras: aurasOf(summons), skillLevel: team.skillLevel ?? AUTO_LEVEL };
@@ -94,11 +97,11 @@ export function composeTeam(team, catalog) {
     if (!character) return [];
     const isLeader = slot === 0;
     // 主角擅长什么看职业，这里不知道职业，当作擅长手上拿的主手武器。
-    const kinds = isLeader && weapons[0]?.kind ? [...character.kinds, weapons[0].kind] : character.kinds;
+    const kinds = isLeader && inHand?.kind ? [...character.kinds, inHand.kind] : character.kinds;
     const unit = { ...character, slot, leader: isLeader, element: character.element === 'any' ? mainElement : character.element, kinds };
     const typed = team.typed[slot] ?? {};
     // 主角的奥义由主手武器决定。
-    const ca = (isLeader && !isTotals && weapons[0]?.ca) || character.ca;
+    const ca = (isLeader && inHand?.ca) || character.ca;
     if (isTotals) return { ...unit, ca, attack: typed.attack ?? team.totals.attack, hp: typed.hp ?? team.totals.hp, gridAt: () => ({ bonuses: team.totals.bonuses, others: {} }) };
 
     const { aura, sumAt } = gridFor(unit, loadout);

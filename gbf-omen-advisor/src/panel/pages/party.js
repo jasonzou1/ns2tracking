@@ -3,6 +3,7 @@
  */
 import { formatAgo, formatDuration, formatMoment } from '../../core/clock.js';
 import { formatCount, formatDamage } from '../../core/labels.js';
+import { currentParty, listParties, SOURCES } from '../../core/pages/current.js';
 import { elementOfParty, listLoadouts, viewLoadouts } from '../../core/pages/loadouts.js';
 import { comparables, compareParties, partyAsText, usualPair, viewParty } from '../../core/party-view.js';
 import { card, foldable, h, table } from '../dom.js';
@@ -11,15 +12,43 @@ import { button, choose, controls, copyButton, detail, note, pictureButtons, ris
 import { memberList, summonList, swapRows, totalTable, weaponTable } from './party-parts.js';
 
 const HOW = '在游戏里打开编队页，就会记下看到的队伍，保留最近 12 支。';
+const HOW_NOW = '进一场战斗，这里就会显示带的是哪支队伍。';
 
 /** 名字、角色详细页、玩家在「计算」页给图标指定过的含义。 */
 const knownFrom = ({ characters, names, calculator }) => ({ characters, names, icons: calculator?.icons ?? {} });
 
 /* ---------- 队伍 ---------- */
 
+const PARTIAL = '只从战斗里读到了队员、召唤石和主手武器。在游戏里打开一次这支队伍的编队页，就能补上其他武器和武器技能的合计。';
+const STALE = '后备或者召唤石和看编队页的时候不一样了，武器盘可能也换过。在游戏里打开一次这支队伍的编队页就会更新。';
+
+/** 选哪支队伍来看。不选就一直跟着现在用的那支。 */
+function partyChoice(parties, chosen, current, ui) {
+  const label = ({ id, name, at }) => (id === current?.party.id ? `${name}（现在用的）` : `${name}（${formatAgo(at, ui.now)}看的）`);
+  return choose('看哪支队伍', 'party', parties.map((party) => [party.id, label(party)]), chosen.id, (id) => ui.set({ partyId: id === current?.party.id ? '' : id }));
+}
+
+/** 为什么说它是现在用的，还缺什么。 */
+const sourceLines = ({ from, at, isStale, party }, now) => [
+  detail(`现在用的队伍：${formatAgo(at, now)}，${SOURCES[from]}。`),
+  party.isPartial && h('p', { className: 'detail warn' }, PARTIAL),
+  isStale && h('p', { className: 'detail warn' }, STALE),
+];
+
+/** 只有读过编队页的队伍才有的：游戏给的预测伤害。 */
+const estimateTiles = ({ estimate, place }) => [
+  h(
+    'dl',
+    { className: 'tiles' },
+    [['对有利属性', estimate.strong], ['对普通属性', estimate.even]].map(([label, value]) => h('div', {}, h('dt', {}, label), h('dd', {}, value > 0 ? formatCount(value) : '不知道'))),
+  ),
+  detail([place, '游戏给的预测伤害'].filter(Boolean).join(' · ')),
+];
+
 function partyView(data, ui) {
-  const parties = data.parties.filter(({ gear }) => gear);
-  if (parties.length === 0) return [waiting('还没有队伍', HOW)];
+  const current = currentParty(data);
+  const parties = listParties(data).filter(({ gear }) => gear);
+  if (parties.length === 0) return [waiting('还没有队伍', `${HOW}${HOW_NOW}`)];
   const chosen = parties.find(({ id }) => id === ui.local.partyId) ?? parties[0];
   const view = viewParty(chosen, knownFrom(data));
   return [
@@ -27,28 +56,26 @@ function partyView(data, ui) {
       view.name,
       view.at,
       ui.now,
-      parties.length > 1 && controls(choose('看哪支队伍', 'party', parties.map(({ id, name, at }) => [id, `${name}（${formatAgo(at, ui.now)}）`]), chosen.id, (partyId) => ui.set({ partyId }))),
-      h(
-        'dl',
-        { className: 'tiles' },
-        [['对有利属性', view.estimate.strong], ['对普通属性', view.estimate.even]].map(([label, value]) => h('div', {}, h('dt', {}, label), h('dd', {}, value > 0 ? formatCount(value) : '不知道'))),
-      ),
-      detail([view.place, '游戏给的预测伤害'].filter(Boolean).join(' · ')),
+      parties.length > 1 && controls(partyChoice(parties, chosen, current, ui)),
+      chosen === current?.party && sourceLines(current, ui.now),
+      !view.isPartial && estimateTiles(view),
       controls(
         copyButton('复制成文字', 'copy-party', () => partyAsText(view)),
         pictureButtons(view.name, { columns: 2 }),
-        button('存下来比较', 'keep-party', () => {
-          ui.edit('snapshots', 'add', chosen);
-          ui.set({ saved: chosen.id });
-        }, { title: '编队页每次打开都会更新。先存一份现在的样子，改完之后到「比较」里看差多少' }),
-        riskyButton('从列表里去掉', 'remove-party', () => ui.edit('parties', 'remove', chosen.id)),
+        !view.isPartial && [
+          button('存下来比较', 'keep-party', () => {
+            ui.edit('snapshots', 'add', chosen);
+            ui.set({ saved: chosen.id });
+          }, { title: '编队页每次打开都会更新。先存一份现在的样子，改完之后到「比较」里看差多少' }),
+          riskyButton('从列表里去掉', 'remove-party', () => ui.edit('parties', 'remove', chosen.id)),
+        ],
       ),
       ui.local.saved === chosen.id && h('p', { className: 'note', role: 'status' }, '存好了，在「比较」里可以选。'),
     ),
     titled('队员', null, ui.now, memberList(view.members, ui, 'party'), note('觉醒和指环在编队页上就有；自动技能、EX 强化、耳环和神器要在游戏里点开过角色的详细页才知道。')),
-    titled('武器', null, ui.now, weaponTable(view.weapons, ui, 'party')),
+    titled('武器', null, ui.now, view.weapons.length > 0 && weaponTable(view.weapons, ui, 'party'), view.isPartial && detail('其他武器还没读到。')),
     titled('召唤石', null, ui.now, summonList(view.summons)),
-    titled('合计', null, ui.now, totalTable(view.totals)),
+    !view.isPartial && titled('合计', null, ui.now, totalTable(view.totals)),
   ];
 }
 
@@ -146,7 +173,7 @@ const VIEWS = { party: { label: '队伍', render: partyView }, compare: { label:
 /** @type {import('./host.js').Page} */
 export const party = {
   id: 'party',
-  keys: ['parties', 'snapshots', 'characters', 'names', 'loadouts', 'calculator'],
+  keys: ['parties', 'current', 'snapshots', 'characters', 'names', 'loadouts', 'calculator'],
   render(data, ui) {
     const view = ui.local.view ?? 'party';
     const tabs = segments('看什么', 'party-view', Object.entries(VIEWS).map(([id, { label }]) => [id, label]), view, (next) => ui.set({ view: next }));

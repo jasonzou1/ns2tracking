@@ -54,15 +54,17 @@ function weaponBoard(weapons, images) {
 }
 
 export function weaponTable(weapons, ui, scope) {
-  const images = gameImages(weapons.map(({ slot, name, picture }) => ({ name, picture, sizes: slot === 0 ? TALL : WIDE })), { className: 'art' });
-  const rows = () => weapons.map(({ label, name, element, level, notes }) => [label, h('span', {}, name, notes.length > 0 && h('small', {}, notes.join(' · '))), element, level ? String(level) : '']);
+  // 只知道主手一把时写成一行，不画一大片空格子。
+  const isGrid = weapons.length > 1;
+  const images = gameImages(weapons.map(({ slot, name, picture }) => ({ name, picture, sizes: isGrid && slot === 0 ? TALL : WIDE })), { className: 'art' });
+  const rows = () => weapons.map(({ label, name, element, level, notes }, i) => [label, named(images[i], name, notes.length > 0 && h('small', {}, notes.join(' · '))), element, level ? String(level) : '']);
   const skills = weapons.filter((weapon) => weapon.skills.length > 0);
   const skillList = (weapon) => {
     const icons = gameImages(weapon.skills, { className: 'symbol' });
     return h('dl', { className: 'skills', lang: 'ja' }, weapon.skills.flatMap(({ name, text }, i) => [h('dt', {}, named(icons[i], name)), h('dd', {}, text)]));
   };
   return [
-    images.some(Boolean) ? weaponBoard(weapons, images) : table(['格子', '武器', '属性', '等级'], rows(), { className: 'grid-weapons' }),
+    isGrid && images.some(Boolean) ? weaponBoard(weapons, images) : table(['格子', '武器', '属性', '等级'], rows(), { className: 'grid-weapons' }),
     skills.length > 0 &&
       foldable(ui, `${scope}:weapon-skills`, '每把武器的技能', h('ul', { className: 'rows stacked' }, skills.map((weapon) => h('li', {}, h('strong', {}, `${weapon.label} ${weapon.name}`), skillList(weapon))))),
   ];

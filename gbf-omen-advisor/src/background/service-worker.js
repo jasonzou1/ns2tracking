@@ -8,6 +8,7 @@ import { reduceBattle } from '../core/battle-state.js';
 import { createEvidence, observe } from '../core/damage/observe.js';
 import { createLearned, learn } from '../core/learner.js';
 import { recordOmens } from '../core/omen-book.js';
+import { listParties } from '../core/pages/current.js';
 import { completePages, editPages, emptyPages, readPage } from '../core/pages/index.js';
 import { addNotices, countUnseen, findNotices } from '../core/pages/notices.js';
 import { charactersIn, findParty, rememberCharacters } from '../core/party.js';
@@ -98,7 +99,7 @@ function onAction(event, now) {
   if (event.endpoint === 'start' && result.state) rememberCharacters(data.roster, charactersIn(result.state), now);
   if (result.outcome) {
     learn(data.learned, result.outcome, now);
-    observe(data.evidence, result.outcome, findParty(data.parties, result.outcome.before), now);
+    observe(data.evidence, result.outcome, findParty(listParties(data), result.outcome.before), now);
   }
   if (result.state) recordOmens(data.book, result, now);
   data.state = result.state;
@@ -141,8 +142,8 @@ const HANDLERS = {
   },
   /** 只清从战斗里学到的、读到的队伍和遇到过的敌人，玩家自己设的、各种记录都保留。 */
   forgetLearned() {
-    const { parties, encounters } = emptyPages();
-    put({ ...createKnowledge(), parties, encounters });
+    const { parties, current, encounters } = emptyPages();
+    put({ ...createKnowledge(), parties, current, encounters });
     isViewStale = true;
   },
 };
@@ -161,6 +162,11 @@ async function handle(message) {
   isViewStale = false;
   await save();
 }
+
+/** 「计算」页的设置由它自己存，这边预测伤害时也要用。 */
+chrome.storage.local.onChanged.addListener(({ calculator }) => {
+  if (data && calculator) data.calculator = calculator.newValue;
+});
 
 /** 打开浏览器时图标上的数字是空的，重新写上。 */
 chrome.runtime.onStartup.addListener(load);

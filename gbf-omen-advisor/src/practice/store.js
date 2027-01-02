@@ -4,16 +4,18 @@
  */
 import { editsFor, composeSetups } from '../core/damage/setup.js';
 import { strongAgainst } from '../core/elements.js';
-import { encounters } from '../core/pages/encounters.js';
+import { currentParty, listParties } from '../core/pages/current.js';
+import { encounters, latestBoss } from '../core/pages/encounters.js';
+import { LEADER } from '../core/party.js';
 import { createCatalog } from '../core/practice/catalog.js';
 import { createFaces } from '../core/practice/faces.js';
 import { libraryFoes, packFoe } from '../core/practice/foes.js';
-import { belongingsOf, teamFrom } from '../core/practice/own.js';
+import { belongingsOf, dressLeader, importNotes, teamFrom } from '../core/practice/own.js';
 import { readPack } from '../core/practice/pack.js';
 import { completePractice, completeTeam } from '../core/practice/settings.js';
 import { statusIconsIn } from '../core/practice/status-icons.js';
 import { tuneFoe } from '../core/practice/tune.js';
-import { SAMPLE_PACK, sampleTeam } from '../data/practice-samples.js';
+import { SAMPLE_LEADER, SAMPLE_PACK, sampleTeam } from '../data/practice-samples.js';
 import { openDatabase } from '../images/database.js';
 import { openPictures } from '../images/pictures.js';
 import { knownFrom, openStore } from '../panel/calculator/store.js';
@@ -45,10 +47,13 @@ export async function openPractice(onChange) {
   let seen = met;
   let statusIcons = statusIconsIn(statusNames);
   let packs = (await packTable.values()).map((json) => ({ json, ...readPack(json) })).filter(({ pack }) => pack);
+  /** 由数据算出来的，数据变了才重算；`dressed` 还和编队里主角带的技能有关。 */
   let derived = null;
+  let dressed = null;
 
   function refresh() {
     derived = null;
+    dressed = null;
   }
   chrome.storage.local.onChanged.addListener(({ encounters: changed, statusNames: names }) => {
     if (names) statusIcons = statusIconsIn(names.newValue ?? {});
@@ -58,32 +63,57 @@ export async function openPractice(onChange) {
     onChange();
   });
 
-  /** 由数据算出来的，变了才重算。 */
   function derive() {
     const known = knownFrom(model);
     const library = model.library?.library ?? null;
-    const own = belongingsOf({ roster: model.roster, summons: seen.summons, library, source: known.library, matches: known.matches, known: potencyFrom(known) });
-    const catalog = createCatalog({ packs: [SAMPLES, own.pack, ...packs.map(({ pack }) => pack)], library });
+    const potencies = potencyFrom(known);
+    const own = belongingsOf({ roster: model.roster, summons: seen.summons, library, source: known.library, matches: known.matches, known: potencies });
     const foes = [
       ...packs.flatMap(({ pack }) => pack.bosses.map((boss) => ({ id: boss.guide.id, name: boss.guide.zh, image: boss.image, build: () => packFoe(boss), isOwn: true }))),
       ...libraryFoes().map((foe) => ({ ...foe, isMet: Boolean(seen.bosses[foe.id]) })),
     ];
-    return { known, library, own, catalog, foes };
+    /** 编队页或者战斗里读到的队伍 → 练习场的编队。读不到的部分按常见的算。 */
+    const bringIn = (found) => {
+      const { party } = found;
+      const leaderSeen = model.roster[LEADER];
+      const setups = composeSetups(party, editsFor(party, model.settings.edits[party.id]), known);
+      const team = completeTeam(teamFrom(party, setups.now, own, completeTeam({ members: [SAMPLE_LEADER] }), leaderSeen));
+      return { ...found, team, notes: importNotes(found, setups, own, team, leaderSeen) };
+    };
+    const inUse = currentParty(model);
+    return { library, potencies, own, foes, bringIn, inUse: inUse && bringIn(inUse), lastMet: latestBoss(seen, foes) };
   }
   const now = () => (derived ??= derive());
+
+  /** 主角带哪些技能跟着编队走，所以换了编队要重新算。 */
+  function dress() {
+    const { own, library, potencies, inUse } = now();
+    const mine = dressLeader(own, (settings.team ?? inUse?.team)?.leader, potencies);
+    return { own: mine, catalog: createCatalog({ packs: [SAMPLES, mine.pack, ...packs.map(({ pack }) => pack)], library }) };
+  }
+  const nowDressed = () => (dressed ??= dress());
 
   const app = {
     settings,
     pictures,
-    parties: () => model.parties,
+    /** 读到过的队伍，现在用的在最前面。 */
+    parties: () => listParties(model),
+    /** 游戏里现在用的队伍，已经换成练习场的编队；还不知道是 null。 */
+    get inUse() {
+      return now().inUse;
+    },
+    /** 最近打过的 Boss，没有是 null。 */
+    get lastMet() {
+      return now().lastMet;
+    },
     get library() {
       return now().library;
     },
     get own() {
-      return now().own;
+      return nowDressed().own;
     },
     get catalog() {
-      return now().catalog;
+      return nowDressed().catalog;
     },
     get foes() {
       return now().foes;
@@ -93,32 +123,35 @@ export async function openPractice(onChange) {
       createFaces({
         index: pictures.index,
         chosen: settings.faces,
-        own: now().own,
-        library: now().library,
+        own: app.own,
+        library: app.library,
         bosses: seen.bosses,
         statusIcons,
-        written: (kind, id) => (kind === 'bosses' ? now().foes.find((boss) => boss.id === id) : now().catalog.find(kind, id)),
+        written: (kind, id) => (kind === 'bosses' ? app.foes.find((boss) => boss.id === id) : app.catalog.find(kind, id)),
       }),
     packs: () => packs,
 
-    /** 现在选的 Boss 和它的数值从哪来。 */
+    /** 现在选的 Boss 和它的数值从哪来。没选过的，就用最近打过的。 */
     foe() {
-      const listed = now().foes.find(({ id }) => id === settings.boss) ?? now().foes[0];
+      const listed = app.foes.find(({ id }) => id === settings.boss) ?? app.lastMet ?? app.foes[0];
       return tuneFoe(listed.build(), settings.tune[listed.id], seen.bosses[listed.id]);
     },
-    /** 还没排过编队时，用打这个 Boss 有利的示例队伍。 */
-    team: () => settings.team ?? completeTeam(sampleTeam(strongAgainst(app.foe().foe.element) ?? ANY_ELEMENT)),
+    /** 没排过编队时跟着游戏里现在用的；还没读到的话，用打这个 Boss 有利的示例队伍。 */
+    team: () => settings.team ?? app.inUse?.team ?? app.sampleFor(strongAgainst(app.foe().foe.element) ?? ANY_ELEMENT),
     sampleFor: (element) => completeTeam(sampleTeam(element)),
-    /** @param {(team: import('../core/practice/setup.js').Team) => void} change 直接改传进去的编队 */
-    editTeam(change) {
-      settings.team = structuredClone(app.team());
-      change(settings.team);
+    /** 读到的队伍 → 练习场的编队。 */
+    teamFrom: (party) => now().bringIn({ party }).team,
+    /** @param {import('../core/practice/setup.js').Team|null} team null 是跟着游戏里现在用的 */
+    useTeam(team) {
+      settings.team = structuredClone(team);
+      dressed = null;
       app.save();
     },
-    /** 编队页读到的队伍 → 练习场的编队。 */
-    teamFrom(party) {
-      const { now: setup } = composeSetups(party, editsFor(party, model.settings.edits[party.id]), now().known);
-      return teamFrom(party, setup, now().own, app.team());
+    /** @param {(team: import('../core/practice/setup.js').Team) => void} change 直接改传进去的编队 */
+    editTeam(change) {
+      const team = structuredClone(app.team());
+      change(team);
+      app.useTeam(team);
     },
     save: () => chrome.storage.local.set({ practice: settings }),
 

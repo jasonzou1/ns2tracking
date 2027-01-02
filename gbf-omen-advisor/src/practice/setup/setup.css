@@ -46,6 +46,39 @@
   margin-right: 8px;
 }
 
+/* 从游戏带入：名称、来源、按钮 */
+.sources li {
+  display: grid;
+  grid-template-columns: 5.5em 1fr auto;
+  align-items: center;
+  gap: 0 10px;
+  min-height: 34px;
+  margin-top: 4px;
+}
+
+.sources h3 {
+  margin: 0;
+}
+
+.sources small {
+  margin-left: 8px;
+  color: var(--muted);
+}
+
+.following {
+  padding: 0 12px;
+  color: var(--good);
+}
+
+/* 直接填合计时的主手武器：格子在左，说明在右 */
+.hand {
+  display: grid;
+  grid-template-columns: 74px 1fr;
+  align-items: center;
+  gap: 12px;
+  margin: 8px 0;
+}
+
 /* ---------- 对手 ---------- */
 
 .foe {

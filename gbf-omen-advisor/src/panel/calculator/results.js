@@ -9,13 +9,14 @@ import { select } from './fields.js';
 const TREND_CLASS = { up: 'good', down: 'bad', same: 'muted' };
 const trend = (change, prefix = '') => change && h('span', { className: TREND_CLASS[change.trend] }, prefix, change.text);
 
-/** 顶上一直看得到的那一行。 */
-export function renderSummary(result, turns) {
+/** 顶上一直看得到的那一行。 @param {{turns: number, isGuessed: boolean, isPartial?: boolean}} team isPartial 是武器盘还没读到 */
+export function renderSummary(result, { turns, isGuessed, isPartial }) {
+  if (!result && isPartial) return [h('strong', {}, '武器盘还没读到'), h('span', { className: 'muted' }, '在游戏里打开一次这支队伍的编队页，或者先打一轮普攻，就能算')];
   if (!result) return [h('strong', {}, '填上主角攻击力就能算'), h('span', { className: 'muted' }, '在下面「武器盘」里填，或者在游戏里打开编队页')];
   return [
     h('strong', {}, result.damage),
     trend(result.change, result.change?.trend === 'same' ? '改动后' : '改动后 '),
-    h('span', { className: 'muted' }, [`${turns} 回合`, turns > 1 && `每回合 ${result.perTurn}`, result.hpShare && `Boss 总 HP 的 ${result.hpShare}`].filter(Boolean).join(' · ')),
+    h('span', { className: 'muted' }, [`${turns} 回合`, turns > 1 && `每回合 ${result.perTurn}`, result.hpShare && `Boss 总 HP 的 ${result.hpShare}`, isGuessed && '按实战估计'].filter(Boolean).join(' · ')),
   ];
 }
 

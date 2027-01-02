@@ -61,6 +61,18 @@ const keepRecent = (book, most) =>
       .slice(0, most),
   );
 
+/**
+ * 最近打过的那个。一场里有好几个时，取 HP 最多的。
+ * @template {{id: string}} T
+ * @param {{bosses: Record<string, SeenBoss>}} seen
+ * @param {T[]} foes 能选的 Boss
+ * @returns {(T & {at: number})|null}
+ */
+export const latestBoss = ({ bosses }, foes) =>
+  foes
+    .flatMap((foe) => (bosses[foe.id] ? { ...foe, at: bosses[foe.id].at } : []))
+    .sort((a, b) => b.at - a.at || bosses[b.id].hp - bosses[a.id].hp)[0] ?? null;
+
 export const encounters = {
   /** @type {{bosses: Record<string, SeenBoss>, summons: Record<string, SeenSummon>}} */
   initial: { bosses: {}, summons: {} },

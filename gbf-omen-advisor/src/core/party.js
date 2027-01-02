@@ -9,8 +9,10 @@ import { findNumbers, normalizeText } from './text.js';
 
 const MAX_PARTIES = 12;
 const MAX_CHARACTERS = 80;
+/** 主角带过的技能组合记几种。 */
+const MAX_SETS = 12;
 /** 前排除了主角还有三个人，后面的是后备。 */
-const FRONT_PARTNERS = 3;
+export const FRONT_PARTNERS = 3;
 
 /** 主角没有角色编号，用这个代替。 */
 export const LEADER = 'leader';
@@ -33,6 +35,7 @@ export const LEADER_NAME = '主角';
  * @property {import('./gear.js').Gear} gear
  * @property {{id: string, image: string}|null} support 伤害试算里选的好友召唤石
  * @property {Party|null} [before] 上一次改动之前的样子
+ * @property {boolean} [isPartial] 从战斗数据里拼出来的：武器只有主手那把，没有武器技能的合计，见 battle-party.js
  *
  * @typedef {object} Character 见过的角色
  * @property {string} name
@@ -40,8 +43,11 @@ export const LEADER_NAME = '主角';
  * @property {string|null} pid 学习记录里用的编号，没一起进过战斗时是 null
  * @property {string} [image]  立绘的编号
  * @property {number} [hp]     最近一场战斗的最大 HP
- * @property {{id: string, name: string, text: string, iconType: number, recastMax: number, icon?: string}[]} skills
+ * @property {Skill[]} skills
+ * @property {Skill[][]} [sets] 主角每支队伍带的技能可以不同，带过的组合都记着，最近的在前
  * @property {number} at
+ *
+ * @typedef {{id: string, name: string, text: string, iconType: number, recastMax: number, icon?: string}} Skill
  */
 
 const number = (value) => findNumbers(normalizeText(value))[0]?.value ?? 0;
@@ -79,11 +85,12 @@ const readPartner = ({ master, param }) =>
 /** 战斗里的编号后面带着立绘，例如 `3040036000_02`。 */
 export const characterId = ({ index, pid }) => (index === 0 ? LEADER : pid.split('_')[0]);
 
-/** 前排同伴一样的里面，最近看过的那支。 @param {Party[]} parties @param {string[]} ids 角色编号，第一个是主角 */
-export function findPartyOf(parties, ids) {
-  const partnersOf = (list) => list.slice(1, FRONT_PARTNERS + 1).sort().join();
-  return parties.find((party) => partnersOf(party.members.map(({ id }) => id)) === partnersOf(ids)) ?? null;
-}
+/** 前排的三个同伴，不管顺序。 @param {string[]} ids 角色编号，第一个是主角 */
+export const partnersOf = (ids) => ids.slice(1, FRONT_PARTNERS + 1).sort().join();
+const frontOf = ({ members }) => partnersOf(members.map(({ id }) => id));
+
+/** 前排同伴一样的里面，排在最前面的那支。 @param {Party[]} parties @param {string[]} ids 角色编号，第一个是主角 */
+export const findPartyOf = (parties, ids) => parties.find((party) => frontOf(party) === partnersOf(ids)) ?? null;
 
 /** 这场战斗带的是哪支队伍。 */
 export const findParty = (parties, { members }) => findPartyOf(parties, members.map(characterId));
@@ -101,6 +108,12 @@ export const traitsKey = (memberId, party) => (memberId === LEADER ? `${LEADER}:
 /** 最近看过的排在前面。 @param {Party[]} parties */
 export const rememberParty = (parties, party) => [party, ...parties.filter(({ id }) => id !== party.id)].slice(0, MAX_PARTIES);
 
+/** 后备和倒下的人，游戏不给技能，这时不写，免得冲掉以前记下的。 */
+function skillsOf(skills, index) {
+  const own = skills.filter((skill) => skill.member === index).map(({ id, name, text, iconType, recastMax, icon }) => ({ id, name, text, iconType, recastMax, icon }));
+  return own.length > 0 ? { skills: own } : {};
+}
+
 /** 这场战斗里的角色，连同技能。 */
 export const charactersIn = ({ members, skills }) =>
   members.map((member) => ({
@@ -110,15 +123,34 @@ export const charactersIn = ({ members, skills }) =>
     pid: member.pid,
     image: member.image,
     hp: member.hpMax,
-    skills: skills.filter((skill) => skill.member === member.index).map(({ id, name, text, iconType, recastMax, icon }) => ({ id, name, text, iconType, recastMax, icon })),
+    ...skillsOf(skills, member.index),
   }));
+
+const namesOf = (skills) => skills.map(({ name }) => name).join();
+const rememberSet = (sets = [], skills = []) => (skills.length > 0 ? [skills, ...sets.filter((other) => namesOf(other) !== namesOf(skills))].slice(0, MAX_SETS) : sets);
+
+/**
+ * 主角在这支队伍里带的技能。编队页上只有名字，所以从带过的组合里找名字都对得上的。
+ * @param {Character|undefined} leader
+ * @param {Party} party
+ * @returns {{skills: Skill[], isKnown: boolean}} 找不到时用最近一场带的，isKnown 是 false
+ */
+export function leaderSkills(leader, party) {
+  const wanted = party.gear?.leader?.skills ?? [];
+  const latest = leader?.skills ?? [];
+  const found = [latest, ...(leader?.sets ?? [])].find((skills) => wanted.every(({ name }) => skills.some((skill) => skill.name === name)));
+  return { skills: found ?? latest, isKnown: Boolean(found) };
+}
 
 /**
  * 记下见过的角色（原地修改）。编队页上只有名字，技能要进过战斗才知道，所以和以前记的合并。
  * @param {Record<string, Character>} roster
  */
 export function rememberCharacters(roster, characters, at) {
-  for (const { id, ...character } of characters) roster[id] = { pid: null, skills: [], ...roster[id], ...character, at };
+  for (const { id, ...character } of characters) {
+    roster[id] = { pid: null, skills: [], ...roster[id], ...character, at };
+    if (id === LEADER) roster[id].sets = rememberSet(roster[id].sets, character.skills);
+  }
   const oldestFirst = Object.keys(roster).sort((a, b) => roster[a].at - roster[b].at);
   for (const id of oldestFirst.slice(0, -MAX_CHARACTERS)) delete roster[id];
 }

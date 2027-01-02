@@ -20,6 +20,8 @@ export const LISTS = {
     labels: range(WEAPON_SLOTS, (i) => (isMainSlot(i) ? '主手' : i < 10 ? `武器 ${i + 1}` : `追加 ${i - 9}`)),
     sizes: (index) => (isMainSlot(index) ? TALL : []),
   },
+  /** 直接填合计时，单独选一把主手武器。 */
+  mainHand: { kind: 'weapons', what: '武器', labels: ['主手武器'], sizes: () => TALL },
   summons: {
     kind: 'summons',
     what: '召唤石',

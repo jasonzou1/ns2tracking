@@ -6,11 +6,11 @@ import { elementLabel } from './elements.js';
 import { isOn, listOf, nameOf, toNumber } from './pages/read.js';
 
 /** 主手 1 把、其他 9 把、追加 3 把。 */
-const WEAPON_SLOTS = 13;
+export const WEAPON_SLOTS = 13;
 /** 主召唤、副召唤 4 个。 */
-const SUMMON_SLOTS = 5;
+export const SUMMON_SLOTS = 5;
 /** 只算数值、不能召唤的两个。 */
-const SUB_SUMMON_SLOTS = 2;
+export const SUB_SUMMON_SLOTS = 2;
 const SKILL_FIELDS = ['skill1', 'skill2', 'skill3'];
 /** 角色觉醒的种类。 */
 export const AWAKENINGS = { 1: '平衡', 2: '攻击', 3: '防御', 4: '连击' };
@@ -57,6 +57,9 @@ function readWeapon({ master, param, ...raw }) {
     skills,
   };
 }
+
+/** 战斗里只看得到主手武器的编号。 @returns {DeckWeapon} */
+export const bareWeapon = (id, element) => ({ id, image: id, name: '', element, level: null, key: '', awakening: 0, awakeningName: '', odiant: '', skills: [] });
 
 const readSummon = ({ master, param }, quickId) =>
   master?.id ? { id: String(master.id), image: String(param?.image_id ?? master.id), name: nameOf(master.name) || `召唤石 ${master.id}`, isQuick: Boolean(param?.id) && String(param.id) === String(quickId) } : null;

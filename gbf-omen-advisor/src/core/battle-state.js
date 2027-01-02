@@ -146,7 +146,8 @@ const readStatuses = (condition) =>
  */
 export const skillIdentity = (abilityId, name) => `${abilityId}:${name}`;
 
-function readSkills(rawAbility) {
+/** 前排每个人的技能，后备的游戏不给。 @param {object} rawAbility 接口里的 `ability` */
+export function readSkills(rawAbility) {
   return toList(rawAbility).flatMap((character) =>
     toEntries(character?.list).flatMap(([slot, variants]) => {
       const raw = toList(variants)[0];
@@ -191,6 +192,12 @@ function readSummon(raw, key) {
 /** 这场战斗的敌人。 @param {object} response 进入战斗时的 */
 export const readBosses = (response) => toList(response.boss?.param).map(readBoss);
 
+/** 带进战斗的队员，照编队的顺序：前 4 个是前排，后面是后备。中途有人倒下换了人，顺序也不变。 @param {object} response 进入战斗时的 */
+export const readMembers = (response) => toList(response.player?.param).map(readMember);
+
+/** 主召唤在 readSummons 里的 key。 */
+const MAIN_SUMMON = '1';
+
 /** 带进战斗的召唤石，最后一个是好友的。 @param {object} response 进入战斗时的 */
 export function readSummons(response) {
   const own = toList(response.summon).map((raw, index) => (raw?.id ? readSummon(raw, String(index + 1)) : null));
@@ -227,6 +234,9 @@ function continueOmens(current, previous, turn) {
   });
 }
 
+/** 主手武器和主召唤。这两样换了，就是另一套武器盘；不知道时是空的。 */
+const readGrid = ({ weapon }, summons) => (weapon?.weapon ? `${weapon.weapon}/${summons.find(({ key }) => key === MAIN_SUMMON)?.id ?? ''}` : '');
+
 function startBattle(previous, response, names) {
   const raidId = String(response.raid_id ?? '');
   const turn = number(response.turn, 1);
@@ -236,6 +246,7 @@ function startBattle(previous, response, names) {
   // 同一回合内刷新页面，之前累计的进度仍然有效。
   const sameTurn = earlier?.turn === turn ? earlier : null;
   const known = sameTurn?.omens ?? [];
+  const summons = readSummons(response);
 
   const state = {
     raidId,
@@ -243,10 +254,11 @@ function startBattle(previous, response, names) {
     turn,
     ended: false,
     bosses: readBosses(response),
-    members: toList(response.player?.param).map(readMember),
+    members: readMembers(response),
     formation: toList(response.formation).map(Number),
     skills: readSkills(response.ability),
-    summons: readSummons(response),
+    summons,
+    grid: readGrid(response, summons),
     summonEnabled: flag(response.summon_enable ?? 1),
     summonDisabled: flag(response.summon_disable_type),
     caLocked: flag(response.special_skill_flag),

@@ -27,7 +27,7 @@ const MAIN_SHARE = 0.9;
 /**
  * @typedef {object} Clue 一条线索
  * @property {string} battle   哪一场战斗
- * @property {string|null} grid 当时的武器盘，见 Evidence.grids；没读到过编队页是 null
+ * @property {string|null} grid 当时的武器盘，见 Evidence.grids；没读到过这支队伍的编队页是 null
  * @property {number[]} normal 普攻每一击的伤害，不含追击
  * @property {number[]} hits   奥义一次、或者技能每一下的伤害
  * @property {number} times    用一次打几下
@@ -44,8 +44,13 @@ const MAIN_SHARE = 0.9;
  * @property {Record<string, {clues: Clue[], at: number}>} cas    奥义，键见 traitsKey
  * @property {Record<string, {clues: Clue[], at: number}>} skills 以技能 id 为键
  * @property {Record<string, import('../party.js').Party['effects']>} grids 线索里提到的武器盘
- * @property {{id: string, normals: Strikes[], uses: (Strikes & {book: 'cas'|'skills', key: string, times: number})[]}|null} battle
- *   正在打的这一场
+ * @property {Battle|null} battle 正在打的这一场
+ *
+ * @typedef {object} Battle
+ * @property {string} id
+ * @property {string} party 带的是哪支队伍，不知道是空的
+ * @property {Strikes[]} normals
+ * @property {(Strikes & {book: 'cas'|'skills', key: string, times: number})[]} uses
  */
 
 /** @returns {Evidence} */
@@ -93,11 +98,10 @@ const hitsOf = (contributions, target, source) => contributions.toward(target).h
 function strikesIn(outcome, party) {
   const { action, used, tally, before } = outcome;
   const found = { normals: [], uses: [] };
-  const describe = (index, target, values, nth = 0) => ({
-    owner: characterId(before.members[index]),
-    ...situationAt(outcome, index, target, nth),
-    values,
-  });
+  const describe = (index, target, values, nth = 0) => {
+    const { enemyId, boss, self } = situationAt(outcome, index, target, nth);
+    return { owner: characterId(before.members[index]), enemyId, boss, self, values };
+  };
 
   if (action === 'attack') {
     for (const [pos, { actions }] of tally.actors) {
@@ -158,11 +162,11 @@ export function observe(evidence, outcome, party, at) {
   if (normals.length + uses.length === 0) return;
   const id = outcome.before.raidId;
   const known = evidence.battle?.id === id ? evidence.battle : { normals: [], uses: [] };
-  const battle = { id, normals: [...known.normals, ...normals].slice(-MAX_STRIKES), uses: [...known.uses, ...uses].slice(-MAX_STRIKES) };
+  const battle = { id, party: party?.id ?? '', normals: [...known.normals, ...normals].slice(-MAX_STRIKES), uses: [...known.uses, ...uses].slice(-MAX_STRIKES) };
   evidence.battle = battle;
 
   // 先放技能、后普攻也要对得上，所以每次行动之后把这一场重新配一遍。
-  const grid = party ? fingerprint(party) : null;
+  const grid = party && !party.isPartial ? fingerprint(party) : null;
   const found = new Map();
   for (const use of battle.uses) {
     const clue = pair(use, battle.normals);
@@ -173,7 +177,7 @@ export function observe(evidence, outcome, party, at) {
     const best = clues.sort((a, b) => a.gap - b.gap).slice(0, CLUES_PER_BATTLE);
     replaceClues(evidence, use, id, best, at);
   }
-  if (party) evidence.grids[grid] = party.effects;
+  if (grid !== null) evidence.grids[grid] = party.effects;
   const mentioned = new Set([evidence.cas, evidence.skills].flatMap(Object.values).flatMap(({ clues }) => clues.map((clue) => clue.grid)));
   for (const key of Object.keys(evidence.grids)) if (!mentioned.has(key)) delete evidence.grids[key];
 }

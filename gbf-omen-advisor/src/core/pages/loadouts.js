@@ -4,6 +4,7 @@
  */
 import { findPartyOf, lineupOf } from '../party.js';
 import { summarizeBattle } from '../record/battles.js';
+import { listParties } from './current.js';
 import { raidIdIn } from './quests.js';
 
 const MAX_LOADOUTS = 80;
@@ -51,8 +52,8 @@ export const loadouts = {
       const record = data.battles.find(({ raidId }) => raidId === raidIdIn(path));
       // 已经有掉落的，是又打开了一次结算页。
       if (!record?.questId || record.rewards) return state;
-      const found = findPartyOf(data.parties, record.fighters.map(({ id }) => id));
-      if (!found?.gear) return state;
+      const found = findPartyOf(listParties(data).filter(({ gear, isPartial }) => gear && !isPartial), record.fighters.map(({ id }) => id));
+      if (!found) return state;
       const { before: _, ...party } = found;
       const key = `${record.questId}:${lineupOf(party)}`;
       const known = state.list.find((loadout) => loadout.key === key);

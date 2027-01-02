@@ -7,12 +7,11 @@ import { createEvidence } from '../../core/damage/observe.js';
 import { createInference } from '../../core/damage/potency.js';
 import { choicesOf, composeSetups, editsFor } from '../../core/damage/setup.js';
 import { createLearned } from '../../core/learner.js';
+import { current, currentParty, listParties } from '../../core/pages/current.js';
 import { upgradeKnowledge } from '../../core/upgrade.js';
 import { openLibrary } from '../library.js';
 
 const defaultSettings = () => ({
-  /** 选中的队伍，空的是最近看过的那支。 */
-  selected: null,
   /** 队伍 id → 玩家对它的改动，见 setup.js 的 Edits。 */
   edits: {},
   icons: {},
@@ -29,7 +28,7 @@ const defaultSettings = () => ({
   skillLevel: 15,
 });
 
-const WATCHED = { parties: [], roster: {}, learned: createLearned(), evidence: createEvidence() };
+const WATCHED = { parties: [], current: current.initial, roster: {}, learned: createLearned(), evidence: createEvidence() };
 
 /**
  * @param {(changed: string[]) => void} onChange 后台写入了新的数据，或者资料库读好了
@@ -37,7 +36,11 @@ const WATCHED = { parties: [], roster: {}, learned: createLearned(), evidence: c
  */
 export async function openStore(onChange, open = openLibrary) {
   const { calculator, ...model } = upgradeKnowledge(await chrome.storage.local.get({ ...WATCHED, calculator: {} }));
-  model.settings = { ...defaultSettings(), ...calculator };
+  // 以前把选中的队伍也存下来，换了队伍就对不上了。
+  const { selected: _, ...saved } = calculator;
+  model.settings = { ...defaultSettings(), ...saved };
+  /** 选中的队伍，空的就跟着现在用的那支走。只在这次打开面板时有用，不存。 */
+  model.selected = '';
   moveChargeAttacks(model.settings);
   model.infer = createInference();
   model.library = null;
@@ -82,15 +85,15 @@ export function putPotency(book, key, field, value) {
 
 /** 拼一支队伍时要知道的东西，见 setup.js 的 Known。 */
 export function knownFrom({ roster, learned, evidence, infer, library, settings: { icons, traits, potencies, matches } }) {
-  return { icons, traits, potencies, roster, learned, inferred: infer(evidence, icons), library: library?.source ?? null, matches };
+  return { icons, traits, potencies, roster, learned, inferred: infer(evidence, icons), library: library?.source ?? null, matches, battle: evidence.battle };
 }
 
 /** 由数据算出界面要用的东西。 */
 export function derive(model) {
-  const { parties, library, settings } = model;
-  const { selected, edits, enemy, buffs, turns, hpPercent, skillLevel } = settings;
+  const { edits, enemy, buffs, turns, hpPercent, skillLevel } = model.settings;
+  const parties = listParties(model);
   const choices = choicesOf(parties);
-  const party = choices.find(({ id }) => id === selected) ?? choices[0];
+  const party = choices.find(({ id }) => id === model.selected) ?? choices[0];
   const known = knownFrom(model);
   const { inferred } = known;
   const setupsOf = (choice) => composeSetups(choice, editsFor(choice, edits[choice.id]), known);
@@ -98,6 +101,10 @@ export function derive(model) {
   const boss = LIBRARY.find(({ id }) => id === enemy.id) ?? null;
   const defense = BOSS_DEFENSE[enemy.id];
   return {
+    /** 现在用的队伍，不知道是 null。 */
+    inUse: currentParty(model),
+    /** 读到过的队伍，现在用的在最前面。 */
+    parties,
     choices,
     party,
     setups,
@@ -107,16 +114,18 @@ export function derive(model) {
       matchup: enemy.matchup,
       defense: enemy.defense ?? defense?.value ?? DEFAULT_DEFENSE,
       defenseDown: enemy.defenseDown,
-      buffs,
+      // 按实战估计的，当时的增益已经算在里面了。
+      buffs: party.isPartial ? {} : buffs,
       turns,
     },
     situation: { level: skillLevel, hpPercent, aura: party.aura },
     inferred,
-    canCompare: parties.some((other) => other !== party),
+    // 按实战估计的带着当时的增益，和按武器盘算的放在一起比不公平。
+    canCompare: !party.isPartial && parties.some((other) => other !== party && !other.isPartial),
     /** 各队对比用：每支队伍都用改动之前的样子，选中的这支用改动之后的。每队都要反推倍率，展开了才算。 */
     listTeams: () =>
       choices
-        .filter((choice) => choice === party || parties.includes(choice))
+        .filter((choice) => choice === party || (parties.includes(choice) && !choice.isPartial))
         .map((choice) => ({ name: choice.name, setup: choice === party ? setups.next : setupsOf(choice).now, isCurrent: choice === party })),
   };
 }

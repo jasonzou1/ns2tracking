@@ -24,6 +24,8 @@ const SAME_VALUE = 0.95;
 const STATUS_DISCOUNT = 0.8;
 const LEVEL_DIFFERENCE = 0.5;
 const ENEMY_DISCOUNT = 0.5;
+/** 换了一套武器盘，伤害可能差好几倍，只有没别的记录时才拿来参考。 */
+const GRID_DISCOUNT = 0.1;
 const EPSILON = 1e-9;
 
 /**
@@ -33,6 +35,7 @@ const EPSILON = 1e-9;
  * @property {string} enemyId
  * @property {string[]} boss 敌人身上的增减益
  * @property {string[]} self 自己身上的增减益
+ * @property {string} [grid]  带的是哪套武器盘，见 battle-state.js 的 readGrid
  *
  * @typedef {object} Strike
  * @property {number} swings     连击次数，奥义是 0
@@ -93,8 +96,8 @@ function record(learned, kind, id, sample, at) {
 }
 
 /** 某个角色出手时的局面；不知道打的是谁时，当作第一个还活着的敌人。 */
-export function situationOf({ bosses }, member, target = bosses.findIndex(({ alive }) => alive)) {
-  return { enemyId: bosses[target]?.enemyId ?? '', boss: bosses[target]?.statuses ?? [], self: member.statuses };
+export function situationOf({ bosses, grid }, member, target = bosses.findIndex(({ alive }) => alive)) {
+  return { enemyId: bosses[target]?.enemyId ?? '', boss: bosses[target]?.statuses ?? [], self: member.statuses, ...(grid && { grid }) };
 }
 
 const baseOf = (status) => status.split('_', 1)[0];
@@ -171,8 +174,11 @@ export function differences(then, now) {
   }, 0);
 }
 
-const relevance = ({ enemyId, boss, self }, now) =>
-  STATUS_DISCOUNT ** (differences(boss, now.boss) + differences(self, now.self)) * (enemyId === now.enemyId ? 1 : ENEMY_DISCOUNT);
+/** 有一边不知道带的是什么时，当作没换过。 */
+export const isOtherGrid = ({ grid }, now) => Boolean(grid && now.grid && grid !== now.grid);
+
+const relevance = (sample, now) =>
+  STATUS_DISCOUNT ** (differences(sample.boss, now.boss) + differences(sample.self, now.self)) * (sample.enemyId === now.enemyId ? 1 : ENEMY_DISCOUNT) * (isOtherGrid(sample, now) ? GRID_DISCOUNT : 1);
 
 export const samplesOf = (book, id) => book[id]?.samples ?? [];
 

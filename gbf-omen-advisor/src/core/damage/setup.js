@@ -4,11 +4,12 @@
 import { measure } from '../contribution.js';
 import { elementOf } from '../elements.js';
 import { average } from '../learner.js';
-import { fingerprint, LEADER, traitsKey } from '../party.js';
+import { fingerprint, LEADER, leaderSkills, traitsKey } from '../party.js';
 import { entryIn } from '../library/listed.js';
 import { characterPicture } from '../pictures.js';
 import { parseSkill } from '../skill-parser.js';
 import { solveEstimate } from './calculator.js';
+import { estimateFromHits } from './from-hits.js';
 import { readEffects } from './icons.js';
 import { typicalPotency } from './infer.js';
 
@@ -53,6 +54,7 @@ export const choicesOf = (parties) => [...parties, BLANK_PARTY];
  * @property {import('../learner.js').Learned} learned
  * @property {ReturnType<typeof import('../library/source.js').createSource>|null} [library] 资料库；还没读进来是 null
  * @property {Record<string, {entry?: string, version?: string}>} [matches] 玩家选过的：角色 id → 资料库里的编号和奥义版本，见 source.js
+ * @property {import('./observe.js').Battle|null} [battle] 最近一场打出的数字；武器盘没读到的队伍靠它估计
  *
  * @typedef {import('./strikes.js').Potency} Potency
  *
@@ -128,7 +130,7 @@ function toMember(original, replacement, party, known) {
     : isBlank
       ? null
       : listedAs(id, { ...original, ...character }, known);
-  const skills = character?.skills ?? [];
+  const skills = id === LEADER ? leaderSkills(character, party).skills : (character?.skills ?? []);
   const image = character?.image || (id === LEADER ? party.gear?.leader.image : id === original.id ? original.image : '') || character?.pid;
   return {
     ...TYPICAL_TRAITS,
@@ -147,6 +149,12 @@ function toMember(original, replacement, party, known) {
   };
 }
 
+/** 不知道武器盘时，打过的奥义和技能直接用实战里的平均伤害，玩家自己填了倍率的除外。 @param {import('./from-hits.js').Guess} seen */
+function withSeen(member, { cas, skills }) {
+  const measured = (own, damage) => (damage && own.basis !== 'typed' ? { ...own, potency: null, basis: 'measured', damage } : own);
+  return { ...member, ca: measured(member.ca, cas[member.id]), skills: member.skills.map((skill) => measured(skill, skills[skill.id])) };
+}
+
 /**
  * @param {import('../party.js').Party} party
  * @param {Edits} edits
@@ -154,20 +162,24 @@ function toMember(original, replacement, party, known) {
  */
 export function composeSetups(party, edits, known) {
   const { weapons: read, unknown } = readEffects(party.effects, known.icons);
-  const filled = { ...read, ...edits.now.weapons };
+  const members = party.members.map((member, slot) => toMember(member, edits.lineup[slot], party, known));
+  const guessed = party.isPartial && known.battle?.party === party.id ? estimateFromHits(known.battle, members) : null;
+  const filled = { ...read, ...guessed?.weapons, ...edits.now.weapons };
   const solved = solveEstimate(party.estimate, filled, edits.now.weapons.element);
   const weapons = { ...filled, element: solved.element ?? filled.element ?? 0 };
-  const attack = edits.now.attack ?? solved.attack;
-  const members = party.members.map((member, slot) => toMember(member, edits.lineup[slot], party, known));
-  const next = { attack: edits.next.attack ?? attack, weapons: { ...weapons, ...edits.next.weapons }, members };
+  const attack = edits.now.attack ?? solved.attack ?? guessed?.attack ?? null;
+  const team = guessed ? members.map((member) => withSeen(member, guessed)) : members;
+  const next = { attack: edits.next.attack ?? attack, weapons: { ...weapons, ...edits.next.weapons }, members: team };
   return {
     /** 现在的队伍和武器盘。 */
-    now: { attack, weapons, members },
+    now: { attack, weapons, members: team },
     /** 改动之后的；没有改动时和 now 一样。 */
     next,
     isChanged: next.attack !== attack || Object.keys(next.weapons).some((key) => next.weapons[key] !== (weapons[key] ?? 0)),
     /** 攻击力是反推出来的，不是玩家填的。 */
     isSolved: edits.now.attack === undefined && solved.attack !== null,
+    /** 攻击力和上限是按实战估计的，当时的增益也算在里面；不是的话是 null。 @type {{count: number, hit: number}|null} */
+    guessed: guessed && { count: guessed.count, hit: guessed.hit },
     unknown,
   };
 }

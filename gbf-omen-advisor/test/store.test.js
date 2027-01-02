@@ -4,6 +4,8 @@ import { derive, editsOf, openStore as open, putPotency, save } from '../src/pan
 import { readParty, rememberCharacters } from '../src/core/party.js';
 import { makeClues } from './clues.js';
 import { deckResponse } from './fixtures.js';
+import { browse } from './page-fixtures.js';
+import { choose, deck, enter } from './party-fixtures.js';
 
 /** 假的 chrome.storage.local，和真的一样只存副本，写入之后通知监听的人。 */
 function fakeStorage(stored) {
@@ -97,11 +99,42 @@ describe('计算器的数据', () => {
     const other = readParty(deckResponse({ combination_id: 12, name: '水' }), 2);
     fakeStorage({ parties: [PARTY, other] });
     const model = await openStore(() => {});
-    model.settings.selected = other.id;
+    model.selected = other.id;
     editsOf(model, PARTY).next.weapons.cap = 20;
     editsOf(model, other).next.weapons.cap = 15;
     const { party, canCompare, listTeams } = derive(model);
     assert.deepEqual([party.id, canCompare], [other.id, true]);
     assert.deepEqual(listTeams().map(({ name, isCurrent, setup }) => [name, isCurrent, setup.weapons.cap]), [[PARTY.name, false, undefined], ['水', true, 15]]);
+  });
+
+  it('默认跟着现在用的队伍走；选了别的就看别的，不会存下来', async () => {
+    const second = deck({ combination_id: 12, priority: '13', name: '二队' });
+    const { parties, current } = browse([deck(), second, choose(12)]);
+    const storage = fakeStorage({ parties, current, calculator: { selected: parties[0].id } });
+    const changes = [];
+    const model = await openStore((changed) => changes.push(...changed));
+    assert.deepEqual([derive(model).party.name, derive(model).inUse.from, model.settings.selected], ['火マグナ', 'choice', undefined]);
+
+    model.selected = parties[0].id;
+    assert.equal(derive(model).party.name, '二队');
+    await save(model);
+    assert.equal(derive(await openStore(() => {})).party.name, '火マグナ');
+
+    model.selected = '';
+    await storage.set({ current: browse([second, deck(), choose(13)]).current });
+    assert.deepEqual([derive(model).party.name, changes.includes('current')], ['二队', true]);
+  });
+
+  it('武器盘没读到的队伍也在里面，按实战估计，不和别的队伍比', async () => {
+    const { parties, current } = browse([deck({ combination_id: 12, priority: '13', name: '二队' }), enter({ weapon: '1040000077' })]);
+    const normals = [{ owner: 'leader', enemyId: '1', boss: [], self: [], values: [500_000, 510_000, 505_000] }];
+    fakeStorage({ parties, current, evidence: { cas: {}, skills: {}, grids: {}, battle: { id: '1', party: current.lineup.id, normals, uses: [] } } });
+    const model = await openStore(() => {});
+    const { party, setups, canCompare, listTeams } = derive(model);
+    assert.deepEqual([party.isPartial, setups.guessed.count, canCompare], [true, 1, false]);
+    assert.ok(setups.now.attack > 0);
+    model.selected = parties[0].id;
+    assert.deepEqual(derive(model).listTeams().map(({ name }) => name), ['二队']);
+    assert.deepEqual(listTeams().map(({ name }) => name), ['当前编队', '二队']);
   });
 });

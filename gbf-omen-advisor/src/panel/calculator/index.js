@@ -5,7 +5,7 @@ import { adjust } from '../../core/damage/bonuses.js';
 import { viewKnown, viewRanking, viewRecords, viewResult, viewTeams } from '../../core/damage/report.js';
 import { watchColumns } from '../columns.js';
 import { h, keepFocus, replaceContent } from '../dom.js';
-import { renderBuffs, renderLineup, renderTarget, renderWeapons } from './form.js';
+import { renderBuffs, renderLineup, renderTarget, renderUnknownWeapons, renderWeapons } from './form.js';
 import { renderDetails, renderKnown, renderRanking, renderSummary } from './results.js';
 import { derive, editsOf, openStore, put, save } from './store.js';
 
@@ -40,7 +40,7 @@ async function start(root) {
   /** 后台写入新数据之后要做的更新。战斗中每次行动都会写，切到别的页时先记着，不去拖慢那一页。 */
   let pending = null;
   const model = await openStore((changed) => {
-    const isRebuild = pending === build || ['parties', 'roster', 'library'].some((key) => changed.includes(key));
+    const isRebuild = pending === build || ['parties', 'current', 'roster', 'library'].some((key) => changed.includes(key));
     pending = isRebuild ? build : refresh;
     if (!root.hidden) catchUp();
   });
@@ -86,7 +86,10 @@ async function start(root) {
     current = derive(model);
     syncs = [];
     replaceContent(target, renderTarget(current, ui));
-    replaceContent(settings, renderLineup(current, model, ui), renderBuffs(ui), renderWeapons(current, model.settings.icons, ui));
+    // 没读到武器盘时没有什么可以填的：要照着填的编队页一打开，就自动读到了。
+    const inputs = current.party.isPartial ? [renderUnknownWeapons(ui)] : [renderBuffs(ui), renderWeapons(current, model.settings.icons, ui)];
+    replaceContent(settings, renderLineup(current, model, ui), ...inputs);
+
     refresh();
   }
 
@@ -99,11 +102,11 @@ async function start(root) {
   }
 
   function showResult() {
-    const { setups, conditions, boss, inferred, canCompare, listTeams } = current;
+    const { party, parties, setups, conditions, boss, inferred, canCompare, listTeams } = current;
     const isOpen = (id) => ui.openSections.has(id);
-    replaceContent(known, renderKnown(viewKnown({ ...model, inferred }, (id) => isOpen(`calc-known:${id}`)), ui));
+    replaceContent(known, renderKnown(viewKnown({ ...model, parties, inferred }, (id) => isOpen(`calc-known:${id}`)), ui));
     const result = setups.next.attack ? viewResult(setups, conditions, boss?.hp[0] ?? null) : null;
-    replaceContent(summary, ...renderSummary(result, conditions.turns).filter(Boolean));
+    replaceContent(summary, ...renderSummary(result, { turns: conditions.turns, isGuessed: setups.guessed !== null, isPartial: party.isPartial }).filter(Boolean));
     if (!result) return details.replaceChildren();
     const extras = {
       records: isOpen('calc-records') ? viewRecords(setups.next, conditions, model.learned) : null,
@@ -115,7 +118,8 @@ async function start(root) {
 
   function showRanking() {
     const { setups, conditions, situation } = current;
-    if (!setups.next.attack) return ranking.replaceChildren();
+    // 按实战估计的队伍不知道武器盘里有什么，排出来会偏高很多。
+    if (!setups.next.attack || setups.guessed) return ranking.replaceChildren();
     replaceContent(ranking, renderRanking(viewRanking(setups.next, conditions, situation), situation, setups.unknown.length, ui));
   }
 

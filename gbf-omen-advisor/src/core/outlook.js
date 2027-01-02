@@ -59,15 +59,17 @@ export function viewOutlook({ state }, forecast, ahead) {
   };
 }
 
-const BASIS = { measured: ({ count }) => `实测 ${count} 次`, teammates: () => '参考队友', guess: () => '粗估' };
+const BASIS = { measured: ({ count }) => `实测 ${count} 次`, teammates: () => '参考队友', computed: () => '按武器盘算', guess: () => '粗估' };
 
 /** 数字不太可靠时说明原因，只说最要紧的一条。 */
 function describeDoubt(members) {
+  if (members.some(({ basis }) => basis.kind === 'computed')) return '这队人还没有攻击记录，先按编队页上的武器盘算，没算增益和防御 DOWN。打过一回合就用实战的数字。';
   const namesOf = (test) => members.filter(({ basis }) => test(basis)).map(({ name, cas }) => `${name}的${cas > 0 ? '奥义' : '普攻'}`).join('、');
   const guessed = namesOf(({ kind }) => kind === 'guess');
   if (guessed) return `还没见过${guessed}，先按大概的水平估计，打过一次就准了。`;
   const borrowed = namesOf(({ kind }) => kind === 'teammates');
   if (borrowed) return `还没见过${borrowed}，先参考队友的水平。`;
+  if (members.some(({ basis }) => basis.isOther)) return '武器盘换过了，有的记录是带着以前那套打的，再打一回合就准了。';
   return members.some(({ basis }) => !basis.isClose) ? '现在的增减益和记录里差得比较多，数字只供参考。' : '';
 }
 

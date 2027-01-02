@@ -6,6 +6,7 @@ import { button } from '../../panel/pages/parts.js';
 import { hideTip } from '../tooltip.js';
 import { membersCard, summonsCard, weaponsCard } from './board.js';
 import { itemBrowser } from './browser.js';
+import { followCard } from './follow.js';
 import { foeBrowser, foeCard } from './foes.js';
 import { optionsCard, sumCard, teamsCard, totalsForm } from './numbers.js';
 import { nextEmpty } from './slots.js';
@@ -43,7 +44,7 @@ export function openSetup(app, { start }) {
       app.editTeam(work);
       render();
     },
-    useTeam: (team) => ui.change(() => (app.settings.team = structuredClone(team))),
+    useTeam: (team) => ui.change(() => app.useTeam(team)),
     /** 主角只能在第一格，其他人不能在第一格。 */
     fits: (list, index, id) => list !== 'members' || Boolean(app.catalog.find('characters', id)?.leader) === (index === 0),
     canSwap: (list, from, to) => {
@@ -62,7 +63,10 @@ export function openSetup(app, { start }) {
       const wasEmpty = app.team()[list][index] === null;
       app.editTeam((team) => {
         team[list][index] = id;
-        if (list === 'members') delete team.typed[index];
+        if (list !== 'members') return;
+        delete team.typed[index];
+        // 自己选的主角，用最近一场带的技能。
+        if (index === 0) team.leader = null;
       });
       if (wasEmpty) ui.slot = { list, index: nextEmpty(app.team(), list, index) };
       render();
@@ -78,6 +82,7 @@ export function openSetup(app, { start }) {
     const isReady = team.members.some((id) => app.catalog.find('characters', id));
     replaceContent(
       board,
+      followCard(app, ui),
       foeCard(app, ui, foe),
       h('div', { className: 'go' }, button('开始战斗', 'start', start, { className: 'strong big', disabled: !isReady }), !isReady && h('span', { className: 'muted' }, '至少要有一名队员')),
       teamsCard(app, ui),

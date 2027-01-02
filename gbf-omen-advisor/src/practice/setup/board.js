@@ -2,7 +2,7 @@
  * 编队左边的格子：队员、武器盘、召唤石。点一下选中，在右边挑东西放进来；拖到另一格就互换。
  */
 import { card, h } from '../../panel/dom.js';
-import { segments } from '../../panel/pages/parts.js';
+import { detail, segments } from '../../panel/pages/parts.js';
 import { elementBadge, face, sectionList } from '../parts.js';
 import { previewItem } from '../../core/practice/preview.js';
 import { withTip } from '../tooltip.js';
@@ -76,7 +76,7 @@ export function weaponsCard(app, ui, team, totalsForm) {
     'grid',
     h('div', { className: 'title' }, h('h2', {}, '武器盘'), segments('武器盘怎么算', 'grid', GRIDS, team.grid, (grid) => ui.edit((next) => (next.grid = grid)))),
     isTotals
-      ? totalsForm
+      ? [h('div', { className: 'hand' }, slots(app, ui, team, 'mainHand'), detail('只用来决定主角的奥义，别的都已经算在合计里了。可以不选：不选就用实战反推的倍率，没有的话按常见的算。')), totalsForm]
       : [
           h('div', { className: 'weapons' }, slots(app, ui, team, 'weapons', 0, 10)),
           h('div', { className: 'extra' }, h('span', { className: 'muted' }, '追加'), slots(app, ui, team, 'weapons', 10)),

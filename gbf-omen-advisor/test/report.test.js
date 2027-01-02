@@ -65,7 +65,7 @@ describe('倍率', () => {
       [{ basis: 'inferred', found: { ...FOUND, isCapped: true, isRough: true } }, '3 次实战反推 · 455～524% · 打满过上限 · 武器盘没认全'],
       [{ basis: 'typed', found: FOUND }, '自己填的 · 反推是 480%'],
       [{ basis: 'typed', found: null }, '自己填的'],
-      [{ basis: 'measured', found: null }, '还反推不出来，先用实战平均'],
+      [{ basis: 'measured', found: null }, '用实战里的平均伤害'],
       [{ basis: 'typical', found: null }, '没有实战记录，按常见的猜'],
       [{ basis: 'none', found: null }, '不打伤害'],
       [{ basis: 'library', found: null, potency: { multiplier: 500, hits: 1 } }, '资料'],

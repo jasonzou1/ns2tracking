@@ -3,10 +3,11 @@
  * 用的是实战里打出来的数字，自然包含了武器盘、增减益和敌人的防御；和现在局面越像的记录越优先。
  */
 import { measure } from '../contribution.js';
-import { average, recall, recallAfter, recallChain, situationOf } from '../learner.js';
+import { average, isOtherGrid, recall, recallAfter, recallChain, situationOf } from '../learner.js';
 import { reaches } from '../skill-parser.js';
 import { GUESSED_DAMAGE, GUESSED_SWINGS, previewActions } from '../solver.js';
 import { traitsOf } from '../traits.js';
+import { expectedHits } from './expected.js';
 import { chainDamage, rollOf } from './formula.js';
 import { simulate, summarize } from './simulate.js';
 
@@ -18,14 +19,15 @@ const SWINGS_PER_CA = 4;
 const CLOSE_ENOUGH = 0.4;
 
 /**
- * @typedef {{damage: number, swings: number, weight: number}} Draw 一次出手的记录
+ * @typedef {{damage: number, swings: number, weight: number, isOther?: boolean}} Draw 一次出手的记录，isOther 是带着别的武器盘打的
  * @typedef {object} Basis 预测的依据
- * @property {'measured'|'teammates'|'guess'} kind 自己打过 / 参考队友 / 没有任何记录，粗略猜的
+ * @property {'measured'|'teammates'|'computed'|'guess'} kind 自己打过 / 参考队友 / 没打过，按武器盘算的 / 粗略猜的
  * @property {number} count    有几次记录
  * @property {boolean} isClose 当时的局面和现在像不像
+ * @property {boolean} isOther 记录全是带着别的武器盘打的
  */
 
-const toDraw = (sample) => ({ damage: measure(DAMAGE, sample), swings: sample.swings ?? 0, weight: sample.weight });
+const toDraw = (now) => (sample) => ({ damage: measure(DAMAGE, sample), swings: sample.swings ?? 0, weight: sample.weight, isOther: isOtherGrid(sample, now) });
 
 /** 整队都没有普攻或奥义的记录时，用另一种换算；两种都没有就不会走到这里。 */
 function guess(attacks, cas) {
@@ -37,10 +39,17 @@ function guess(attacks, cas) {
   };
 }
 
-/** 依次用：自己打过的、队友打过的、粗略的猜测。 @returns {{draws: Draw[], basis: Basis}} */
-function sourceOf(own, teammates, guessed) {
-  const [kind, draws] = own.length > 0 ? ['measured', own] : teammates.length > 0 ? ['teammates', teammates] : ['guess', [guessed]];
-  return { draws, basis: { kind, count: own.length, isClose: draws.some(({ weight }) => weight >= CLOSE_ENOUGH) } };
+/** 谁都没打过时，按武器盘算的。后备上来的人不知道，当作和前排的平均一样。 */
+function compute(expected, index) {
+  const own = expected[index] ? [expected[index]] : expected;
+  const swings = GUESSED_SWINGS.average;
+  return { attack: { damage: average(own, ({ hit }) => hit) * swings, swings, weight: 1 }, ca: { damage: average(own, ({ caHit }) => caHit), swings: 0, weight: 1 } };
+}
+
+/** 依次用：自己打过的、队友打过的、算出来或者猜的。 @returns {{draws: Draw[], basis: Basis}} */
+function sourceOf(own, teammates, fallback, fallbackKind) {
+  const [kind, draws] = own.length > 0 ? ['measured', own] : teammates.length > 0 ? ['teammates', teammates] : [fallbackKind, [fallback]];
+  return { draws, basis: { kind, count: own.length, isClose: draws.some(({ weight }) => weight >= CLOSE_ENOUGH), isOther: draws.every(({ isOther }) => isOther) } };
 }
 
 /** 随机抽一次记录，weight 越大越容易抽到。 */
@@ -78,7 +87,7 @@ function drawChain(chain, random, chargeAttacks) {
 /**
  * @param {import('../solver.js').SolverContext} context
  * @param {import('../solver.js').Plan} plan
- * @returns {Forecast|null} 前排没有人打过，无从预测时是 null
+ * @returns {Forecast|null} 前排没有人打过，也不知道武器盘，无从预测时是 null
  */
 export function forecastDamage(context, { keys, caOn }) {
   const { state, learned } = context;
@@ -86,18 +95,21 @@ export function forecastDamage(context, { keys, caOn }) {
     const member = state.members[index];
     const traits = member && traitsOf(member, context);
     if (!member?.alive || member.guarding || !traits.canAct) return [];
-    const [attacks, cas] = ['attacks', 'cas'].map((kind) => recall(learned[kind], member.pid, situationOf(state, member)).map(toDraw));
+    const now = situationOf(state, member);
+    const [attacks, cas] = ['attacks', 'cas'].map((kind) => recall(learned[kind], member.pid, now).map(toDraw(now)));
     return { pos, member, traits, attacks, cas };
   });
   const everyAttack = front.flatMap(({ attacks }) => attacks);
   const everyCa = front.flatMap(({ cas }) => cas);
-  if (everyAttack.length + everyCa.length === 0) return null;
+  const isNew = everyAttack.length + everyCa.length === 0;
+  const expected = isNew ? expectedHits(context) : null;
+  if (isNew && !expected) return null;
 
-  const guessed = guess(everyAttack, everyCa);
-  const sources = front.map(({ attacks, cas }) => ({
-    attack: sourceOf(attacks, everyAttack, guessed.attack),
-    ca: sourceOf(cas, everyCa, guessed.ca),
-  }));
+  const guessed = isNew ? null : guess(everyAttack, everyCa);
+  const sources = front.map(({ member, attacks, cas }) => {
+    const [fallback, kind] = isNew ? [compute(expected, member.index), 'computed'] : [guessed, 'guess'];
+    return { attack: sourceOf(attacks, everyAttack, fallback.attack, kind), ca: sourceOf(cas, everyCa, fallback.ca, kind) };
+  });
 
   const actors = front.map(({ member, traits }, i) => ({
     ...traits,
