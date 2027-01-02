@@ -20,6 +20,7 @@ const KINDS = [
   { kind: 'sheet', label: '敌人的动作图', folder: 'cjs', isSized: false, type: 'png', prefix: 'enemy_' },
   { kind: 'atlas', label: '动作图', folder: 'cjs', isSized: false, type: 'png' },
   { kind: 'quest', label: '副本', folder: 'quest/assets', isSized: true, type: 'png' },
+  { kind: 'body', label: '剧情里的立绘', folder: 'quest/scene/character/body', isSized: false, type: 'png' },
   { kind: 'background', label: '战斗背景', folder: 'raid/bg', isSized: false, type: 'jpg' },
   { kind: 'ability', label: '技能图标', folder: 'ui/icon/ability', isSized: true, type: 'png' },
   { kind: 'status', label: '状态图标', folder: 'ui/icon/status', isSized: true, type: 'png', prefix: 'status_' },

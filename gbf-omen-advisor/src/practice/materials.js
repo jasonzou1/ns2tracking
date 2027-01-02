@@ -5,11 +5,13 @@ import { SAMPLE_PACK } from '../data/practice-samples.js';
 import { createImportCard } from '../images/import-card.js';
 import { card, h, replaceContent } from '../panel/dom.js';
 import { button, controls, detail, downloadLink, facts, filePicker, note, riskyButton } from '../panel/pages/parts.js';
+import { createMotionCheck } from './motion-check.js';
 
 export function openMaterials(app) {
   const root = h('main', { className: 'materials' });
   let problems = [];
   const imagesCard = createImportCard(app.pictures, render);
+  const motionsCard = createMotionCheck(app.pictures, render);
 
   const readJson = (text) => {
     try {
@@ -57,7 +59,7 @@ export function openMaterials(app) {
   }
 
   function render() {
-    replaceContent(root, imagesCard(), packsCard(), libraryCard());
+    replaceContent(root, ...[imagesCard(), motionsCard(), packsCard(), libraryCard()].filter(Boolean));
   }
 
   return { root, refresh: render };

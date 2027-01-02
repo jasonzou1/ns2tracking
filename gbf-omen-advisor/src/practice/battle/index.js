@@ -13,6 +13,7 @@ import { contentLines } from '../parts.js';
 import { hideTip } from '../tooltip.js';
 import { actions, bench, buttonKey, party } from './party.js';
 import { PACES, play } from './playback.js';
+import { openScreen } from './screen.js';
 import { markButtons, side } from './side.js';
 import { stage } from './stage.js';
 
@@ -28,6 +29,7 @@ const breathe = () => new Promise((resolve) => setTimeout(resolve));
 export function openBattle(app, { leave }) {
   const field = h('div', { className: 'field' });
   const aside = h('aside', { className: 'side', ariaLabel: '提示和记录' });
+  const screen = openScreen(app);
   const root = h('main', { className: 'battle' }, field, aside);
   /** @type {ReturnType<typeof openSession>|null} */
   let session = null;
@@ -126,11 +128,11 @@ export function openBattle(app, { leave }) {
     const control = (playing = new AbortController());
     const options = { pace: PACES[app.settings.speed], signal: control.signal };
     // 攻击会一直进行到下一回合，先在原来的画面上放完；别的操作马上就能接着按下一个。
-    control.isBlocking = commands.at(-1).type === 'attack' && options.pace > 0;
-    if (control.isBlocking) await play(before, frames, options);
+    control.isBlocking = commands.at(-1).type === 'attack' && options.pace !== null;
+    if (control.isBlocking) await play(before, screen, frames, options);
     if (playing !== control) return;
     render();
-    if (!control.isBlocking) await play(parts, frames, options);
+    if (!control.isBlocking) await play(parts, screen, frames, options);
     if (playing !== control) return;
     playing = null;
     computeHints();
@@ -206,7 +208,8 @@ export function openBattle(app, { leave }) {
     ui.buttons.clear();
     const view = viewBattle(session.setup, session.state);
     parts = { caption: h('p', { className: 'caption' }), units: new Map(), foes: new Map() };
-    replaceContent(field, toolbar(view), stage(app, ui, view, parts), actions(ui, view), party(app, ui, view, parts), bench(app, ui, view));
+    replaceContent(field, toolbar(view), stage(app, ui, view, parts, screen.element), actions(ui, view), party(app, ui, view, parts), bench(app, ui, view));
+    screen.update(session.setup, view);
     const known = hints.get(session.steps.at(-1));
     if (known) markButtons(ui, known.skills);
     renderSide(view);

@@ -9,7 +9,7 @@ import { withTip } from './tooltip.js';
 export const elementBadge = (element) => h('span', { className: 'element', dataset: { element }, title: `${ELEMENTS[element]?.label ?? '不限'}属性` }, ELEMENTS[element]?.label ?? '全');
 
 /** 没有图片时用名字里的头一个字代替；「示例·主角」取后半截。 */
-const initialOf = (name) => [...name.split('·').at(-1)][0] ?? '?';
+export const initialOf = (name) => [...name.split('·').at(-1)][0] ?? '?';
 
 /**
  * 一张图，没有时用一个字代替。

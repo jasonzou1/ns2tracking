@@ -4,8 +4,8 @@
 import { formatCount } from '../../core/labels.js';
 import { h } from '../../panel/dom.js';
 
-/** 每个画面停多少毫秒。 */
-export const PACES = { slow: 1000, fast: 350, none: 0 };
+/** 每个画面至少停多少毫秒，动画放多快。 */
+export const PACES = { slow: { pause: 1000, rate: 1 }, fast: { pause: 350, rate: 2.5 }, none: null };
 /** 连续很多下的时候，前面这些写出来，剩下的只算进合计。 */
 const MOST_NUMBERS = 8;
 
@@ -65,25 +65,36 @@ export function setBars({ units, foes }, bars) {
 
 /**
  * @param {Parts} parts
+ * @param {ReturnType<typeof import('./screen.js').openScreen>} screen
  * @param {import('../../core/practice/battle/fight.js').Frame[]} frames
- * @param {{pace: number, signal: AbortSignal}} options 打断之后直接跳到最后
+ * @param {{pace: typeof PACES['slow']|null, signal: AbortSignal}} options 打断之后直接跳到最后
  */
-export async function play(parts, frames, { pace, signal }) {
+export async function play(parts, screen, frames, { pace, signal }) {
   const partOf = ({ side, index }) => (side === 'ally' ? parts.units : parts.foes).get(index);
   const everyone = [...parts.units.values(), ...parts.foes.values()];
-  for (const { title, by, pops, bars } of pace > 0 ? frames : []) {
+  const shown = pace ? frames.filter(({ pops, by }) => pops.length > 0 || by) : [];
+  if (shown.length > 0) await screen.prepare(shown, signal);
+  for (const frame of shown) {
     if (signal.aborted) break;
-    if (pops.length === 0 && !by) continue;
+    const { title, by, pops, bars } = frame;
     const actor = by && partOf(by);
     parts.caption.textContent = [actor?.name, title].filter(Boolean).join(' · ');
     for (const part of everyone) {
+      part.pops.replaceChildren();
+      part.root.classList.toggle('acting', part === actor);
+      part.root.classList.remove('hurt');
+    }
+    const { hit, end } = screen.perform(frame, { rate: pace.rate, signal });
+    // 打中了才跳数字。
+    await hit;
+    for (const part of everyone) {
       const own = pops.filter(({ on }) => on && partOf(on) === part);
       part.pops.replaceChildren(...popsOf(own));
-      part.root.classList.toggle('acting', part === actor);
       part.root.classList.toggle('hurt', part !== actor && own.some(({ kind }) => kind === 'damage'));
     }
     setBars(parts, bars);
-    await wait(pace, signal);
+    screen.setBars(bars);
+    await Promise.all([end, wait(pace.pause, signal)]);
   }
   parts.caption.textContent = '';
   for (const part of everyone) {
@@ -91,4 +102,5 @@ export async function play(parts, frames, { pace, signal }) {
     part.root.classList.remove('acting', 'hurt');
   }
   setBars(parts, frames.at(-1).bars);
+  screen.setBars(frames.at(-1).bars);
 }

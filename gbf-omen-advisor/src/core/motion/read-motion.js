@@ -4,6 +4,7 @@
  * 人物的文件里有一个大片段，上面贴着标签（`wait` 待机、`attack` 普攻、`mortal_A` 奥义……），
  * 跳到一个标签就放那个动作，动作本身又是一个叫「文件名_标签」的小片段。特效的文件没有标签，从头放到尾。
  */
+import { boundsOf } from './bounds.js';
 import { draw } from './draw.js';
 import { Clip, Group, Toolbox } from './nodes.js';
 import { make, Names, Open, runScript, ScriptError, ScriptFunction } from './script.js';
@@ -43,9 +44,13 @@ class Loader extends Open {
 const MOST_LAYERS = 3;
 /** 特效主要的那一段叫「文件名_」加这几个字。 */
 const MAIN_PARTS = ['special', 'effect', 'end', 'attack', 'damage'];
+/** 主角的奥义停在第一格等着，要从这个标签开始放。 */
+const BEGIN = 'special';
 
 /** 一个放得动的动画。 */
 export class Motion {
+  /** 动作图的名字 → 图片，由放它的人填。 @type {Map<string, CanvasImageSource>} */
+  sheets = new Map();
   #enter;
 
   /**
@@ -80,11 +85,18 @@ export class Motion {
     return part instanceof Clip ? part : null;
   }
 
+  /** 特效主要的那几段。 @returns {Clip[]} */
+  get #parts() {
+    return MAIN_PARTS.map((part) => this.body[`${this.name}_${part}`]).filter((part) => part instanceof Clip);
+  }
   /** 特效从头放到尾要几格。 */
   get length() {
-    const { body, name } = this;
-    const parts = MAIN_PARTS.map((part) => body[`${name}_${part}`]).filter((part) => part instanceof Clip);
-    return Math.max(1, ...parts.map(({ timeline }) => timeline.length), body instanceof Clip ? body.timeline.length : 0);
+    const { body } = this;
+    return Math.max(1, ...this.#parts.map(({ timeline, labels }) => timeline.length - (labels[BEGIN] ?? 0)), body instanceof Clip ? body.timeline.length : 0);
+  }
+  /** 现在画到了哪里。 */
+  get box() {
+    return boundsOf(this);
   }
 
   /** 做一个动作，从头开始。 @param {string} label @returns {boolean} 会不会做 */
@@ -100,6 +112,7 @@ export class Motion {
   start() {
     this.#enter();
     for (const clip of new Set([this.root, this.body])) if (clip instanceof Clip) Clip.methods.gotoAndPlay.call(clip, 0);
+    for (const part of this.#parts) if (Object.hasOwn(part.labels, BEGIN)) Clip.methods.gotoAndPlay.call(part, BEGIN);
   }
 
   /** 过了一格。 */
@@ -107,8 +120,8 @@ export class Motion {
     this.#enter();
     this.root.tick();
   }
-  /** @param {CanvasRenderingContext2D} context @param {(name: string) => CanvasImageSource|null|undefined} pictureOf */
-  draw(context, pictureOf) {
+  /** @param {CanvasRenderingContext2D} context @param {(name: string) => CanvasImageSource|null|undefined} [pictureOf] */
+  draw(context, pictureOf = (name) => this.sheets.get(name)) {
     this.#enter();
     draw(this.root, context, pictureOf);
   }

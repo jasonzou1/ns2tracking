@@ -1,12 +1,12 @@
 /**
- * 战斗画面的上半部分：Boss 的 HP、CT、状态，正在准备的预兆，和伤害数字冒出来的地方。
+ * 战斗页的上半部分：左边是画面（见 screen.js），右边是 Boss 的 HP、CT、状态和正在准备的预兆。
  */
 import { formatCount, formatLarge } from '../../core/labels.js';
 import { LEVELS } from '../../core/levels.js';
 import { thresholdsOf } from '../../core/practice/view.js';
 import { h, levelTag, withOriginal } from '../../panel/dom.js';
 import { button } from '../../panel/pages/parts.js';
-import { elementBadge, face, gauge, statusChips } from '../parts.js';
+import { elementBadge, gauge, statusChips } from '../parts.js';
 import { withTip } from '../tooltip.js';
 
 /** CT 有几格、攒了几格。 */
@@ -60,8 +60,9 @@ const result = (ui, { phase, turn }) =>
 /**
  * @param {ReturnType<typeof import('../../core/practice/view.js').viewBattle>} view
  * @param {import('./playback.js').Parts} parts 播放时要动的元素，登记在这里
+ * @param {HTMLElement} screen 画面，一直是同一个
  */
-export function stage(app, ui, view, parts) {
+export function stage(app, ui, view, parts, screen) {
   const [foe] = view.foes;
   const [spec] = ui.setup.foes;
   const faces = app.faces();
@@ -71,20 +72,22 @@ export function stage(app, ui, view, parts) {
   const pops = h('div', { className: 'pops' });
   const root = h(
     'section',
-    { className: `stage ${foe.isDown ? 'down' : ''}`, dataset: { element: foe.element } },
-    background && app.pictures.show(background, h('img', { className: 'scenery', alt: '' })),
+    { className: 'stage', dataset: { element: foe.element } },
+    h('div', { className: 'view' }, background && app.pictures.show(background, h('img', { className: 'scenery', alt: '' })), screen, pops, parts.caption),
     h(
       'div',
-      { className: 'info' },
-      h('div', { className: 'title' }, h('h2', {}, foe.name, ' ', elementBadge(foe.element)), ctPips(foe)),
-      hp.element,
-      foe.marks.length > 0 && h('ul', { className: 'chips marks' }, foe.marks.map(({ name, text, detail }) => withTip(h('li', {}, text), () => [h('h3', {}, name), detail.map((line) => h('p', {}, line))]))),
-      statusChips(app, faces, foe.statuses),
+      { className: 'about' },
+      h(
+        'div',
+        { className: 'info' },
+        h('div', { className: 'title' }, h('h2', {}, foe.name, ' ', elementBadge(foe.element)), ctPips(foe)),
+        hp.element,
+        foe.marks.length > 0 && h('ul', { className: 'chips marks' }, foe.marks.map(({ name, text, detail }) => withTip(h('li', {}, text), () => [h('h3', {}, name), detail.map((line) => h('p', {}, line))]))),
+        statusChips(app, faces, foe.statuses),
+      ),
+      foe.forced && h('p', { className: 'forced' }, `下回合会出「${foe.forced}」`, button('不要了', 'call-off', () => ui.run({ type: 'call', foe: foe.index, move: null }))),
+      foe.omen && omenBox(foe.omen, spec.legacy),
     ),
-    h('div', { className: 'arena' }, face(app, faces.of('bosses', foe.id), foe.name, foe.element, 'boss'), pops),
-    parts.caption,
-    foe.forced && h('p', { className: 'forced' }, `下回合会出「${foe.forced}」`, button('不要了', 'call-off', () => ui.run({ type: 'call', foe: foe.index, move: null }))),
-    foe.omen && omenBox(foe.omen, spec.legacy),
     view.phase !== 'command' && result(ui, view),
   );
   parts.foes.set(foe.index, { name: foe.name, root, pops, hp });

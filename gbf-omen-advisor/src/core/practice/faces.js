@@ -2,11 +2,14 @@
  * 每样东西用哪张图：玩家指定的优先，其次是资料包里写的、在战斗里见过的编号，最后是资料库里写着的游戏编号。
  * 都没有就是 null，界面上用名字代替。
  */
+import { splitKey } from '../cache/image-key.js';
 import { entryIn } from '../library/listed.js';
 import { iconKey } from './status-icons.js';
 
 /** 编队里的四种东西，图片分别是哪一种。 */
 export const IMAGE_KINDS = { characters: 'npc', weapons: 'weapon', summons: 'summon', bosses: 'enemy' };
+/** 大张的立绘是这几种尺寸；背景是不是透明的，要看了图才知道。 */
+const LARGE = ['sd', 'zoom', 'b'];
 /** 玩家自己的图片文件。 */
 export const CUSTOM = 'custom';
 
@@ -58,6 +61,12 @@ export function createFaces({ index, chosen, own = null, library = null, bosses 
       if (found) return found;
       const names = namesOf(kind, id);
       return index.find(IMAGE_KINDS[kind], names, sizes) ?? standIn(kind, id, names, sizes);
+    },
+    /** 角色的立绘，可能有好几张。 @param {string} id @returns {string[]} */
+    standing(id) {
+      const names = namesOf('characters', id);
+      const large = LARGE.map((size) => index.find(IMAGE_KINDS.characters, names, [size])).filter((key, i) => key && splitKey(key).size === LARGE[i]);
+      return [index.find('body', names), ...large].filter(Boolean);
     },
     /** 技能图标。 @param {string} id 角色 @param {number} skill 第几个技能 */
     skill(id, skill) {

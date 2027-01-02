@@ -48,6 +48,7 @@ const SUPPORT = SUMMON_SLOTS - 1;
  * @typedef {object} Setup
  * @property {object[]} units
  * @property {object[]} summons
+ * @property {string|null} mainHand 主手武器的编号，画面上主角的奥义跟着它走
  * @property {import('./foes.js').Foe[]} foes
  * @property {Record<string, import('./status-book.js').StatusKind>} statuses
  * @property {Options} options
@@ -120,7 +121,7 @@ export function composeTeam(team, catalog) {
       traits: [...character.traits, ...held.traits],
     };
   });
-  return { units, summons: summons.filter(Boolean), weapons, element: mainElement };
+  return { units, summons: summons.filter(Boolean), weapons, element: mainElement, mainHand: inHand?.id ?? null };
 }
 
 /**
@@ -133,6 +134,6 @@ export function composeTeam(team, catalog) {
  * @returns {Setup}
  */
 export function createSetup({ team, catalog, foes, statuses = {}, options = {} }) {
-  const { units, summons } = composeTeam(team, catalog);
-  return { units, summons, foes, statuses: { ...STATUS_BOOK, ...statuses }, options: { ...DEFAULT_OPTIONS, ...options } };
+  const { units, summons, mainHand } = composeTeam(team, catalog);
+  return { units, summons, mainHand, foes, statuses: { ...STATUS_BOOK, ...statuses }, options: { ...DEFAULT_OPTIONS, ...options } };
 }
