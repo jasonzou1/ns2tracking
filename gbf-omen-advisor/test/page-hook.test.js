@@ -5,10 +5,13 @@ import { createContext, runInContext } from 'node:vm';
 
 const CODE = readFileSync(new URL('../src/content/page-hook.js', import.meta.url), 'utf8');
 
-/** 在假的游戏页面里运行采集脚本，返回一个「游戏请求成功了」的触发函数。 */
-function openGamePage() {
+/** 在假的游戏页面里运行采集脚本，返回一个「游戏请求成功了」的触发函数。 `globals` 是页面上另外有的东西。 */
+function openGamePage(globals = {}) {
   const handlers = [];
   const forwarded = [];
+  const pushed = [];
+  /** 隔一会儿就看一眼的那些，由测试来拨钟。 */
+  const polls = [];
   const page = {
     document: {},
     jQuery: Object.assign(() => ({ ajaxSuccess: (handler) => handlers.push(handler) }), { fn: { ajaxSuccess() {} } }),
@@ -17,9 +20,12 @@ function openGamePage() {
         Object.assign(this, { type, detail });
       }
     },
-    dispatchEvent: ({ detail }) => forwarded.push(JSON.parse(detail)),
-    setInterval: (poll) => queueMicrotask(poll),
+    dispatchEvent: ({ type, detail }) => (type.endsWith(':push') ? pushed : forwarded).push(JSON.parse(detail)),
+    setInterval: (poll, interval) => (interval < 1000 ? queueMicrotask(poll) : polls.push(poll)),
     clearInterval() {},
+    performance,
+    Node: class {},
+    ...globals,
   };
   page.window = page;
   runInContext(CODE, createContext(page));
@@ -29,8 +35,28 @@ function openGamePage() {
     handlers.forEach((handler) => handler({}, Object.freeze({ responseText: text }), Object.freeze({ url, data: request }), Object.freeze(data)));
     return forwarded.map(({ endpoint }) => endpoint);
   };
-  return { page, handlers, forwarded, succeed };
+  const wait = (times = 1) => {
+    for (let i = 0; i < times; i++) polls.forEach((poll) => poll());
+  };
+  return { page, handlers, forwarded, pushed, polls, succeed, wait };
 }
+
+/** 样子和 socket.io 一样的假连接。谁想往外发东西，测试就失败。 */
+function fakeClient() {
+  const refuse = (name) => () => assert.fail(`不该碰 ${name}`);
+  const makeLink = () => {
+    const listeners = [];
+    const link = {
+      nsps: { '/': {} },
+      on: (name, listener) => (assert.equal(name, 'packet'), listeners.push(listener)),
+      ...Object.fromEntries(['emit', 'send', 'write', 'packet', 'open', 'connect', 'close', 'disconnect', 'off', 'removeListener'].map((name) => [name, refuse(name)])),
+    };
+    return { link, listeners, receive: (packet) => listeners.forEach((listener) => listener(packet)) };
+  };
+  return { io: Object.assign(refuse('io()'), { managers: {} }), makeLink };
+}
+const modules = (defined) => ({ requirejs: { s: { contexts: { _: { defined } } } } });
+const START = '/rest/multiraid/start.json';
 
 describe('采集脚本', () => {
   it('只认列出来的接口，地址的几种写法都支持', async () => {
@@ -76,7 +102,7 @@ describe('采集脚本', () => {
       'teamraid080/ranking/content/user/1': 'eventRanking',
     };
     for (const [path, endpoint] of Object.entries(wanted)) assert.deepEqual(succeed(base + path), [endpoint], path);
-    const others = ['rest/multiraid/chat_result.json', 'rest/raid/setting?t=1', 'rest/multiraid/lobby_room_data/1', 'rest/raid/start/1', 'user/status', 'party/list', 'friend/list', 'guild_main/content/index', 'resultmulti/data/12345'];
+    const others = ['rest/multiraid/chat_result.json', 'rest/raid/chat_stamp', 'rest/multiraid/lobby_room_data/1', 'rest/raid/start/1', 'user/status', 'party/list', 'friend/list', 'guild_main/content/index', 'resultmulti/data/12345'];
     for (const path of others) assert.deepEqual(succeed(base + path), [], path);
   });
 
@@ -111,5 +137,111 @@ describe('采集脚本', () => {
     };
     assert.doesNotThrow(() => succeed('/rest/raid/start.json'));
     assert.doesNotThrow(() => succeed(undefined));
+  });
+});
+
+describe('没见过的战斗接口', () => {
+  it('每个只交一次，聊天的不看', async () => {
+    const { succeed } = openGamePage();
+    await null;
+    assert.deepEqual(succeed('/rest/multiraid/member_list.json?t=1'), ['stranger']);
+    assert.deepEqual(succeed('/rest/multiraid/member_list.json?t=2'), []);
+    assert.deepEqual(succeed('/rest/raid/setting'), ['stranger']);
+    assert.deepEqual(succeed('/rest/multiraid/chat_result.json'), []);
+  });
+});
+
+describe('旁听服务器推给页面的消息', () => {
+  const event = (...data) => ({ type: 2, nsp: '/', data });
+
+  it('进了战斗才开始找；连接建好以后开始听，只登记一次', async () => {
+    const { io, makeLink } = fakeClient();
+    const { pushed, polls, succeed, wait } = openGamePage({ io });
+    await null;
+    assert.equal(polls.length, 0, '没进战斗时什么都不做');
+    succeed(START);
+    wait(3);
+    assert.deepEqual(pushed, []);
+    const { link, listeners, receive } = makeLink();
+    io.managers['https://example'] = link;
+    wait(5);
+    assert.equal(listeners.length, 1);
+    assert.deepEqual(pushed.splice(0), [{ report: { isFound: true, client: 'function', modules: 0, names: [] } }]);
+    receive(event('raid', { bossUpdate: { param: { boss1_hp: 5 } } }));
+    assert.deepEqual(pushed.splice(0), [{ name: 'raid', body: '{"bossUpdate":{"param":{"boss1_hp":5}}}' }]);
+    for (const other of [{ type: 0 }, { type: 3, data: ['ack'] }, { type: 2 }, null, event('空的')]) receive(other);
+    assert.deepEqual(pushed, [{ name: '空的', body: 'null' }], '心跳、回执之类的不管');
+  });
+
+  it('再进一场、换了连接，也接着听', async () => {
+    const { io, makeLink } = fakeClient();
+    const { pushed, polls, succeed, wait } = openGamePage({ io });
+    await null;
+    const [first, second] = [makeLink(), makeLink()];
+    io.managers.first = first.link;
+    succeed(START);
+    wait();
+    io.managers.second = second.link;
+    succeed(START);
+    wait(2);
+    assert.equal(polls.length, 1, '不会越看越勤');
+    assert.deepEqual([first.listeners.length, second.listeners.length], [1, 1]);
+    pushed.length = 0;
+    second.receive(event('raid', 1));
+    assert.equal(pushed.length, 1);
+  });
+
+  it('不在全局变量里时，从游戏的模块里找，深一点也找得到', async () => {
+    const places = {
+      'socket.io 是一个模块': (link, io) => modules({ 'lib/socket.io': Object.assign(io, { managers: { a: link } }) }),
+      '挂在某个模块上': (link) => modules({ 'model/raid': { current: { io: link } } }),
+      '挂在视图里': (link) => ({ Game: { view: { raid: { talk: { io: link } } } } }),
+    };
+    for (const [where, build] of Object.entries(places)) {
+      const { io, makeLink } = fakeClient();
+      const { link, listeners } = makeLink();
+      const { succeed, wait } = openGamePage(build(link, io));
+      await null;
+      succeed(START);
+      wait(2);
+      assert.equal(listeners.length, 1, where);
+    }
+  });
+
+  it('不触发现算的属性，转圈的、不让看的也不出错', async () => {
+    const knot = { get danger() { return assert.fail('不该算'); } };
+    knot.self = knot;
+    const forbidden = new Proxy({}, { get: () => { throw new Error('不让看'); } });
+    const { makeLink } = fakeClient();
+    const { link, listeners } = makeLink();
+    const { succeed, wait } = openGamePage({ ...modules({ a: knot, b: forbidden, c: null, d: 'x', e: new Uint8Array(5) }), Game: { view: { talk: { io: link } } } });
+    await null;
+    succeed(START);
+    wait(2);
+    assert.equal(listeners.length, 1);
+  });
+
+  it('找不到时说一声，附上名字像的模块', async () => {
+    const { pushed, succeed, wait } = openGamePage(modules({ 'lib/socket': 1, 'model/multi-room': {}, 'view/gacha': {} }));
+    await null;
+    succeed(START);
+    wait(30);
+    assert.deepEqual(pushed, [{ report: { isFound: false, client: 'undefined', modules: 3, names: ['lib/socket', 'model/multi-room'] } }]);
+  });
+
+  it('交出去时出错，不影响游戏', async () => {
+    const { io, makeLink } = fakeClient();
+    const { page, succeed, wait } = openGamePage({ io });
+    await null;
+    const { link, receive } = makeLink();
+    io.managers.a = link;
+    succeed(START);
+    wait();
+    page.dispatchEvent = () => {
+      throw new Error('坏了');
+    };
+    const loop = {};
+    loop.self = loop;
+    assert.doesNotThrow(() => (receive(event('raid', {})), receive(event('raid', loop)), wait(3)));
   });
 });

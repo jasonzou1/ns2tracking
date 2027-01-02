@@ -48,6 +48,13 @@ describe('只读守卫', () => {
     assert.deepEqual([...new Set(hook.match(/\.ajax\w*/g))], ['.ajaxSuccess'], '只用 jQuery 的 ajaxSuccess 事件');
   });
 
+  it('推送也只是旁听：登记一个监听，别的什么都不碰', () => {
+    const hook = sources.find(({ path }) => path === 'src/content/page-hook.js').code;
+    assert.deepEqual(hook.match(/\.on\(.*$/gm), [".on('packet', onPacket);"]);
+    assert.doesNotMatch(hook, /\.(?:emit|send|write|off|open|connect|close|disconnect|reconnect)\b/);
+    assert.doesNotMatch(hook, /defineProperty|Proxy|Reflect\.set|Object\.assign/, '不改页面上的任何东西');
+  });
+
   it('只申请侧边栏和本地存储权限；下载素材要玩家另外允许，也只有那一个服务器', () => {
     assert.deepEqual(manifest.permissions, ['sidePanel', 'storage', 'unlimitedStorage']);
     assert.deepEqual(manifest.optional_host_permissions, [`${SERVER.host}/*`]);
