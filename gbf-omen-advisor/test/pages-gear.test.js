@@ -55,6 +55,16 @@ describe('编队', () => {
     assert.deepEqual([members[1].stars, members[1].level], [null, null]);
   });
 
+  it('一件都没读到的项目记成没读全，诊断文件里会附上数据长什么样', () => {
+    assert.deepEqual(missingIn(browse([deck()])), {});
+    const bare = (items) => Object.fromEntries(Object.entries(items).map(([slot, { master }]) => [slot, master ? { master } : {}]));
+    const data = browse([deck({ pc: { ...GEAR, weapons: bare(GEAR.weapons), summons: bare(GEAR.summons), param: {}, job: {} } })]);
+    assert.deepEqual(missingIn(data).deck, ['武器的攻击力', '武器技能的等级', '武器的技能', '召唤石的攻击力', '召唤石突破到几星', '主角的立绘', '主角职业自带的技能']);
+    assert.deepEqual(Object.keys(data.pageReports.deck.shape.deck.pc.weapons['#']), ['master']);
+    // 空着的武器盘不算没读全。
+    assert.deepEqual(missingIn(browse([deck({ pc: { ...GEAR, weapons: {}, summons: {} } })])), {});
+  });
+
   it('好友召唤石在试算设置和选召唤石的页面上，重新看编队时还记得', () => {
     const opened = { endpoint: 'deckSetting', path: '/party/calculate_setting/1/2', response: { summon_id: 2040000009, image_id: '2040000009_01' } };
     const saved = { endpoint: 'deckSetting', path: '/party/save_calculate_setting', request: { group_priority: 1, priority: 2, summon_id: 2040000008, image_id: '2040000008_01' }, response: [] };

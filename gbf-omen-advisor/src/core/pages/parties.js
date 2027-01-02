@@ -1,6 +1,7 @@
 /**
  * 编队页上看过的队伍，最近看过的在前。
  */
+import { lacksIn } from '../gear.js';
 import { fingerprint, lineupOf, readParty, rememberParty } from '../party.js';
 import { dig } from './read.js';
 
@@ -27,6 +28,7 @@ export const parties = {
         miss('编队');
         return state;
       }
+      for (const what of lacksIn(party.gear)) miss(what);
       const known = state.find(({ id }) => id === party.id);
       return rememberParty(state, { ...party, support: known?.support ?? null, before: known?.gear ? beforeOf(known, party) : null });
     },

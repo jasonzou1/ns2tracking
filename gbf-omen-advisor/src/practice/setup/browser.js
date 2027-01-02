@@ -114,7 +114,7 @@ function itemRow(app, ui, kind, { id, name, element, sub }, current) {
   return h('li', {}, withTip(button_, () => [h('h3', {}, name), sectionList(previewItem(kind, app.catalog.find(kind, id), { skillLevel: app.team().skillLevel }))]));
 }
 
-const HINTS = { characters: '英文名或日文名', weapons: '英文名', summons: '英文名' };
+const HINTS = { characters: '英文名或日文名', weapons: '英文名，自己的也可以用日文名', summons: '英文名，自己的也可以用日文名' };
 
 function pickerCard(app, ui, team) {
   const { list, index } = ui.slot;

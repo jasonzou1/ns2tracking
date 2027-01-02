@@ -84,7 +84,7 @@ export async function openPractice(onChange) {
     /** 主角带哪些技能跟着编队走，所以每支编队有自己的一份。 */
     const dressFor = (team) => {
       const mine = dressLeader(own, team?.leader, potencies);
-      return { own: mine, catalog: createCatalog({ packs: [SAMPLES, mine.pack, ...packs.map(({ pack }) => pack)], library }) };
+      return { own: mine, catalog: createCatalog({ packs: [SAMPLES, mine.pack, ...packs.map(({ pack }) => pack)], library, own: mine }) };
     };
     const context = {
       own,

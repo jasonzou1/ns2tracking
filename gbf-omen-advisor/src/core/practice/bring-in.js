@@ -112,7 +112,7 @@ function checkGrid(team, { party, now, unknown, library, summons, compose }) {
   return {
     attack: isClose ? attack : undefined,
     notes: [
-      isShown && (shown.normal !== sum.normal || shown.magna !== sum.magna) && `加护合计和编队页上的对不上：这里是${textOf(sum)}，游戏里是${textOf(shown)}。看看召唤石是不是认错了。`,
+      isShown && (shown.normal !== sum.normal || shown.magna !== sum.magna) && `加护合计和编队页上的对不上：这里是${textOf(sum)}，游戏里是${textOf(shown)}。可能有召唤石没认对，也可能是看编队页的时候选着别的好友召唤石。`,
       solved !== null && !isClose && `按游戏的预测伤害反推，主角的总攻击力约 ${formatCount(Math.round(solved))}，这里一件一件加起来是 ${formatCount(unit.attack)}。以编队页上显示的为准，不一样的话在「合计」里改。`,
       !isClose && `主角自己的攻击力编队页上没有写，按常见的 ${formatCount(TYPICAL_LEADER.attack)} 算。`,
     ],

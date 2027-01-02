@@ -112,3 +112,18 @@ export function readGear({ weapons, summons, sub_summons: subSummons, quick_user
     },
   };
 }
+
+/** 编队页上应该有、却一件都没读到的项目，多半是游戏的写法和预想的不一样。 @param {Gear} gear @returns {string[]} */
+export function lacksIn({ weapons, summons, leader }) {
+  const isBlank = (value) => value === null || value?.length === 0;
+  const lacks = (items, key) => items.some(Boolean) && items.filter(Boolean).every((item) => isBlank(item[key]));
+  return [
+    lacks(weapons, 'attack') && '武器的攻击力',
+    lacks(weapons, 'skillLevel') && '武器技能的等级',
+    lacks(weapons, 'skills') && '武器的技能',
+    lacks(summons, 'attack') && '召唤石的攻击力',
+    lacks(summons, 'stars') && '召唤石突破到几星',
+    !leader.image && '主角的立绘',
+    !leader.jobSkill && '主角职业自带的技能',
+  ].filter(Boolean);
+}

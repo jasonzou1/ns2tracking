@@ -56,7 +56,7 @@ const NOW = { attack: null, weapons: { magna: 200 }, members: [] };
 
 function bring(party, { from = 'page', isStale, support, details = {}, roster = LEADER_SEEN, summons = {}, setups = {}, books = library } = {}) {
   const own = belongingsOf({ roster, summons, parties: [party], details, library: books, source: books && createSource(books) });
-  const catalogOf = (team) => createCatalog({ packs: [samples, dressLeader(own, team.leader).pack], library: books });
+  const catalogOf = (team) => createCatalog({ packs: [samples, dressLeader(own, team.leader).pack], library: books, own });
   const compose = (team) => composeTeam(team, catalogOf(team).forTeam(team)).units;
   const { team, notes } = bringIn({ party, from, isStale, support }, { now: NOW, guessed: null, unknown: [], ...setups }, { own, library: books, summons, leader: roster[LEADER], base: completeTeam({ members: [SAMPLE_LEADER] }), compose });
   return { own, team, notes: notes.join('\n'), catalog: catalogOf(team), units: compose(team) };
@@ -75,6 +75,8 @@ describe('编队页上的编队搬进练习场', () => {
     assert.deepEqual(catalog.find('weapons', team.weapons[0]).skills.map(({ name }) => name).map((name) => name.replace(/ .*/, '')), ["Ironflame's", 'γ', "Ironflame's"]);
     assert.match(catalog.find('weapons', team.weapons[0]).skills[2].name, /Stamina/);
     assert.equal(describeMeasures('weapons', team.weapons[1]), '150 级，技能 15 级，攻击力 2,500，HP 300');
+    assert.equal(catalog.find('weapons', team.weapons[1]).name, 'コロッサスケーン・マグナ', '显示游戏里的名字');
+    assert.deepEqual([catalog.find('summons', team.summons[0]).name, catalog.find('summons', team.summons[0]).call.name], ['コロッサス・マグナ', 'コロッサス・マグナ']);
   });
 
   it('召唤石照突破的阶段，好友的放在好友那格，只有副加护的排在最后', () => {

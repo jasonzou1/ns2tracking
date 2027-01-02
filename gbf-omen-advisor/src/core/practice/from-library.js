@@ -342,10 +342,11 @@ const FROM = { characters: characterFrom, weapons: weaponFrom, summons: summonFr
  * @param {string} id 在编队里用的编号，见 ../library/listed.js
  * @param {number[]} options
  * @param {import('../library/listed.js').Measures} [measures]
+ * @param {string} [name] 显示成这个名字，省略时照资料库的
  */
-export function itemFrom(kind, library, entryId, id, options, measures = {}) {
+export function itemFrom(kind, library, entryId, id, options, measures = {}, name = undefined) {
   const entry = library.find(kind, entryId);
-  return entry && FROM[kind](entry, library.read(kind, entryId, measures.stage), id, options, measures);
+  return entry && FROM[kind](name ? { ...entry, name } : entry, library.read(kind, entryId, measures.stage), id, options, measures);
 }
 
 /**

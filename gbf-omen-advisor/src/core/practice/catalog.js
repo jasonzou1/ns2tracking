@@ -16,12 +16,18 @@ const BARE = {
   summons: ({ gameId, ...item }) => completeSummon({ ...item, image: gameId, aura: [], subAura: [], call: { name: item.name, effects: [{ type: 'note', text: '召唤效果不知道' }], recast: 9, opening: 0 }, unread: [{ name: '加护', lines: [NO_READING] }] }),
 };
 
+/** 资料库里的武器、召唤石只有英文名，自己有的显示游戏里的名字。 */
+const namesIn = (own) =>
+  new Map(['weapons', 'summons'].flatMap((kind) => (own?.[kind] ?? []).filter(({ isListed, name }) => isListed && name).map(({ id, name }) => [`${kind} ${entryIn(id)}`, name])));
+
 /**
  * @param {object} parts
  * @param {import('./pack.js').Pack[]} parts.packs 编号重复时用后面的
  * @param {ReturnType<typeof import('../library/library.js').createLibrary>|null} [parts.library]
+ * @param {Pick<ReturnType<typeof import('./own.js').belongingsOf>, 'weapons'|'summons'>} [parts.own] 自己的东西，见 own.js
  */
-export function createCatalog({ packs, library = null }) {
+export function createCatalog({ packs, library = null, own }) {
+  const names = namesIn(own);
   const written = Object.fromEntries(KINDS.map((kind) => [kind, new Map(packs.flatMap((pack) => pack[kind] ?? []).map((item) => [item.id, item]))]));
   const memo = new Map();
 
@@ -32,14 +38,14 @@ export function createCatalog({ packs, library = null }) {
     const bare = BARE[kind] && unlistedIn(plainId(id));
     if (bare) return BARE[kind]({ attack: 0, hp: 0, ...bare, ...strength, id });
     const entry = entryIn(id);
-    return (library && entry && itemFrom(kind, library, entry, id, optionsIn(id), measuresIn(kind, id))) ?? null;
+    return (library && entry && itemFrom(kind, library, entry, id, optionsIn(id), measuresIn(kind, id), names.get(`${kind} ${entry}`))) ?? null;
   }
 
   /** @param {typeof KINDS[number]} kind @param {string|null} id @returns {object|null} 找不到是 null */
   function find(kind, id) {
     if (!id) return null;
-    const own = written[kind].get(id);
-    if (own) return own;
+    const exact = written[kind].get(id);
+    if (exact) return exact;
     const key = `${kind} ${id}`;
     if (!memo.has(key)) memo.set(key, convert(kind, id));
     return memo.get(key);
