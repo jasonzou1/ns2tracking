@@ -6,6 +6,7 @@ import { formatCount } from '../../core/labels.js';
 import { card, h, withOriginal } from '../dom.js';
 import { gameImage, lacksPictures } from '../game-image.js';
 import { renderAdvice } from '../render-advice.js';
+import { renderBuffs } from '../render-buffs.js';
 import { renderData, roomCard } from './battle-data.js';
 import { button, controls, countdown, waiting } from './parts.js';
 
@@ -21,6 +22,19 @@ function hpBar({ name, hpPercent, hpLines }) {
   return h('div', { className: 'hp-bar' }, h('progress', { value: hpPercent, max: 100, ariaLabel: `${name}的 HP` }), lines);
 }
 
+/** 敌人身上挡我方的状态：要紧的各占一行，其余的写在一起，见 foe-guard.js。 @param {ReturnType<typeof import('../../core/foe-guard.js').viewFoeGuards>} [guards] 上个版本存下的画面里没有 */
+function guardLines(guards = []) {
+  if (guards.length === 0) return null;
+  const write = ({ name, time, text, removal }) => `${name && `「${name}」`}${time && `${time}：`}${[text, removal].filter(Boolean).join('，')}`;
+  const calm = guards.filter(({ tone }) => tone === 'muted');
+  return h(
+    'div',
+    { className: 'boss-guards' },
+    guards.filter(({ tone }) => tone !== 'muted').map((guard) => h('p', { className: guard.tone }, write(guard))),
+    calm.length > 0 && h('p', { className: 'muted' }, calm.map(write).join('；')),
+  );
+}
+
 const describeLine = ({ percent, left }) => (left ? `到 ${percent}% 还要打 ${left}` : `已经过了 ${percent}% 的线`);
 
 const bossRow = (boss) =>
@@ -33,6 +47,7 @@ const bossRow = (boss) =>
     boss.ctMax > 0 && h('span', { className: boss.ct === boss.ctMax ? 'boss-ct full' : 'boss-ct', title: '蓄力，满了这回合就放特殊技' }, `CT ${boss.ct}/${boss.ctMax}`),
     hpBar(boss),
     h('p', { className: 'boss-numbers' }, h('span', {}, `${formatCount(boss.hp)} / ${formatCount(boss.hpMax)}`), boss.nextLine && h('span', {}, describeLine(boss.nextLine))),
+    guardLines(boss.guards),
   );
 
 function topBar({ turn, bosses }, { state, room }, now) {
@@ -80,7 +95,7 @@ export const battle = {
     const hint = pictureHint(data, ui);
     if (view.phase === 'waiting') return [hint, roomCard(data, ui), waiting('等待战斗数据', '进入战斗后这里会自动显示。已经在战斗里的话，刷新一下游戏页面。')];
     const record = battles.find(({ raidId }) => raidId === state.raidId);
-    const parts = { ...renderAdvice(view, ui), data: record ? renderData(data, record, ui) : [roomCard(data, ui)] };
+    const parts = { ...renderAdvice(view, ui), data: [renderBuffs(view), ...(record ? renderData(data, record, ui) : [roomCard(data, ui)])] };
     // 没有预兆的回合，最要紧的是后面的预兆要留什么，从上往下排时放在数据前面。
     const order = view.omens.length > 0 ? ['now', 'data', 'later'] : ['now', 'later', 'data'];
     return [topBar(view, data, ui.now), hint, h('div', { className: 'battle' }, order.map((part) => h('div', { className: `part-${part}` }, parts[part])))];

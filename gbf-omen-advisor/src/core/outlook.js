@@ -77,8 +77,9 @@ function describeDoubt(members) {
  * 「现在按攻击」的预测。
  * @param {import('./solver.js').SolverContext} context
  * @param {import('./damage/forecast.js').Forecast|null} forecast 按现在的奥义开关攻击
+ * @param {'open'|'shut'|'doubtful'} [access] 敌人打不打得进去，见 foe-guard.js
  */
-export function viewAttack(context, forecast, ahead) {
+export function viewAttack(context, forecast, ahead, access = 'open') {
   if (!forecast) return null;
   const { state } = context;
   const members = forecast.members.map((member) => ({ ...member, ...personOf(state.members[state.formation[member.pos]]) }));
@@ -98,7 +99,7 @@ export function viewAttack(context, forecast, ahead) {
     })),
     chain: forecast.chain > 0 ? formatDamage(forecast.chain) : '',
     after: forecast.after > 0 ? formatDamage(forecast.after) : '',
-    doubt: describeDoubt(members),
+    doubt: access === 'shut' ? '敌人现在打不进去，这是按打得进去算的。' : describeDoubt(members),
     other: isDifferent ? { caOn: plan.caOn, ...viewOutlook(context, other, ahead) } : null,
   };
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { effectsIn, readOmenComment } from '../src/core/omen-comment.js';
+import { coverIn, effectsIn, readOmenComment } from '../src/core/omen-comment.js';
 import { currentHpToAll, fixedSingle, fixedToAll, maxHpToAll, random, single, toAll, wipe } from '../src/data/notation.js';
 
 /** 游戏里固定的三行写法。 */
@@ -38,5 +38,17 @@ describe('读游戏写的预兆说明', () => {
   it('全体即死是全灭；只有一个人即死、倒下的不能复活不是', () => {
     assert.deepEqual(read('全体を戦闘不能にする'), { hurt: [wipe], isComplete: true });
     assert.deepEqual(read('全体に火属性ダメージ(3倍)/単体に即死効果').hurt, [{ ...toAll(3), element: FIRE }]);
+  });
+});
+
+describe('发动后敌人自己会得到的无敌、回避', () => {
+  it('写明给自己的才算，有回合数就记下', () => {
+    assert.deepEqual(coverIn(comment('敵全体に風属性ダメージ/自身に幻影効果(4ターン)')), { from: 'fired', name: '幻影', turns: 4 });
+    assert.deepEqual(coverIn(comment('自身に無敵効果/攻撃UP')), { from: 'fired', name: '无敌', turns: null });
+  });
+
+  it('别的增益、没说给谁的不算', () => {
+    for (const effects of ['自身に攻撃UP', '自身に弱体無効効果', 'ダメージ無効', '敵全体に風属性ダメージ']) assert.equal(coverIn(comment(effects)), null, effects);
+    assert.equal(coverIn(''), null);
   });
 });

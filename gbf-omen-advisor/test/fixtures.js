@@ -3,7 +3,8 @@
  */
 import { toGuideBoss } from '../src/data/library.js';
 
-export function skill(id, name, text, iconType, { recast = 0, max = 6 } = {}) {
+/** `gives` 是技能详情里写的、会给我方的状态：[编号, 说明, 持续多久]；`turns` 是整个技能写的回合数。 */
+export function skill(id, name, text, iconType, { recast = 0, max = 6, gives = [], turns } = {}) {
   return [
     {
       class: `ico-ability${id}_${iconType}`,
@@ -13,6 +14,8 @@ export function skill(id, name, text, iconType, { recast = 0, max = 6 } = {}) {
       'icon-type': String(iconType),
       'ability-recast': recast,
       'recaset-default': max,
+      ...(gives.length > 0 && { ability_detail: { buff: gives.map(([status, detail, effect = '']) => ({ status, detail, effect })), debuff: [] } }),
+      ...(turns && { duration: String(turns) }),
     },
   ];
 }

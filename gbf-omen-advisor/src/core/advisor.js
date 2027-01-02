@@ -3,7 +3,9 @@
  */
 import { effectOf, isSkillReady, skillKey } from './battle-state.js';
 import { describeWait, viewDanger, viewGuide, viewLevel, viewThreat, viewUpcoming } from './briefing.js';
+import { adviseBuffs, warnOfBlindness } from './buff-advice.js';
 import { forecastDamage } from './damage/forecast.js';
+import { accessTo, foeGuardsOf, viewFoeGuards } from './foe-guard.js';
 import { findBoss } from './guide.js';
 import { forecastNormalTurn } from './incoming.js';
 import { describeBoost, describeCondition, describeEffect, describeHurt, describeMove, formatDamage, formatValue } from './labels.js';
@@ -11,7 +13,7 @@ import { estimate } from './learner.js';
 import { hpPercentOf, knownOmens } from './omen-book.js';
 import { KINDS } from './omen-parser.js';
 import { justAttack, viewAttack, viewOutlook } from './outlook.js';
-import { effectsIn } from './omen-comment.js';
+import { coverIn, effectsIn } from './omen-comment.js';
 import { bossPicture, personOf, skillPicture, summonPicture } from './pictures.js';
 import { evaluateOmen } from './progress.js';
 import { DEFENSES } from './skill-parser.js';
@@ -221,8 +223,17 @@ function describeRivals(rivals) {
 }
 const rivalKeeps = (rivals) => actionNames([...new Map(rivals.flatMap(({ keep }) => keep.map((item) => [item.key, item]))).values()]);
 
-function viewNotes(omens, { action, solution, targets, rivals, hold }, isGuess) {
+/** 敌人带着无敌、回避时，打上去不一定算数。 */
+const UNLANDED_NOTES = {
+  shut: '敌人现在打不进去，靠命中、伤害推进的条件打了多半不算，先去掉它的无敌或回避。',
+  doubtful: '敌人身上有无敌或回避，靠命中、伤害推进的条件可能打了不算，先试一下。',
+};
+
+function viewNotes(omens, { action, solution, targets, rivals, hold }, isGuess, access) {
   const notes = [];
+  if (action !== 'endure' && UNLANDED_NOTES[access] && solution.conditions?.some(({ condition }) => condition.kind === 'hits' || condition.kind === 'damage')) {
+    notes.push(UNLANDED_NOTES[access]);
+  }
   const goals = targets.flatMap((omen) => omen.goals);
   const turnLimit = Math.max(0, ...goals.map((goal) => goal.turnLimit));
   if (goals.some(({ known }) => !known) && solution.verdict !== 'unknown') {
@@ -309,7 +320,7 @@ function viewSolve(state, decision, isGuess) {
   };
 }
 
-function viewPlan(context, omens, decision) {
+function viewPlan(context, omens, decision, access) {
   const { state } = context;
   const isGuess = isGuesswork(decision.solution);
   const plan = decision.action === 'endure' ? viewEndure(state, decision, omens) : viewSolve(state, decision, isGuess);
@@ -319,7 +330,7 @@ function viewPlan(context, omens, decision) {
     ...plan,
     // 扛的时候，防御已经写在步骤里了。
     mitigation: mitigation && plan.verdict === 'endure' ? { ...mitigation, guards: [] } : mitigation,
-    notes: viewNotes(omens, decision, isGuess),
+    notes: viewNotes(omens, decision, isGuess, access),
   };
 }
 
@@ -390,8 +401,28 @@ function viewNextLine({ hp, hpMax }, [percent]) {
   return { percent, left: left > 0 ? formatDamage(left) : null };
 }
 
-/** @param {ReturnType<typeof planAhead>} ahead */
-function viewBosses({ bosses, questId }, matches, ahead) {
+/** 现在能用的、会驱散的技能。 */
+const dispellersIn = ({ state, statusNames }) => state.skills.filter((skill) => isSkillReady(state, skill) && effectOf(state, skill, statusNames).dispels > 0).map(({ name }) => `「${name}」`);
+
+const guideOmenOf = (matches, name) => matches.flatMap((found) => found?.guide.omens ?? []).find(({ keys }) => keys.includes(nameKey(name)));
+
+/**
+ * 敌人的技能里会让它自己打不进去的：预兆正显示着的，和这回合刚发动完的（有的会连着好几回合）。
+ * @returns {(import('./foe-guard.js').CoverSkill & {pos: number})[]} pos 是哪个敌人的
+ */
+function coversIn({ state }, omens, matches) {
+  const shown = omens.map(({ omen, zh, guide, goals }) => ({ pos: omen.pos, name: zh || omen.name, cover: guide?.cover ?? coverIn(omen.comment), isFired: false, isCancellable: goals.length > 0 }));
+  const done = state.resolved.turn === state.turn ? state.resolved.omens.filter(({ result }) => result === 'fired') : [];
+  const fired = done.map(({ name, pos }) => ({ pos, name: guideOmenOf(matches, name)?.zh ?? name, cover: guideOmenOf(matches, name)?.cover, isFired: true, isCancellable: false }));
+  return [...shown, ...fired].filter(({ cover }) => cover);
+}
+
+const coversOf = (covers, boss) => covers.filter(({ pos }) => pos === boss.pos);
+
+/** @param {ReturnType<typeof planAhead>} ahead @param {ReturnType<typeof coversIn>} covers */
+function viewBosses(context, matches, ahead, covers) {
+  const { state: { bosses, questId, turn }, statusNames } = context;
+  const dispellers = dispellersIn(context);
   return bosses.filter(({ alive }) => alive).map((boss) => {
     const found = matches[boss.pos];
     const hpLines = hpLinesOf(ahead, boss.pos);
@@ -406,15 +437,30 @@ function viewBosses({ bosses, questId }, matches, ahead) {
       nextLine: viewNextLine(boss, hpLines),
       ct: boss.ct,
       ctMax: boss.ctMax,
+      guards: viewFoeGuards(boss, foeGuardsOf(boss, statusNames, turn), dispellers, coversOf(covers, boss)),
     };
+  });
+}
+
+/* ---------- 增益技能 ---------- */
+
+/** 增益技能该不该按，要看这回合有没有要挡的、敌人打不打得进去、哪些技能另有用处。 */
+function viewBuffs(context, { attack, plan, danger, planned, ahead, access }) {
+  const kept = ahead.flatMap(({ omens }) => omens).flatMap((omen) => omen.keep.map(({ key }) => [key, omen.guide?.zh ?? omen.entry.name]));
+  return adviseBuffs(context, {
+    moveOf: (pos) => attack?.members.find((member) => member.pos === pos),
+    needsGuard: danger !== null || NEEDS_MITIGATION.has(plan?.verdict),
+    access,
+    planned,
+    // 同一个技能要留给好几个预兆时，说最近的那个。
+    kept: new Map(kept.reverse()),
   });
 }
 
 /** 结束的预兆只记了名字，换成译名。 */
 function viewResolved({ resolved, turn }, matches) {
   if (resolved.turn !== turn) return [];
-  const translate = (name) => matches.flatMap((found) => found?.guide.omens ?? []).find(({ keys }) => keys.includes(nameKey(name)))?.zh ?? name;
-  return resolved.omens.map(({ name, result }) => ({ name: translate(name), result }));
+  return resolved.omens.map(({ name, result }) => ({ name: guideOmenOf(matches, name)?.zh ?? name, result }));
 }
 
 /** @param {Context} context */
@@ -426,7 +472,7 @@ export function buildView(context) {
   const view = {
     phase: state.ended ? 'ended' : 'battle',
     turn: state.turn,
-    bosses: viewBosses(state, matches, []),
+    bosses: viewBosses(context, matches, [], []),
     resolved: viewResolved(state, matches),
     omens: [],
     plan: null,
@@ -435,6 +481,8 @@ export function buildView(context) {
     attack: null,
     upcoming: [],
     guides: [],
+    buffs: [],
+    blindness: '',
     party: viewSkills(context),
   };
   // 战斗结束后就不用再给建议了。
@@ -446,16 +494,23 @@ export function buildView(context) {
   const ahead = planAhead(context, upcomingOmens(context, matches, ownLoss));
   const omens = state.omens.map((omen) => assess(context, matches[omen.pos], evaluateOmen(omen, context)));
   const decision = omens.length > 0 ? decide(context, omens, ahead) : null;
-  const plan = decision?.action === 'endure' ? null : decision?.solution.plan;
+  const covers = coversIn(context, omens, matches);
+  const front = state.bosses.find(({ alive }) => alive);
+  const access = front ? accessTo(front, foeGuardsOf(front, context.statusNames, state.turn), coversOf(covers, front)) : 'open';
+  const plan = decision && viewPlan(context, omens, decision, access);
+  const planned = new Set(decision?.action === 'endure' ? [] : decision?.solution.plan?.keys);
+  const danger = decision && willFire(decision) ? null : viewDanger(forecastNormalTurn(state, context.statusNames ?? {}));
   return {
     ...view,
-    bosses: viewBosses(state, matches, ahead),
+    bosses: viewBosses(context, matches, ahead, covers),
     omens: omens.map((omen) => viewOmen(context, omen)),
-    plan: decision && viewPlan(context, omens, decision),
-    danger: decision && willFire(decision) ? null : viewDanger(forecastNormalTurn(state, context.statusNames ?? {})),
+    plan,
+    danger,
     outlook: decision && viewPlanOutlook(context, omens, decision, ahead),
-    attack: viewAttack(context, attack, ahead),
-    upcoming: viewUpcoming(state, ahead, new Set(plan?.keys)),
+    attack: viewAttack(context, attack, ahead, access),
+    buffs: viewBuffs(context, { attack, plan, danger, planned, ahead, access }),
+    blindness: warnOfBlindness(context),
+    upcoming: viewUpcoming(state, ahead, planned),
     guides: matches.flatMap((found, pos) => (found && state.bosses[pos].alive ? viewGuide(context, found) : [])),
   };
 }

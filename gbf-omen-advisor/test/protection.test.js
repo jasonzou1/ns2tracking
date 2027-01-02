@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { readProtection, resist } from '../src/core/protection.js';
+import { cutAgainst, protectionsOf, readProtection, resist } from '../src/core/protection.js';
 
 const read = (name, detail = '', id = '') => {
   const found = readProtection({ id, name, detail });
@@ -50,11 +50,25 @@ describe('认出能挡伤害的状态', () => {
   });
 });
 
+describe('一个人身上的', () => {
+  const names = { 1: { name: '全属性ダメージカット(30%)' }, 2: { name: '火属性ダメージカット(50%)' }, 3: { name: '無敵' }, 4: { name: '攻撃UP' } };
+  const of = (...statuses) => protectionsOf({ statuses }, names);
+
+  it('同样的减伤有两份时各算各的，别的状态不重复算，和挡伤害无关的不算', () => {
+    assert.deepEqual(of('1', '1', '3', '3', '4').map(({ kind }) => kind), ['cut', 'cut', 'nullify']);
+  });
+
+  it('对某个属性一共减伤多少', () => {
+    const held = of('1', '1', '2');
+    assert.deepEqual([cutAgainst(held, FIRE), cutAgainst(held, WATER), cutAgainst([], FIRE)], [110, 60, 0]);
+  });
+});
+
 describe('对某种攻击有多大用处', () => {
   const cut = (percent, element = null) => ({ kind: 'cut', name: '', element, percent });
 
-  it('全属性和单属性的减伤相加，同一种取最高的，最多全挡掉', () => {
-    assert.equal(resist([cut(50), cut(30), cut(20, FIRE)], { element: FIRE }).rate.toFixed(2), '0.30');
+  it('不同来源的减伤相加，最多全挡掉；单属性的只管自己那个属性', () => {
+    assert.equal(resist([cut(50), cut(20), cut(20, FIRE)], { element: FIRE }).rate.toFixed(2), '0.10');
     assert.equal(resist([cut(70, FIRE)], { element: WATER }).rate, 1, '属性不对');
     assert.equal(resist([cut(70), cut(70, FIRE)], { element: FIRE }).rate, 0);
     assert.equal(resist([cut(70), cut(20, FIRE)], { element: FIRE, ignoresCut: true }).rate, 0.8, '无视的是全属性减伤');

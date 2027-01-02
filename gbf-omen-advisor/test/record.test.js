@@ -61,6 +61,25 @@ test('停顿之后的伤害说不清是谁的', () => {
   assert.equal(deeds.strike.total, 10);
 });
 
+test('普攻的每一击、每次奥义有没有打空：打中几段里的一段也算打中', () => {
+  const blank = { pos: 0, value: 0, miss: 1 };
+  const combo = { ...swing(0, [], 3), damage: { 0: hits(100), 1: [blank, blank], 2: [blank, ...hits(50)] } };
+  const ca = (num, list) => ({ cmd: 'special', num, pos: num, list: [{ damage: list }] });
+  const deeds = deedsOf([combo, ca(1, [blank]), ca(2, hits(900)), enemyTurn, swing(3, [0])]);
+  const of = (member, kind) => deeds.aims.filter((aim) => aim.member === member && aim.kind === kind).map(({ isMiss }) => isMiss);
+  assert.deepEqual([of(0, 'attack'), of(1, 'ca'), of(2, 'ca'), of(3, 'attack')], [[false, true, false], [true], [false], []]);
+});
+
+test('打空的次数记在每个人名下，旧记录里没有的从零开始', () => {
+  const recorder = createRecorder();
+  recorder.start();
+  const blank = { ...swing(0, [], 2), damage: { 0: [{ pos: 0, value: 0, miss: 1 }], 1: hits(100) } };
+  const aimsIn = ({ battles }) => Object.values(battles)[0].fighters[0].aims;
+  assert.deepEqual(aimsIn(recorder.attack([blank])), { attack: [2, 1], ca: [0, 0] });
+  delete Object.values(recorder.data.battles)[0].fighters[0].aims;
+  assert.deepEqual(aimsIn(recorder.attack([blank])), { attack: [2, 1], ca: [0, 0] });
+});
+
 test('连击数：同一轮拆成几条指令也只算一次，反击不算', () => {
   const parts = [0, 1, 2].map((i) => ({ ...swing(0, [], 3), damage: { [i]: hits(100) } }));
   const deeds = deedsOf([...parts, swing(1, [100], 1), swing(2, [100], 2), enemyTurn, swing(3, [50], 1)]);

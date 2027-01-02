@@ -2,7 +2,7 @@
  * 九柱神：阿图姆、泰芙努特、本努、拉、荷鲁斯、奥西里斯。
  * 每解除一次预兆，敌人的「反抗」等级 +1（最多 5），受到的伤害增加，所以能解就解。
  */
-import { atHp, charge, ctMax, damage, debuffs, everyTurns, harmless, hits, random, single, toAll } from '../notation.js';
+import { atHp, charge, ctMax, damage, debuffs, everyTurns, gains, harmless, hits, random, single, toAll } from '../notation.js';
 
 const DEFIED = '每解除一次预兆，敌人受到的伤害就增加一级（最多 5 级），越早叠满打得越快。';
 
@@ -106,6 +106,7 @@ const tefnut = {
       cancel: [damage(15_000_000, 'ca')],
       hurt: [harmless],
       effect: '敌人土属性减伤 50%、获得幻影；我方攻击下降、容易打空',
+      cover: gains('幻影'),
       level: 'should',
       why: '不打人，但之后 4 回合伤害大减。',
     },
@@ -169,6 +170,7 @@ const bennu = {
       cancel: [damage(5_000_000, 'skill')],
       hurt: [toAll(1)],
       effect: '敌人无敌 2 回合、攻击大幅上升，不能驱散，并清掉 2 个弱体',
+      cover: gains('无敌', 2),
       level: 'must',
       why: '没解掉就白打两回合，还会挨很重的普攻。',
     },
@@ -213,6 +215,7 @@ const ra = {
       cancel: [charge(4)],
       hurt: [toAll(7)],
       effect: '敌人清掉 3 个弱体，火属性减伤 50%，获得再生和幻影',
+      cover: gains('幻影'),
       level: 'should',
     },
     {

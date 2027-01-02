@@ -63,6 +63,12 @@ src/core/omen-parser.js    认解除条件
 src/core/omen-comment.js   读预兆说明里写的伤害
 src/core/status-names.js   记住状态叫什么、有什么用
 src/core/protection.js     哪些状态能挡伤害
+src/core/gained.js         身上的增益是哪个技能给的、还剩几回合
+src/core/buff-kinds.js     认出是哪种增益
+src/core/gifts.js          一个技能会给我方什么
+src/core/buff-checks.js    一样增益现在有没有用：已经有了、装不下、用不上
+src/core/buff-advice.js    增益技能该不该按
+src/core/foe-guard.js      敌人身上的无敌、回避，打不打得进去
 src/core/progress.js       每条条件还差多少
 src/core/skill-parser.js   从说明文字认技能效果
 src/core/learner.js        从实战结果学习

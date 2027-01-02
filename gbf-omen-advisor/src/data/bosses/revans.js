@@ -18,6 +18,7 @@ import {
   hits,
   pierce,
   random,
+  sealed,
   single,
   skills,
   special,
@@ -63,6 +64,7 @@ const mugen = {
       cancel: null,
       hurt: [toAll(1)],
       effect: '敌人 HP 回满后的下一回合，攻防和连击率永久上升，并照常普攻',
+      cover: sealed(1),
       why: '这一回合敌人不掉血，直接防御。下回合就是「巨人爆击」，之后再也不能回血，先把 HP 回满。',
     },
     {
@@ -72,6 +74,7 @@ const mugen = {
       cancel: null,
       hurt: [pierce(fixedToAll(100_000))],
       effect: '一直不能回复 HP，倒下的角色不能复活',
+      cover: sealed(1),
       why: '固定 10 万火属性，防御没用，火属性减伤和伤害无效有用。预兆出来的这回合敌人不掉血也不中弱体，输出技能留到下回合。70% 之后一回合打不满 1000 万也会来。',
     },
     {
@@ -258,6 +261,7 @@ const seofon = {
       cancel: null,
       hurt: [swordRain],
       effect: '这两回合敌人不掉血',
+      cover: sealed(2),
       why: '固定伤害，防御没用。用风属性减伤、援护或伤害无效。',
     },
     {

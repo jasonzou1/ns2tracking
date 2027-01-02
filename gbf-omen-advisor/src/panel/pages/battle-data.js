@@ -2,6 +2,7 @@
  * 战斗页上的数据：这一场打得怎么样、敌我身上有什么状态、房间里都有谁。
  */
 import { formatDuration } from '../../core/clock.js';
+import { turnsLeft } from '../../core/gained.js';
 import { formatCount, formatDamage } from '../../core/labels.js';
 import { jobPicture, personOf, statusPicture } from '../../core/pictures.js';
 import { sortStatuses } from '../../core/pages/pins.js';
@@ -50,18 +51,25 @@ function fightCard({ state, room, notices }, record, { damage, elapsed, speed },
 /* ---------- 状态 ---------- */
 
 const timesOf = (count) => count > 1 && ` ×${count}`;
+/** 还剩几回合：敌人身上的接口里有，我方的是用技能时自己记的。不知道是 null。 */
+function leftOf({ marks, sources }, id, turn) {
+  const endsAt = marks?.[id]?.endsAt ?? 0;
+  const known = [endsAt - turn, ...(sources?.[id] ?? []).map((source) => turnsLeft(source, turn) ?? 0)];
+  return Math.max(...known) > 0 ? Math.max(...known) : null;
+}
 const NEVER_SEEN = '名字是游戏提示里见过的，没见过的不认识';
 
 /** 有图标的只放图标，名字停在上面看；留意的、没有图标的写出名字。点一下就留意这个状态，再点一下取消。 */
-function statusList(unit, side, { pins, statusNames = {} }, { edit }) {
+function statusList(unit, side, { pins, statusNames = {}, state }, { edit }) {
   const { named, missing, unknown } = sortStatuses(statusesOf(unit, statusNames), pins[side]);
   const iconOf = (id, name, isLabel = false) => gameImage(statusPicture(id), name, { className: 'symbol', isLabel });
   const chip = ({ id, status = id, name, count = 1, detail: text = '', isPinned }, isMissing = false) => {
     const icon = iconOf(status, name);
     const isShort = icon && !isPinned;
-    return toggle([icon, isMissing && '没有 ', !isShort && name, timesOf(count)], `status:${side}:${unit.key}:${status}`, isPinned, () => edit('pins', 'toggle', { side, id, name }), {
-      title: [icon && name, text, isPinned ? '点一下不再留意' : '点一下特别留意'].filter(Boolean).join('\n'),
-      ...(isShort && { ariaLabel: name }),
+    const left = isMissing ? null : leftOf(unit, status, state.turn);
+    return toggle([icon, isMissing && '没有 ', !isShort && name, timesOf(count), left && h('small', {}, `${left}T`)], `status:${side}:${unit.key}:${status}`, isPinned, () => edit('pins', 'toggle', { side, id, name }), {
+      title: [icon && name, text, left && `还剩 ${left} 回合`, isPinned ? '点一下不再留意' : '点一下特别留意'].filter(Boolean).join('\n'),
+      ...(isShort && { ariaLabel: left ? `${name}，还剩 ${left} 回合` : name }),
       className: ['chip', icon && 'pictured', isMissing && 'missing'].filter(Boolean).join(' '),
     });
   };
@@ -89,7 +97,7 @@ function statusCard(data, ui) {
     ui.now,
     list(foes, 'boss'),
     foldable(ui, 'ally-statuses', '我方身上的状态', ui.openSections.has('ally-statuses') && h('div', {}, list(allies, 'ally'))),
-    note('点一下就特别留意：有的话排在最前面，没有的话写「没有」。'),
+    note('后面的「3T」是还剩 3 回合，不知道的不写。点一下就特别留意：有的话排在最前面，没有的话写「没有」。'),
   );
 }
 

@@ -9,6 +9,8 @@ const DODGED = 4;
 const MISSED = new Set([1, DODGED]);
 export const isMissed = (raw) => MISSED.has(Number(raw?.miss));
 export const isDodged = (raw) => Number(raw?.miss) === DODGED;
+/** 这一下打出多少，没打中是 0。 */
+export const valueOf = (raw) => (isMissed(raw) ? 0 : Number(raw?.value ?? raw?.split?.join?.('') ?? 0) || 0);
 /** 状态提示的 type：1、7 是强化（金色字），其余按弱体处理。 */
 const BUFF_MESSAGE_TYPES = new Set([1, 7]);
 
@@ -104,7 +106,18 @@ function countMessages(messages, contribution) {
   }
 }
 
-function isBossActing(entry) {
+/**
+ * 我方一轮普攻的开头：谁、连击几下。一轮可能拆成几条指令，第一条的编号是 0；反击、副手武器追加的不算。
+ * @returns {{member: number, count: number}|null} member 是队伍下标；不是开头时是 null
+ */
+export function readSwing(entry) {
+  if (entry.cmd !== 'attack' || entry.from !== 'player' || entry.companion_weapon_flag || entry.effect) return null;
+  const swings = toEntries(entry.damage);
+  return swings[0]?.[0] === 0 ? { member: Number(entry.num), count: Number(entry.total_attack_num ?? swings.length) } : null;
+}
+
+/** 从这条指令起轮到敌人行动。 */
+export function isBossActing(entry) {
   return (entry.cmd === 'turn' && entry.mode === 'boss') || (entry.cmd === 'attack' && entry.from === 'boss') || entry.cmd === 'super';
 }
 

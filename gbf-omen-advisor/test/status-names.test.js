@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { rememberStatusNames, statusesOf } from '../src/core/status-names.js';
+import { familyOf, levelOf, rememberStatusNames, statusesOf } from '../src/core/status-names.js';
 
 const message = (side, ...items) => ({ cmd: 'message', data: { [side]: [items.map(([status, text]) => ({ status, text, type: 1 }))] } });
 const skillWith = (...details) => ({ 1: { list: { 1: [{ 'ability-name': 'x', ability_detail: { buff: details, debuff: [] } }] } } });
@@ -50,5 +50,40 @@ describe('状态字典', () => {
 
   it('没有回放、没有技能的数据不会出错', () => {
     for (const response of [null, {}, { scenario: null, ability: [] }, { scenario: [{ cmd: 'message' }, {}] }]) assert.deepEqual(learn(response), {});
+  });
+});
+
+describe('编号里写着的', () => {
+  const nameOf = (id, names = {}, unit = {}) => statusesOf({ statuses: [id], ...unit }, names)[0].name;
+
+  it('下划线后面是一位数才是层数，再大就是另一种状态', () => {
+    const names = { 1032: { name: '暗闇' }, '7968_3': { name: '犬焔Lv3' } };
+    assert.deepEqual(['1032_5', '1032_43', '7968_1', '7968_10'].map((id) => nameOf(id, names)), ['暗闇', '', '犬焔Lv3', '犬焔Lv3']);
+  });
+
+  it('同一族里叫法不一样的，不敢用', () => {
+    assert.equal(nameOf('1003_3', { '1003_1': { name: '弱体無効' }, '1003_2': { name: '弱体耐性UP' } }), '');
+  });
+
+  it('敌人身上的知道去掉回合数是什么，就用同一族的名字', () => {
+    const names = { '1032_45': { name: '命中率DOWN' }, 1032: { name: '暗闇' } };
+    assert.equal(nameOf('1032_43', names, { marks: { '1032_43': { family: '1032_4' } } }), '命中率DOWN');
+    assert.equal(nameOf('1032_43', {}, { marks: { '1032_43': { family: '1032_4' } }, labels: { '1032_45': '本场的叫法' } }), '本场的叫法');
+  });
+
+  it('属性减伤：哪个属性、减多少', () => {
+    assert.deepEqual(['1019_1_70', '1019_6_100', '1019_0_1000'].map((id) => nameOf(id)), ['火属性ダメージカット(70%)', '闇属性ダメージカット(100%)', '無敵']);
+  });
+
+  it('无敌、回避第一次遇到就认得；学到的名字优先', () => {
+    assert.deepEqual(['1028', '10281', '1019', '1405_21', '6117'].map((id) => nameOf(id)), ['無敵', '無敵', '完全回避', '完全回避', '回避率UP']);
+    assert.deepEqual(statusesOf({ statuses: ['1028'] }, { 1028: { detail: '说明' } }), [{ id: '1028', name: '無敵', detail: '说明', count: 1 }]);
+    assert.equal(nameOf('1028', { 1028: { name: 'Unchallenged' } }), 'Unchallenged');
+  });
+
+  it('几层、去掉层数是什么', () => {
+    const levels = [['7968_3', 1], ['69616', 1], ['3332', 2], ['65281', 1]].map(([id, count]) => levelOf({ id, count }));
+    assert.deepEqual(levels, [3, 6, 2, 1]);
+    assert.deepEqual(['7968_3', '69616', '3332'].map(familyOf), ['7968', '6961', '3332']);
   });
 });

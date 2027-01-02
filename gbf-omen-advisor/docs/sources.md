@@ -6,6 +6,8 @@
 
 整理自 [Granblue Fantasy Wiki](https://gbf.wiki/)，许可是 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans)。改了什么、怎么找到原页面，写在 [`src/data/wiki/LICENSE.md`](../src/data/wiki/LICENSE.md)。
 
+状态叠不叠加（幻影、护盾、高扬、再生、减伤等）来自同一个网站的状态页面，也是玩家手动抄下来的表格。
+
 ## Boss 的预兆
 
 预兆的条件、时机和倍数整理自下面这些站点，只取用事实，说明文字和译名是自己写的。几处说法不一时，取多数来源一致的，并参考了 2026 年 2 月的平衡调整公告。

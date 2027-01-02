@@ -23,6 +23,7 @@ import trials from './bosses/trials.js';
  *   解除条件：每次出现时用其中一组，组内要全部满足；空数组表示不能解除
  * @property {object[]} hurt       不解除会受到的伤害
  * @property {string} effect
+ * @property {{from: 'now'|'fired', name: string, turns: number|null}|null} cover 敌人什么时候打不进去，见 notation.js
  * @property {'must'|'should'|'optional'|'skip'} [level]
  * @property {string} why
  * @property {boolean} once        解除过就不会再来
@@ -45,7 +46,7 @@ function variantsOf(cancel) {
 }
 
 /** @param {GuideOmen[]} earlier 同一个敌人排在前面的条目 */
-function toGuideOmen({ cancel, when, why = '', once = false, pace = null, ...omen }, earlier) {
+function toGuideOmen({ cancel, when, why = '', once = false, pace = null, cover = null, ...omen }, earlier) {
   const link = (trigger) => {
     if (trigger.type !== 'after') return trigger;
     const { name, ...rest } = trigger;
@@ -56,6 +57,7 @@ function toGuideOmen({ cancel, when, why = '', once = false, pace = null, ...ome
     keys: omen.names.map(nameKey),
     when: [when].flat().map(link),
     variants: variantsOf(cancel),
+    cover,
     why,
     once,
     pace,

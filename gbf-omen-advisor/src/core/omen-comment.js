@@ -5,7 +5,8 @@
  *   解除条件：あと30回攻撃を命中させる
  * 「効果」一行写着打几个人、多少倍，比攻略准，难度变了也对得上。
  */
-import { fixedRandom, fixedSingle, fixedToAll, currentHpToAll, maxHpSingle, maxHpToAll, random, single, toAll, wipe } from '../data/notation.js';
+import { fixedRandom, fixedSingle, fixedToAll, currentHpToAll, gains, maxHpSingle, maxHpToAll, random, single, toAll, wipe } from '../data/notation.js';
+import { kindsIn } from './buff-kinds.js';
 import { digitizeKanji, normalizeText } from './text.js';
 
 const EFFECTS = /(?:^|\n)\s*(?:効果|效果|Effects?)\s*[:：]\s*([\s\S]*?)(?=\n\s*(?:解除条件|解除方法|Conditions?|(?:To )?cancel)[^\n]*[:：]|$)/i;
@@ -65,4 +66,21 @@ export function readOmenComment(comment) {
   if (clauses.some((clause) => WIPE.test(clause))) return { hurt: [wipe], isComplete: true };
   const damages = clauses.filter((clause) => DAMAGE.test(clause)).map(readDamage);
   return { hurt: damages.filter(Boolean), isComplete: damages.length > 0 && damages.every(Boolean) };
+}
+
+const FOR_ITSELF = /(?:自身|自分)に/;
+/** 和攻略里的叫法一样。 */
+const COVER_LABELS = { nullify: '无敌', dodge: '完全回避', mirror: '幻影' };
+
+/**
+ * 发动后敌人自己会得到的无敌、回避之类：「自身に幻影効果(4ターン)」。
+ * @param {string} comment
+ * @returns {ReturnType<typeof gains>|null}
+ */
+export function coverIn(comment) {
+  for (const clause of effectsIn(comment).split(/[/\n]/)) {
+    const kind = FOR_ITSELF.test(clause) && kindsIn(clause).find((word) => Object.hasOwn(COVER_LABELS, word));
+    if (kind) return gains(COVER_LABELS[kind], Number(/(\d+)\s*(?:ターン|回合)/.exec(digitizeKanji(clause))?.[1] ?? 0) || null);
+  }
+  return null;
 }

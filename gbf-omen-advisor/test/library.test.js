@@ -76,6 +76,19 @@ describe('策略库', () => {
     }
   });
 
+  it('敌人什么时候打不进去：写了的都说得出是什么、几回合', () => {
+    const covered = all.filter(({ omen }) => omen.cover);
+    assert.ok(covered.length > 0);
+    for (const { omen: { cover }, where } of covered) {
+      assert.ok(['now', 'fired'].includes(cover.from) && HAN.test(cover.name), where);
+      assert.ok(cover.turns === null ? cover.from === 'fired' : Number.isInteger(cover.turns) && cover.turns > 0, `${where} 的回合数`);
+    }
+  });
+
+  it('说明里写了敌人会得到无敌、幻影的，都标了出来', () => {
+    for (const { omen, where } of all) if (/敌人无敌|获得[^，。]*(?:无敌|幻影|回避)|不掉血/.test(`${omen.effect}${omen.why}`)) assert.ok(omen.cover, `${where}：${omen.effect}`);
+  });
+
   it('能解除的都写明了重要程度，不能解除的没有', () => {
     for (const { omen, where } of all) {
       if (omen.variants.length > 0) assert.ok(Object.hasOwn(LEVELS, omen.level), where);

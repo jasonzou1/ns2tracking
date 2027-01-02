@@ -65,10 +65,18 @@ export function readProtection({ id, name, detail }) {
   return found;
 }
 
-/** 一个角色身上能挡伤害的状态。 @param {import('./status-names.js').StatusNames} names @returns {Protection[]} */
-export const protectionsOf = (member, names) => statusesOf(member, names).flatMap((status) => readProtection(status) ?? []);
-
 const isFor = (element, attack) => element === null || element === undefined || element === attack;
+
+/** 一个角色身上能挡伤害的状态。同样的减伤有两份，是两个来源给的，各占一项。 @param {import('./status-names.js').StatusNames} names @returns {Protection[]} */
+export const protectionsOf = (member, names) =>
+  statusesOf(member, names).flatMap((status) => {
+    const found = readProtection(status);
+    return found ? Array.from({ length: found.kind === 'cut' ? status.count : 1 }, () => found) : [];
+  });
+
+/** 对这个属性的攻击一共减伤百分之几：不同来源的加在一起，可能超过 100。 @param {Protection[]} protections */
+export const cutAgainst = (protections, element) =>
+  protections.filter((item) => item.kind === 'cut' && isFor(item.element, element)).reduce((sum, { percent }) => sum + percent, 0);
 
 /**
  * 这些状态对某种攻击有多大用处。
@@ -78,10 +86,8 @@ const isFor = (element, attack) => element === null || element === undefined || 
  */
 export function resist(protections, { element, ignoresCut = false, sureHit = false }) {
   const useful = protections.filter((item) => isFor(item.element, element));
-  // 同一种减伤不会相加，取最高的；有属性的和没属性的各算各的。
-  const cutBy = (isElemental) =>
-    Math.max(0, ...useful.filter(({ kind, element: own }) => kind === 'cut' && (own !== null) === isElemental).map(({ percent }) => percent));
-  const cut = Math.min(100, cutBy(true) + (ignoresCut ? 0 : cutBy(false)));
+  // 无视的是全属性减伤，单属性的照样有用。
+  const cut = Math.min(100, cutAgainst(ignoresCut ? useful.filter((item) => item.element) : useful, element));
   const blocks = useful.filter(({ kind }) => kind === 'nullify' || (kind === 'dodge' && !sureHit));
   return {
     rate: 1 - cut / 100,

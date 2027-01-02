@@ -21,6 +21,7 @@ const MAX_BATTLES = 20;
  * @property {number} skills  用了几次技能
  * @property {number} charges 放了几次奥义
  * @property {[number, number, number]} swings 单击、二连、三连各几次
+ * @property {Record<'attack'|'ca', [number, number]>} [aims] 普攻几击、奥义几次，其中完全打空几次；0.7 以前的记录没有
  * @property {{attack: number, ca: number, skill: number}} dealt
  * @property {{attack: number, special: number, other: number}} taken
  *
@@ -78,6 +79,7 @@ const newFighter = (member) => ({
   skills: 0,
   charges: 0,
   swings: [0, 0, 0],
+  aims: { attack: [0, 0], ca: [0, 0] },
   dealt: { attack: 0, ca: 0, skill: 0 },
   taken: { attack: 0, special: 0, other: 0 },
 });
@@ -197,12 +199,18 @@ function advanceFighters(record, deeds, after, by) {
   return record.fighters.map((fighter, i) => {
     const swings = [...fighter.swings];
     for (const { member, count } of deeds.swings) if (member === i) swings[Math.min(3, Math.max(1, count)) - 1] += 1;
+    const aims = structuredClone(fighter.aims ?? { attack: [0, 0], ca: [0, 0] });
+    for (const { kind, isMiss } of deeds.aims.filter(({ member }) => member === i)) {
+      aims[kind][0] += 1;
+      if (isMiss) aims[kind][1] += 1;
+    }
     return {
       ...fighter,
       isDead: !(after.members[i]?.alive ?? true),
       skills: fighter.skills + (by === i ? 1 : 0),
       charges: fighter.charges + (deeds.charges.get(i) ?? 0),
       swings,
+      aims,
       dealt: add(fighter.dealt, deeds.dealt.get(i)),
       taken: add(fighter.taken, deeds.taken.get(i)),
     };

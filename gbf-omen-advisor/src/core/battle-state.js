@@ -5,8 +5,9 @@
 import { castsOf, chargeRate, keepGains, measureGains } from './charge.js';
 import { addContribution, createContribution, skillUseOf } from './contribution.js';
 import { EnemyTurnRecorder } from './enemy-turn.js';
+import { givenBy, receive, settleSources } from './gained.js';
 import { LEADER_NAME } from './party.js';
-import { hitsOnBosses, tallyScenario, toEntries, toList } from './scenario.js';
+import { hitsOnBosses, isBossActing, readSwing, tallyScenario, toEntries, toList, valueOf } from './scenario.js';
 import { skillUserOf } from './skill-notes.js';
 import { parseSkill, reaches } from './skill-parser.js';
 import { namedStatuses } from './status-names.js';
@@ -25,8 +26,11 @@ export const ACTIONS = {
   user_recovery: 'other',
 };
 
-/** FC 槽攒到 100 就能放（上限可能是 200）。 */
+/** FC 槽攒到 100 就能放，上限是 100 或 200，接口里写着。 */
 export const FATAL_CHAIN_GAUGE = 100;
+
+/** 结束回合写成这个数的，是一直都在。 */
+const FOREVER = 10_000;
 
 /** 表示战斗已经结束的指令：打赢了、别人先打完了、时间到。 */
 const BATTLE_OVER = new Set(['win', 'finished', 'time_up']);
@@ -89,10 +93,53 @@ function readBoss(raw, pos) {
     hpMax: number(raw.hpmax),
     ...readCt(raw.recast, raw.recastmax),
     alive: flag(raw.alive ?? 1),
-    statuses: readStatuses(raw.condition),
+    ...readEffects(raw.condition),
+    marks: readMarks(raw.condition, {}),
     /** 状态编号 → 上状态时跳出来的名字，这场战斗里见过的。 */
     labels: {},
+    /** 带着某个状态的时候，打过去打中几下、落空几下，键见 testKey。 @type {Record<string, Hits>} */
+    tests: {},
+    /** 最近一次打它的结果。 @type {Hits|null} */
+    latest: null,
   };
+}
+
+/**
+ * @typedef {Record<'attack'|'ca'|'other', [number, number]>} Hits 普攻、奥义、其他各打中几下、落空几下
+ */
+
+/**
+ * @typedef {object} Mark 敌人身上的一种状态，名字以外的事
+ * @property {string} [family]    编号去掉回合数：`1032_43` 还剩 3 回合，去掉是 `1032_4`
+ * @property {number} [endsAt]    到第几回合就没了；按时间算的、一直都在的没有
+ * @property {boolean} [isLasting] 一直都在
+ * @property {boolean} [isFixed]  驱散不掉、回复不掉，刚进战斗（或刷新页面）时才知道
+ */
+
+/** 同一种状态过了一回合，编号的最后一位会变，所以记结果的时候不看那一位。 @param {Record<string, Mark>} marks */
+export const testKey = (marks, id) => marks[id]?.family ?? id;
+
+const markOf = (marks, id) => marks[id] ?? Object.values(marks).find(({ family }) => family && id.length === family.length + 1 && id.startsWith(family));
+
+/**
+ * 每次行动的最后一份才写着到第几回合，其余的只有编号，沿用之前知道的。
+ * @param {Record<string, Mark>} known 之前的，以状态编号为键
+ * @returns {Record<string, Mark>}
+ */
+function readMarks(condition, known) {
+  const marks = {};
+  for (const item of [...toList(condition?.buff), ...toList(condition?.debuff)]) {
+    if (!item?.status) continue;
+    const id = String(item.status);
+    const mark = marks[id] ?? structuredClone(markOf(known, id) ?? {});
+    const endsAt = number(item.personal_buff_end_turn || item.personal_debuff_end_turn || '', null);
+    if (item.personal_status && flag(item.icon_add_turn_flag)) mark.family = String(item.personal_status);
+    if (endsAt === FOREVER) mark.isLasting = true;
+    else if (endsAt !== null) mark.endsAt = marks[id] ? Math.max(endsAt, mark.endsAt ?? 0) : endsAt;
+    if (item.is_unusable_harb !== undefined) mark.isFixed = flag(item.is_unusable_harb);
+    marks[id] = mark;
+  }
+  return marks;
 }
 
 function readMember(raw, index) {
@@ -116,13 +163,17 @@ function readMember(raw, index) {
     guarding: flag(raw.is_guard_status),
     canGuard: raw.is_guard_unavailable !== undefined && !flag(raw.is_guard_unavailable),
     ...readSeals(raw.condition),
-    statuses: readStatuses(raw.condition),
+    ...readEffects(raw.condition),
     labels: {},
+    /** 身上的增益是哪个技能给的，见 gained.js。 @type {Record<string, import('./gained.js').Source[]>} */
+    sources: {},
     sureTaTurn: null,
     /** 这回合要出手几次，平时是 1。 */
     attackCount: 1,
     /** 最近几次奥义槽涨的是平常的几倍，见 charge.js。 */
     chargeGains: [],
+    /** 最近几轮普攻各连击几下，最新的在后面。 */
+    swings: [],
   };
 }
 
@@ -137,14 +188,40 @@ function readSeals(condition) {
   };
 }
 
-/** 身上全部增减益的编号，例如 `1234`、`1234_3`（后面是层数）。只用来比较两次的局面像不像，不去理解含义。 */
-const readStatuses = (condition) =>
-  [...toList(condition?.buff), ...toList(condition?.debuff)].flatMap((item) => (item?.status ? [String(item.status)] : []));
+const idsIn = (list) => toList(list).flatMap((item) => (item?.status ? [String(item.status)] : []));
+
+/** 身上全部增减益的编号，例如 `1234`、`1234_3`（后面是层数）；`debuffs` 是其中的弱体。 @returns {{statuses: string[], debuffs: string[]}} */
+function readEffects(condition) {
+  const debuffs = idsIn(condition?.debuff);
+  return { statuses: [...idsIn(condition?.buff), ...debuffs], debuffs };
+}
 
 /**
  * 认技能要看编号加名字。游戏会重复使用编号：主角自己选的技能不管是哪个，都是 8000～8002；变了样的技能也还是原来的编号。
  */
 export const skillIdentity = (abilityId, name) => `${abilityId}:${name}`;
+
+const TURNS = /(\d+)\s*(?:ターン|回合|turns?)/i;
+
+/**
+ * @typedef {object} Gives 技能详情里写的、会给我方的一种状态
+ * @property {string} id
+ * @property {string[]} details 一种状态可以有好几个作用，每个一条
+ * @property {number|null} turns 持续几回合；用掉为止的、按时间算的是 null
+ */
+
+/** @returns {Gives[]} */
+function readGives(detail) {
+  const gives = new Map();
+  for (const { status, detail: text, effect } of toList(detail?.buff)) {
+    if (!status) continue;
+    const id = String(status);
+    const known = gives.get(id) ?? { id, details: [], turns: number(TURNS.exec(effect)?.[1], null) };
+    known.details.push(normalizeText(text));
+    gives.set(id, known);
+  }
+  return [...gives.values()];
+}
 
 /** 前排每个人的技能，后备的游戏不给。 @param {object} rawAbility 接口里的 `ability` */
 export function readSkills(rawAbility) {
@@ -170,6 +247,9 @@ export function readSkills(rawAbility) {
         recastMax: number(raw['recaset-default']),
         /** 有的技能要攒够层数之类才能用，不够时这里是 false。 */
         isUnlocked: raw.requirement_result_flag !== false,
+        gives: readGives(raw.ability_detail),
+        /** 效果持续几回合，有几种时是最长的；没写是 null。主角自己选的技能没有上面那份详情，只有这个。 */
+        turns: number(raw.duration, null),
       };
     }),
   );
@@ -237,6 +317,13 @@ function continueOmens(current, previous, turn) {
 /** 主手武器和主召唤。这两样换了，就是另一套武器盘；不知道时是空的。 */
 const readGrid = ({ weapon }, summons) => (weapon?.weapon ? `${weapon.weapon}/${summons.find(({ key }) => key === MAIN_SUMMON)?.id ?? ''}` : '');
 
+const readChainLimit = (response, known) => number(response.fatal_chain?.limit, known);
+
+/** 接口里没有、自己记下来的，刷新页面之后接着用。 */
+function keep(target, earlier, keys) {
+  for (const key of keys) if (earlier?.[key] !== undefined) target[key] = earlier[key];
+}
+
 function startBattle(previous, response, names) {
   const raidId = String(response.raid_id ?? '');
   const turn = number(response.turn, 1);
@@ -263,6 +350,7 @@ function startBattle(previous, response, names) {
     summonDisabled: flag(response.summon_disable_type),
     caLocked: flag(response.special_skill_flag),
     chainGauge: number(response.chain_burst_gauge, null),
+    chainLimit: readChainLimit(response, FATAL_CHAIN_GAUGE),
     omens: continueOmens(omens, known, turn),
     /** 最近一次行动中结束的预兆，给玩家一个反馈。 */
     resolved: { turn: 0, omens: [] },
@@ -277,14 +365,15 @@ function startBattle(previous, response, names) {
     /** 敌人最近几次照常普攻的样子。 @type {import('./enemy-turn.js').EnemyTurn[]} */
     enemyTurns: earlier?.enemyTurns ?? [],
   };
-  state.members.forEach((member, i) => {
-    const { normalHits, attackCount, labels, chargeGains } = earlier?.members[i] ?? {};
-    Object.assign(member, { normalHits: normalHits ?? [], attackCount: attackCount ?? 1, labels: labels ?? {}, chargeGains: chargeGains ?? [] });
+  state.members.forEach((member, i) => keep(member, earlier?.members[i], ['normalHits', 'attackCount', 'labels', 'chargeGains', 'sources', 'swings']));
+  state.bosses.forEach((boss, i) => {
+    keep(boss, earlier?.bosses[i], ['labels', 'tests', 'latest']);
+    boss.marks = readMarks(toList(response.boss.param)[i].condition, earlier?.bosses[i]?.marks ?? {});
   });
-  state.bosses.forEach((boss, i) => (boss.labels = earlier?.bosses[i]?.labels ?? {}));
   // 刚开战时，上面都是开场效果（敌人的先手、给我方的状态）发生之前的数值。
   applyScenario(state, toList(response.scenario), names);
   settleAttackCounts(state);
+  settleSources(state);
   extendTrail(state);
   return { state, outcome: null, appeared: newOmens(state.omens, known) };
 }
@@ -301,8 +390,13 @@ function extendTrail(state) {
 function applyScenario(state, scenario, names) {
   const cancelled = new Set();
   const suffered = new EnemyTurnRecorder(state, names);
+  /** 敌人行动之后的是持续伤害之类，和打不打得中没有关系。 */
+  let isOurTurn = true;
+  /** 敌人的位置 → 这次行动打中几下、落空几下。 @type {Map<number, Hits>} */
+  const aims = new Map();
   for (const entry of scenario) {
     const pos = Number(entry.pos);
+    if (isBossActing(entry)) isOurTurn = false;
     if (entry.cmd === 'special_skill_interrupt') cancelled.add(pos);
     if (BATTLE_OVER.has(entry.cmd)) state.ended = true;
     if (entry.cmd === 'message') readMessages(state, entry.data);
@@ -310,6 +404,10 @@ function applyScenario(state, scenario, names) {
     // `replace`：后备角色顶上来。
     if (entry.cmd === 'replace') state.formation[pos] = Number(entry.npc);
     applyHits(state.bosses, entry);
+    if (isOurTurn) {
+      countAims(state.bosses, entry, aims);
+      countSwing(state.members, entry);
+    }
     suffered.apply(entry);
     if (entry.to === 'boss' || entry.cmd === 'boss_gauge') {
       if (state.bosses[pos]) applyToBoss(state.bosses[pos], entry);
@@ -319,6 +417,7 @@ function applyScenario(state, scenario, names) {
     }
   }
   suffered.finish();
+  for (const [pos, hits] of aims) state.bosses[pos].latest = hits;
   return { cancelled, fired: suffered.fired };
 }
 
@@ -354,6 +453,30 @@ function applyHits(bosses, entry) {
   }
 }
 
+const SOURCES = { attack: 'attack', special: 'ca', special_npc: 'ca' };
+/** @returns {Hits} */
+const noHits = () => ({ attack: [0, 0], ca: [0, 0], other: [0, 0] });
+
+/** 打过去的每一下中没中，记在敌人那时带着的每个状态名下。 */
+function countAims(bosses, entry, aims) {
+  for (const hit of hitsOnBosses(entry)) {
+    const pos = Number(hit?.pos ?? 0);
+    const boss = hit && bosses[pos];
+    if (!boss) continue;
+    if (!aims.has(pos)) aims.set(pos, noHits());
+    const books = [aims.get(pos), ...new Set(boss.statuses.map((id) => (boss.tests[testKey(boss.marks, id)] ??= noHits())))];
+    for (const book of books) book[SOURCES[entry.cmd] ?? 'other'][valueOf(hit) > 0 ? 0 : 1] += 1;
+  }
+}
+
+/** 够看出是不是「每次都三连」就行。 */
+const RECENT_SWINGS = 10;
+function countSwing(members, entry) {
+  const swing = readSwing(entry);
+  const member = swing && members[swing.member];
+  if (member) member.swings = [...member.swings, swing.count].slice(-RECENT_SWINGS);
+}
+
 function applyToBoss(boss, entry) {
   switch (entry.cmd) {
     case 'recast':
@@ -367,7 +490,7 @@ function applyToBoss(boss, entry) {
       if (entry.recast !== undefined) Object.assign(boss, readCt(entry.recast, entry.recastmax ?? boss.ctMax + 1));
       break;
     case 'condition':
-      boss.statuses = readStatuses(entry.condition);
+      Object.assign(boss, readEffects(entry.condition), { marks: readMarks(entry.condition, boss.marks) });
       break;
     case 'die':
       boss.alive = false;
@@ -391,7 +514,7 @@ function applyToMember(member, entry) {
       member.hpMax = number(entry.max, member.hpMax);
       break;
     case 'condition':
-      Object.assign(member, readSeals(entry.condition), { statuses: readStatuses(entry.condition) });
+      Object.assign(member, readSeals(entry.condition), readEffects(entry.condition));
       break;
     case 'special_change':
       member.caCost = number(entry.special_skill_recast, member.caCost);
@@ -430,6 +553,7 @@ function applyStatus(state, status) {
     if (member) member.caAllowed = flag(raw.special_skill_activate_flag);
   }
   state.chainGauge = number(status.chain_burst_gauge, state.chainGauge);
+  state.chainLimit = readChainLimit(status, state.chainLimit);
 }
 
 function readGuard(raw) {
@@ -529,6 +653,12 @@ function findUsed(state, action, request, names) {
   return null;
 }
 
+/** 用过之后会留下增益的：技能、召唤石。 @returns {import('./gained.js').Giver|null} */
+function findGiver(state, action, request) {
+  if (action === 'ability') return state.skills.find(({ abilityId }) => abilityId === String(request?.ability_id ?? '')) ?? null;
+  return action === 'summon' ? (state.summons.find(({ key }) => key === String(request?.summon_id ?? '')) ?? null) : null;
+}
+
 /** 接口不会直接说谁有「必定三连击」，用过相应技能的回合自己记一下。 */
 function rememberSureTa(state, used) {
   for (const index of state.formation) {
@@ -549,6 +679,7 @@ function countAction(total, action, used) {
 function applyResult(previous, action, request, response, names) {
   const state = structuredClone(previous);
   const used = findUsed(state, action, request, names);
+  const giver = findGiver(state, action, request);
   if (request?.lock !== undefined) state.caLocked = flag(request.lock);
 
   const scenario = toList(response.scenario);
@@ -565,8 +696,10 @@ function applyResult(previous, action, request, response, names) {
   const { cancelled, fired } = applyScenario(state, scenario, names);
   settleAttackCounts(state);
   rememberSureTa(state, used);
+  receive(state, giver, givenBy(scenario));
   applyStatus(state, status);
   state.turn = number(status.turn, state.turn);
+  settleSources(state);
 
   const isNewTurn = state.turn !== previous.turn;
   if (isNewTurn) extendTrail(state);
@@ -595,7 +728,7 @@ function applyResult(previous, action, request, response, names) {
   state.cleared = [...new Set([...state.cleared, ...ended.cancelled.map(({ name }) => name)])];
   state.clearedThisTurn = isNewTurn ? [] : [...state.clearedThisTurn, ...ended.cancelled];
   if (ended.cancelled.length + ended.fired.length > 0) {
-    const describe = (result) => ended[result].map(({ name }) => ({ name, result }));
+    const describe = (result) => ended[result].map(({ name, pos }) => ({ name, pos, result }));
     state.resolved = { turn: state.turn, omens: [...describe('cancelled'), ...describe('fired')] };
   }
   return {

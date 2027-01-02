@@ -2,7 +2,7 @@
  * 技能说明里「◆」后面的补充。大多带条件，例如「成就の慧矢が6の時、1ターンに連続2回まで使用可能」：
  * 条件说的是使用者身上的状态、HP 时，看他现在的样子就知道满不满足；「回避時に」「敵が特殊技を使用時」之类说不准。
  */
-import { statusesOf } from './status-names.js';
+import { levelOf, statusesOf } from './status-names.js';
 import { nameKey } from './text.js';
 
 /**
@@ -16,13 +16,6 @@ export const ANYONE = { levelOf: () => null, hpPercent: null };
 
 const keyOf = (name) => nameKey(name.replace(/Lv\.?\s*\d*$/i, ''));
 
-/** 层数写在编号的下划线后面；没有下划线的五位编号是最后一位（`69616` 是 6 层）；再不然就看同样的有几个。 */
-function levelIn({ id, count }) {
-  const [base, level] = id.split('_');
-  if (level !== undefined) return Number(level);
-  return base.length >= 5 ? Math.max(count, Number(base.at(-1))) : count;
-}
-
 /**
  * @param {{statuses: string[], labels?: Record<string, string>, hp: number, hpMax: number}} member
  * @param {import('./status-names.js').StatusNames} [statusNames]
@@ -35,7 +28,7 @@ export function skillUserOf(member, statusNames = {}) {
   return {
     levelOf(name) {
       const key = keyOf(name);
-      const levels = own.filter((status) => isNamed(key, status.name)).map(levelIn);
+      const levels = own.filter((status) => isNamed(key, status.name)).map(levelOf);
       if (levels.length > 0) return Math.max(...levels);
       return key && isKnown(key) ? 0 : null;
     },

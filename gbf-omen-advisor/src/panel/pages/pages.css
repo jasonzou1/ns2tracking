@@ -250,6 +250,16 @@ li small,
   font-size: 0.92rem;
 }
 
+/* 还剩几回合 */
+.battle .chip small {
+  display: inline;
+  margin-left: 0.4em;
+}
+
+.chip.pictured small {
+  margin-left: 0;
+}
+
 .chip.missing .symbol {
   filter: grayscale(1);
   opacity: 0.5;
@@ -343,7 +353,7 @@ li small,
     height: 2.4rem;
   }
 
-  .fight:has(.boss + .boss) :is(.original, .boss-numbers) {
+  .fight:has(.boss + .boss) :is(.original, .boss-numbers, .boss-guards .muted) {
     display: none;
   }
 }
@@ -433,18 +443,46 @@ li small,
   font-size: 0.92rem;
 }
 
-/* ---------- 战斗：建议和数据 ---------- */
-
-.battle {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0 10px;
+/* 打不打得进去，另起一行 */
+.boss-guards {
+  grid-column: 1 / -1;
+  font-size: 0.92rem;
 }
 
-/* 左边是建议，右边是这一场的数据 */
+.boss-guards :is(.bad, .warn) {
+  font-weight: 600;
+}
+
+/* ---------- 战斗：建议和数据 ---------- */
+
+/* 从上往下排时，增益技能紧跟在建议后面，其余的按页面上的先后 */
+.battle {
+  display: flex;
+  flex-direction: column;
+}
+
+.part-data {
+  display: contents;
+}
+
+.part-now {
+  order: -2;
+}
+
+.offers {
+  order: -1;
+}
+
+/* 左边是建议，右边是增益技能和这一场的数据 */
 @container (min-width: 46em) {
   .battle {
+    display: grid;
     grid-template: 'now data' auto 'later data' 1fr / minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0 10px;
+  }
+
+  .part-data {
+    display: block;
   }
 
   .part-now {
@@ -469,6 +507,123 @@ li small,
 .tiles.wrap {
   grid-template-columns: repeat(auto-fill, minmax(6.4em, 1fr));
   grid-auto-flow: row;
+}
+
+/* ---------- 战斗：增益技能 ---------- */
+
+.offer {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 8px;
+  padding: 7px 0;
+}
+
+.offer + .offer {
+  border-top: 1px solid var(--line);
+}
+
+.offer > .symbol {
+  width: 2rem;
+  height: 2rem;
+}
+
+.offer-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+}
+
+.offer-name .named {
+  gap: 4px;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+.offer-name .face {
+  width: 1.3rem;
+  height: 1.3rem;
+}
+
+/* 结论的颜色和方案的结论一样：绿的可以，黄的差一点，红的不行 */
+.call {
+  --call: var(--muted);
+  align-self: start;
+  padding: 0 6px;
+  border: 1px solid var(--call);
+  border-radius: 5px;
+  color: var(--call);
+  font-size: 0.92rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.call[data-verdict='planned'] {
+  --call: var(--accent);
+}
+
+.call[data-verdict='press'] {
+  --call: var(--good);
+}
+
+.call[data-verdict='partial'] {
+  --call: var(--warn);
+}
+
+.call[data-verdict='wasted'] {
+  --call: var(--bad);
+}
+
+.call:is([data-verdict='unsure'], [data-verdict='wait']) {
+  border-style: dashed;
+}
+
+/* 每一行前面的记号：有用、只有一部分有用、白按、说不准 */
+.offer ul {
+  grid-column: 2 / -1;
+  font-size: 0.92rem;
+}
+
+.offer ul li {
+  position: relative;
+  padding-left: 1.3em;
+  color: var(--muted);
+}
+
+.offer ul b {
+  color: var(--text);
+  font-weight: 400;
+}
+
+.offer li::before {
+  position: absolute;
+  left: 0;
+  font-weight: 700;
+  content: '？';
+}
+
+.offer [data-worth='useful']::before {
+  color: var(--good);
+  content: '✓';
+}
+
+.offer [data-worth='partial']::before {
+  color: var(--warn);
+  content: '△';
+}
+
+.offer [data-worth='useless']::before {
+  color: var(--bad);
+  content: '✕';
+}
+
+.offer [data-worth='wait']::before {
+  content: '…';
+}
+
+.offer [data-worth='rest']::before {
+  content: '＋';
 }
 
 /* ---------- 战斗记录 ---------- */

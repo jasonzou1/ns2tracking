@@ -9,9 +9,14 @@ import { bars, detail, segments } from './parts.js';
 
 const VIEWS = [['total', '合计'], ...Object.entries(DEALT_LABELS), ['taken', '受到']];
 
-function describeFighter({ skills, charges, rates }) {
+/** 完全打空的次数。0.7 以前的记录里没有。 */
+function describeMisses({ attack: [swings, lost], ca: [casts, wasted] } = { attack: [0, 0], ca: [0, 0] }) {
+  return [lost > 0 && `普攻 ${swings} 下空了 ${lost} 下`, wasted > 0 && `奥义 ${casts} 次空了 ${wasted} 次`].filter(Boolean);
+}
+
+function describeFighter({ skills, charges, rates, aims }) {
   const swings = rates && (rates.triple === 100 ? '必三连' : `三连 ${rates.triple}% 二连 ${rates.double}%`);
-  return [`技能 ${skills}`, `奥义 ${charges}`, swings].filter(Boolean).join(' · ');
+  return [`技能 ${skills}`, `奥义 ${charges}`, swings, ...describeMisses(aims)].filter(Boolean).join(' · ');
 }
 
 /** @param {ReturnType<typeof import('../../core/record/battles.js').summarizeBattle>} summary @param {string} id 用来分开战斗页和记录里各自的选择 */

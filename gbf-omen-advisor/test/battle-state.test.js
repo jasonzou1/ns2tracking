@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { FATAL_CHAIN_KEY, isFatalChainReady, isReady, isSkillReady, projectState, readySummons, reduceBattle } from '../src/core/battle-state.js';
 import { measure } from '../src/core/contribution.js';
-import { abilities, abilityResponse, attack, bossTurn, hit, member, omen, skillId, startResponse } from './fixtures.js';
+import { abilities, abilityResponse, attack, bossTurn, chargeAttack, hit, member, omen, skill, skillId, startResponse } from './fixtures.js';
 
 const start = (overrides) => reduceBattle(null, { endpoint: 'start', request: null, response: startResponse(overrides) });
 const useSkill = (state, id, scenario, status) =>
@@ -287,6 +287,71 @@ describe('这场战斗的经过', () => {
   it('变换形态后名字跟着换', () => {
     const { state } = attackWith(start().state, [{ cmd: 'boss_gauge', pos: 0, name: { ja: '真の姿', en: 'True Form' }, hp: 1, hpmax: 2 }], { turn: 6 });
     assert.deepEqual([state.bosses[0].name, state.bosses[0].names, state.bosses[0].hpMax], ['真の姿', ['真の姿', 'True Form'], 2]);
+  });
+});
+
+describe('身上的状态还剩几回合、打过去中没中', () => {
+  const buff = (status, { ends, ...extra } = {}) => ({ status, ...(ends && { personal_buff_end_turn: String(ends) }), ...extra });
+  const withBuffs = (...buffs) => {
+    const { boss } = startResponse();
+    return { boss: { ...boss, param: [{ ...boss.param[0], condition: { buff: buffs, debuff: [] } }] } };
+  };
+  const conditionOf = (buffs = [], debuffs = []) => ({ cmd: 'condition', to: 'boss', pos: 0, condition: { buff: buffs, debuff: debuffs } });
+  const missed = (...values) => ({ ...attack(0, 1), damage: { 0: values.map((value) => hit(value, value ? {} : { miss: 1 })) } });
+
+  it('敌人身上的：到第几回合、一直都在、能不能驱散；没再写的沿用之前知道的', () => {
+    const { state } = start(withBuffs({ status: '1019_0_1000', is_unusable_harb: true }, { status: '1001', is_unusable_harb: false }));
+    assert.deepEqual(state.bosses[0].marks, { '1019_0_1000': { isFixed: true }, 1001: { isFixed: false } });
+    const after = attackWith(state, [conditionOf([buff('1019_0_1000', { ends: 10_000 }), buff('1001', { ends: 8 })])]).state;
+    assert.deepEqual(after.bosses[0].marks, { '1019_0_1000': { isFixed: true, isLasting: true }, 1001: { isFixed: false, endsAt: 8 } });
+    const later = attackWith(after, [conditionOf([buff('1019_0_1000'), buff('1001')])]).state;
+    assert.deepEqual(later.bosses[0].marks, after.bosses[0].marks);
+  });
+
+  it('编号最后一位是剩几回合的，过了一回合还认得是同一个', () => {
+    const { state } = start();
+    const blind = (status, extra) => conditionOf([], [{ status, ...extra }]);
+    const first = attackWith(state, [blind('1032_43', { personal_status: '1032_4', icon_add_turn_flag: '1', personal_debuff_end_turn: '8' })]).state;
+    const second = attackWith(first, [blind('1032_42')]).state;
+    assert.deepEqual(second.bosses[0].marks, { '1032_42': { family: '1032_4', endsAt: 8 } });
+    assert.deepEqual(second.bosses[0].debuffs, ['1032_42']);
+  });
+
+  it('带着某个状态的时候打中几下、落空几下；敌人行动之后的不算；刷新页面不丢', () => {
+    const { state } = start(withBuffs({ status: '1019_0_1000' }));
+    const first = attackWith(state, [missed(100, 0, 0), chargeAttack(1, 500), bossTurn, missed(0, 0)]).state;
+    const hitsSeen = { attack: [1, 2], ca: [1, 0], other: [0, 0] };
+    assert.deepEqual([first.bosses[0].tests['1019_0_1000'], first.bosses[0].latest], [hitsSeen, hitsSeen]);
+
+    const second = attackWith(first, [missed(0), conditionOf([]), missed(100)]).state;
+    assert.deepEqual(second.bosses[0].tests['1019_0_1000'].attack, [1, 3], '状态没了以后打的不算在它头上');
+    assert.deepEqual(second.bosses[0].latest.attack, [1, 1]);
+
+    const reloaded = reduceBattle(second, { endpoint: 'start', request: null, response: startResponse() }).state;
+    assert.deepEqual(reloaded.bosses[0].tests, second.bosses[0].tests);
+    const another = reduceBattle(second, { endpoint: 'start', request: null, response: startResponse({ raid_id: 90002 }) }).state;
+    assert.deepEqual([another.bosses[0].tests, another.bosses[0].latest], [{}, null]);
+  });
+
+  it('我方身上的：哪个技能给的，刷新页面不丢，没了就去掉', () => {
+    const ability = abilities();
+    ability[3].list[3] = skill(303, '追い風', '味方全体に追撃効果', 3, { gives: [['1383', '通常攻撃時に自属性の追加ダメージが発生する状態', '3ターン']] });
+    const { state } = start({ ability });
+    const status = { ability };
+    const held = (...ids) => ({ cmd: 'condition', to: 'player', pos: 0, condition: { buff: ids.map((id) => ({ status: id })), debuff: [] } });
+    const gained = useSkill(state, 303, [{ cmd: 'ability' }, { cmd: 'message', data: { player: { 0: [{ status: '1383', text: '追撃', type: 1 }] } } }, held('1383')], status).state;
+    assert.deepEqual(gained.members[0].sources, { 1383: [{ by: '303:追い風', at: 5, turns: 3, count: 1, times: 1 }] });
+
+    const reloaded = reduceBattle(gained, { endpoint: 'start', request: null, response: startResponse({ ability, player: { param: [member('剣士', { leader: 1, condition: { buff: [{ status: '1383' }], debuff: [] } }), member('術士')] } }) }).state;
+    assert.deepEqual(reloaded.members[0].sources, gained.members[0].sources);
+    assert.deepEqual(attackWith(gained, [held()], status).state.members[0].sources, {});
+  });
+
+  it('最近几轮普攻各连击几下；FC 槽的上限', () => {
+    const { state } = start({ fatal_chain: { limit: 200 } });
+    const after = attackWith(state, [attack(0, 3), attack(1, 2), { ...attack(0, 1), companion_weapon_flag: 1 }, bossTurn, attack(0, 1)]).state;
+    assert.deepEqual(after.members.slice(0, 3).map(({ swings }) => swings), [[3], [2], []]);
+    assert.deepEqual([after.chainLimit, attackWith(after, [], { fatal_chain: { limit: 100 } }).state.chainLimit], [200, 100]);
   });
 });
 

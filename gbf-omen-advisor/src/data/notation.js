@@ -10,6 +10,7 @@
  *     pace: 3,                              可以跨回合累计时，建议分几回合解完
  *     hurt: [single(40)],                   不解除会受到的伤害；空数组表示倍数不明
  *     effect: '附加的效果',
+ *     cover: gains('无敌', 2),              敌人打不进去的时候，没有就不写
  *     level: 'should',                      见 levels.js
  *     why: '为什么这样取舍、该怎么应对',
  *   }
@@ -79,3 +80,10 @@ export const harmless = { target: 'all', times: 0 };
 export const wipe = { target: 'all', maxHp: 100, ko: true };
 /** 防御姿态挡不住这份伤害。 */
 export const pierce = (hurt) => ({ ...hurt, pierce: true });
+
+/* ---------- 敌人打不进去的时候 ---------- */
+
+/** 发动之后敌人得到这种状态；不知道几回合时不写。 */
+export const gains = (name, turns = null) => ({ from: 'fired', name, turns });
+/** 从预兆出来的那回合起，敌人连着这么多回合不掉血。 */
+export const sealed = (turns) => ({ from: 'now', name: '不掉血', turns });

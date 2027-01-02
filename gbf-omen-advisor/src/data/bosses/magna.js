@@ -2,9 +2,9 @@
  * 旧战斗系统的敌人：马格纳 III 和虚空军团。
  * 这些战斗没有预兆，也没有防御，只能提醒 HP 触发的特殊技：解不掉，过线之前先准备好。
  */
-import { atHp, harmless, random, toAll } from '../notation.js';
+import { atHp, gains, harmless, random, toAll } from '../notation.js';
 
-const trigger = (names, zh, percents, hurt, effect, why) => ({
+const trigger = (names, zh, percents, hurt, effect, why, cover) => ({
   names,
   zh,
   when: atHp(...percents),
@@ -12,6 +12,7 @@ const trigger = (names, zh, percents, hurt, effect, why) => ({
   hurt,
   effect,
   why,
+  cover,
 });
 
 export default [
@@ -63,8 +64,8 @@ export default [
     legacy: true,
     tips: ['40% 和 10% 会打乱站位，30 / 25 / 15% 会缩短强化，强化留到 25% 之后再上。'],
     omens: [
-      trigger(['トルネードディザスター・アウラ', 'Aura Cyclonic Destruction'], '龙卷灾祸', [70], [toAll(7.5)], '敌人三连击率上升、弱体无效、获得幻影 4 回合'),
-      trigger(['トルネードディザスター・アウラ', 'Aura Cyclonic Destruction'], '龙卷灾祸', [40, 10], [toAll(10)], '打乱队员站位，敌人三连击率上升、弱体无效、获得幻影 4 回合'),
+      trigger(['トルネードディザスター・アウラ', 'Aura Cyclonic Destruction'], '龙卷灾祸', [70], [toAll(7.5)], '敌人三连击率上升、弱体无效、获得幻影 4 回合', undefined, gains('幻影', 4)),
+      trigger(['トルネードディザスター・アウラ', 'Aura Cyclonic Destruction'], '龙卷灾祸', [40, 10], [toAll(10)], '打乱队员站位，敌人三连击率上升、弱体无效、获得幻影 4 回合', undefined, gains('幻影', 4)),
       trigger(['カタラクティス', 'Katarraktis'], '大瀑布', [30, 25, 15], [toAll(5)], '强化缩短、连击率下降、窒息'),
       trigger(['ルイーナ・テンペスタス', 'Ruina Tempestus'], '毁灭暴风', [20, 5], [random(10, 20)], '强化全部消除、强压（不能回复 HP）、技能封印'),
     ],
