@@ -4,6 +4,7 @@
  * 游戏的图片地址长这样：……/assets/img/sp/assets/npc/raid_normal/3040036000_01.jpg，
  * 中间依次是种类、尺寸和编号。`img_mid`、`img_low` 是同一张图的低画质版。
  */
+import { isMotionName, lowerFirst } from './motion-key.js';
 
 /**
  * 用得到的图片。`folder` 是地址里的位置，后面一定是「尺寸/编号」或者「编号」，`type` 是扩展名。
@@ -17,6 +18,7 @@ const KINDS = [
   { kind: 'summon', label: '召唤石', folder: 'assets/summon', isSized: true, type: 'jpg' },
   { kind: 'enemy', label: '敌人', folder: 'assets/enemy', isSized: true, type: 'png' },
   { kind: 'sheet', label: '敌人的动作图', folder: 'cjs', isSized: false, type: 'png', prefix: 'enemy_' },
+  { kind: 'atlas', label: '动作图', folder: 'cjs', isSized: false, type: 'png' },
   { kind: 'quest', label: '副本', folder: 'quest/assets', isSized: true, type: 'png' },
   { kind: 'background', label: '战斗背景', folder: 'raid/bg', isSized: false, type: 'jpg' },
   { kind: 'ability', label: '技能图标', folder: 'ui/icon/ability', isSized: true, type: 'png' },
@@ -32,6 +34,10 @@ const KINDS = [
 const ITEM = { kind: 'item', label: '道具', folder: ['assets', 'item'], type: 'jpg' };
 /** 副本列表里 Boss 的小图和召唤石放在一起，扩展名不一样。 */
 const RAID_SIZE = 'qm';
+/** 动作图放在哪个文件夹。别的网站也会放，那时靠名字认。 */
+const MOTIONS = 'cjs';
+/** 动作图的名字（动画脚本里写的）→ 图片的键。敌人的另算一种。 @param {string} name */
+export const sheetKey = (name) => KINDS.filter(({ folder }) => folder === MOTIONS).map(({ kind, prefix = '' }) => name.startsWith(prefix) && `${kind}//${name.slice(prefix.length)}`).find(Boolean);
 /** 种类 → 中文名。 @type {Record<string, string>} */
 export const IMAGE_LABELS = Object.fromEntries([...KINDS, ITEM].map(({ kind, label }) => [kind, label]));
 /** 皮肤的立绘多套一层文件夹，游戏的数据里写成 `skin/3710178000_01_s1`；我们的编号里没有这一层。 */
@@ -64,12 +70,13 @@ const GAME_HOST = /granbluefantasy|\bgbf\b/i;
 export function imageKeyOf(address) {
   const [path] = String(address).replaceAll('\\', '/').split(/[?#]/);
   const host = /^[a-z]+:\/\/([^/]+)/i.exec(path)?.[1];
-  if (host && !GAME_HOST.test(host)) return null;
   const parts = path.split('/').filter((part) => part && part !== SKIN_FOLDER);
   const name = IMAGE_FILE.exec(parts.at(-1) ?? '')?.[1];
   if (!name) return null;
+  if (isMotionName(lowerFirst(name))) return { ...splitKey(sheetKey(lowerFirst(name))), quality: qualityOf(parts) };
+  if (host && !GAME_HOST.test(host)) return null;
 
-  const quality = parts.map((part) => QUALITIES[part]).findLast((value) => value !== undefined) ?? QUALITIES.img;
+  const quality = qualityOf(parts);
   for (const { kind, folder, isSized, prefix = '' } of KINDS) {
     const folders = folder.split('/');
     const start = parts.length - 1 - (isSized ? 1 : 0) - folders.length;
@@ -84,6 +91,7 @@ export function imageKeyOf(address) {
   return found ? toKey(found.kind, '', name, quality) : null;
 }
 
+const qualityOf = (parts) => parts.map((part) => QUALITIES[part]).findLast((value) => value !== undefined) ?? QUALITIES.img;
 const toKey = (kind, size, name, quality) => ({ key: `${kind}/${size}/${name}`, kind, size, name, quality });
 
 /** @param {string} key @returns {{key: string, kind: string, size: string, name: string}} */

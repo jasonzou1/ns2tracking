@@ -45,6 +45,11 @@ export function createFaces({ index, chosen, own = null, library = null, bosses 
   }
 
   return {
+    /** 动画文件的名字里有编号，主角的要看实战里用的是哪个。 @returns {import('../motion/files.js').Clues} */
+    clues(kind, id) {
+      const { motion, hit, weapon } = (kind !== 'bosses' && seen.get(faceKey(kind, id))) || {};
+      return { images: namesOf(kind, id), motion, hit, weapon };
+    },
     /** @param {keyof typeof IMAGE_KINDS} kind @param {string} id @param {string[]} [sizes] 先找这几种尺寸 */
     of(kind, id, sizes = []) {
       const [picture, , picked] = (chosen[faceKey(kind, id)] ?? '').split('/');

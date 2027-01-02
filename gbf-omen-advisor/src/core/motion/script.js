@@ -19,7 +19,10 @@ export class Open {
 class Bag extends Open {}
 
 /** 问它什么名字，它就回答那个名字。脚本写着 `images.npc_1_a` 时只要知道是哪张图，图片由画的人去找。 */
-export class Names extends Open {}
+export class Names extends Open {
+  /** 问过哪些。 @type {Set<string>} */
+  asked = new Set();
+}
 
 /** 防止一直互相调用停不下来。正常的文件用不到这个数的十分之一。 */
 const MOST_CALLS = 2_000_000;
@@ -72,7 +75,7 @@ const isOpen = (object) => object instanceof Open || Array.isArray(object);
 
 function read(object, key) {
   if (object === null || object === undefined) throw new ScriptError(`空的东西没有「${key}」`);
-  if (object instanceof Names) return key;
+  if (object instanceof Names) return object.asked.add(key) && key;
   return isOpen(object) && Object.hasOwn(object, key) ? object[key] : undefined;
 }
 

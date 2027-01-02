@@ -148,7 +148,7 @@ describe('练习场：把自己的东西搬进来', () => {
     const party = { ...PARTY, gear: { ...PARTY.gear, leader: { job: '', image: '', skills: [{ id: 'x', name: cut.name }, { id: 'y', name: heal.name }] } } };
     const now = { ...NOW, members: [{ power: 100, ca: { potency: { multiplier: 1_250, cap: 3_000_000, hits: 1 }, basis: 'inferred' } }, ...NOW.members.slice(1)] };
     const team = teamFrom(party, now, own, completeTeam(), seen);
-    assert.deepEqual(team.leader, { skills: [cut, heal], ca: { multiplier: 1_250, cap: 3_000_000 } });
+    assert.deepEqual(team.leader, { skills: [cut, heal], ca: { multiplier: 1_250, cap: 3_000_000 }, weapon: PARTY.gear.weapons[0].id });
 
     const dressed = dressLeader(own, team.leader);
     const leader = createCatalog({ packs: [samples, dressed.pack], library }).find('characters', ownId(LEADER));

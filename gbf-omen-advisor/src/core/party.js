@@ -42,6 +42,8 @@ export const LEADER_NAME = '主角';
  * @property {string} [element] 「火」这样的写法
  * @property {string|null} pid 学习记录里用的编号，没一起进过战斗时是 null
  * @property {string} [image]  立绘的编号
+ * @property {string} [motion] 战斗里的动画是哪个文件
+ * @property {string} [hit]    普攻打中时的特效是哪个文件
  * @property {number} [hp]     最近一场战斗的最大 HP
  * @property {Skill[]} skills
  * @property {Skill[][]} [sets] 主角每支队伍带的技能可以不同，带过的组合都记着，最近的在前
@@ -122,6 +124,7 @@ export const charactersIn = ({ members, skills }) =>
     ...(elementLabel(member.element) && { element: elementLabel(member.element) }),
     pid: member.pid,
     image: member.image,
+    ...(member.motion && { motion: member.motion, hit: member.hit }),
     hp: member.hpMax,
     ...skillsOf(skills, member.index),
   }));

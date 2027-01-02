@@ -1,15 +1,16 @@
 /**
- * 从玩家的浏览器缓存里导入的游戏图片：存进本机的数据库，要显示时再取出来。
+ * 从玩家的浏览器缓存里导入的游戏图片和战斗动画：存进本机的数据库，要显示时再取出来。
  * 本机没有的，玩家打开了开关才向游戏的图片服务器要，见 server.js。
  */
 import { createImageIndex } from '../core/cache/image-index.js';
 import { withServer } from '../core/cache/on-server.js';
-import { findImages } from '../core/cache/read-cache.js';
+import { findGameFiles } from '../core/cache/read-cache.js';
 import { CUSTOM } from '../core/practice/faces.js';
 import { openDatabase } from './database.js';
+import { openMotions } from './motions.js';
 import { openServer } from './server.js';
 
-/** 一次写进去这么多张，太多会卡住页面。 */
+/** 一次写进去这么多，太多会卡住页面。 */
 const BATCH = 50;
 /** 至少隔这么久才报告一次进度。 */
 const REPORT_EVERY_MS = 150;
@@ -20,7 +21,8 @@ const CHANNEL = 'gbf-pictures';
 
 /** @param {() => void} [onChange] 图片多了、少了，要重新显示 */
 export async function openPictures(onChange = () => {}) {
-  const [{ images: table }, server] = await Promise.all([openDatabase(), openServer(onChange)]);
+  const [{ images: table, motions: motionTable }, server] = await Promise.all([openDatabase(), openServer(onChange)]);
+  const motions = await openMotions(motionTable);
   let index = createImageIndex(await table.keys());
   /** 图片的键 → 显示用的地址 */
   const urls = new Map();
@@ -34,11 +36,12 @@ export async function openPictures(onChange = () => {}) {
 
   channel.onmessage = async () => {
     index = createImageIndex(await table.keys());
+    await motions.refresh();
     for (const key of [...urls.keys()]) if (!index.has(key)) forget(key);
     onChange();
   };
 
-  async function load(key) {
+  async function urlOf(key) {
     const stored = await table.get(key);
     if (!stored) return null;
     if (!urls.has(key)) urls.set(key, URL.createObjectURL(stored.blob));
@@ -46,7 +49,7 @@ export async function openPictures(onChange = () => {}) {
   }
 
   /** 同一张图留画质最高的。 @param {import('../core/cache/read-cache.js').FoundImage[]} batch @returns {Promise<number>} 新存了几张 */
-  async function keep(batch) {
+  async function keepImages(batch) {
     const better = new Map();
     for (const { image, blob } of batch) {
       const known = better.get(image.key) ?? (index.has(image.key) ? await table.get(image.key) : null);
@@ -61,6 +64,8 @@ export async function openPictures(onChange = () => {}) {
   }
 
   return {
+    /** 战斗动画。 */
+    motions,
     /** 导入过的。 */
     get index() {
       return index;
@@ -78,35 +83,53 @@ export async function openPictures(onChange = () => {}) {
     show(key, image) {
       const known = urls.get(key);
       if (known) image.src = known;
-      else if (index.has(key)) load(key).then((url) => url && (image.src = url));
+      else if (index.has(key)) urlOf(key).then((url) => url && (image.src = url));
       else server.show(key, image);
       return image;
     },
+    /** 画在画布上用的图，等它读好；没有就是 null。 @param {string} key @returns {Promise<HTMLImageElement|null>} */
+    async load(key) {
+      const isOwn = index.has(key);
+      const url = isOwn ? await urlOf(key) : server.addressOf(key);
+      if (!url) return null;
+      const image = new Image();
+      image.src = url;
+      try {
+        await image.decode();
+        return image;
+      } catch {
+        if (!isOwn) server.missing.add(key);
+        return null;
+      }
+    },
     /**
-     * 从选中的文件里找出游戏的图片存起来。
+     * 从选中的文件里找出游戏的图片和动画存起来。
      * @param {import('../core/cache/read-cache.js').CacheFile[]} files
-     * @param {(progress: {seen: number, found: number, broken: number, saved: number}) => void} onProgress
+     * @param {(progress: import('../core/cache/read-cache.js').Progress & {saved: number, savedMotions: number}) => void} onProgress
      */
     async importFrom(files, onProgress) {
-      let progress = { seen: 0, found: 0, broken: 0 };
-      let [saved, reported] = [0, 0];
-      const report = () => onProgress({ ...progress, saved });
+      let progress = { seen: 0, found: 0, motions: 0, broken: 0, packed: [] };
+      let [saved, savedMotions, reported] = [0, 0, 0];
+      const report = () => onProgress({ ...progress, saved, savedMotions });
       let batch = [];
-      const images = findImages(files, (latest) => {
+      const keep = async () => {
+        saved += await keepImages(batch.filter(({ image }) => image));
+        savedMotions += await motions.keep(batch.filter(({ motion }) => motion));
+        batch = [];
+      };
+      const found = findGameFiles(files, (latest) => {
         progress = latest;
         if (performance.now() - reported < REPORT_EVERY_MS) return;
         reported = performance.now();
         report();
       });
-      for await (const image of images) {
-        batch.push(image);
-        if (batch.length < BATCH) continue;
-        saved += await keep(batch);
-        batch = [];
+      for await (const file of found) {
+        batch.push(file);
+        if (batch.length >= BATCH) await keep();
       }
-      saved += await keep(batch);
+      await keep();
       report();
-      if (saved > 0) tellOthers();
+      if (saved + savedMotions > 0) tellOthers();
     },
     /** 玩家自己的一张图片。 @param {Blob} file @returns {Promise<string>} 图片的键 */
     async addOwn(file) {
@@ -124,7 +147,7 @@ export async function openPictures(onChange = () => {}) {
       tellOthers();
     },
     async clear() {
-      await table.clear();
+      await Promise.all([table.clear(), motions.clear()]);
       index = createImageIndex();
       for (const key of [...urls.keys()]) forget(key);
       tellOthers();

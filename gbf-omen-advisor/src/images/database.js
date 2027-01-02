@@ -1,9 +1,9 @@
 /**
- * 存在本机的大件：导入的图片和资料包。图片加起来可能有几百 MB，放不进 chrome.storage，所以用 IndexedDB。
+ * 存在本机的大件：导入的图片、战斗动画和资料包。加起来可能有几百 MB，放不进 chrome.storage，所以用 IndexedDB。
  */
-const NAME = 'gbf-practice';
 const VERSION = 1;
-const TABLES = ['images', 'packs'];
+/** 库 → 里面的表。后来加的另开一个库，以前的不用跟着改。 */
+const DATABASES = { 'gbf-practice': ['images', 'packs'], 'gbf-motions': ['motions'] };
 
 const settled = (request) =>
   new Promise((resolve, reject) => {
@@ -37,15 +37,17 @@ function tableOf(db, name) {
   };
 }
 
+async function openTables([name, tables]) {
+  const request = indexedDB.open(name, VERSION);
+  request.onupgradeneeded = () => tables.forEach((table) => request.result.createObjectStore(table));
+  const db = await settled(request);
+  return tables.map((table) => [table, tableOf(db, table)]);
+}
+
 let opened = null;
 
-/** @returns {Promise<Record<'images'|'packs', ReturnType<typeof tableOf>>>} */
+/** @returns {Promise<Record<'images'|'packs'|'motions', ReturnType<typeof tableOf>>>} */
 export function openDatabase() {
-  opened ??= (async () => {
-    const request = indexedDB.open(NAME, VERSION);
-    request.onupgradeneeded = () => TABLES.forEach((table) => request.result.createObjectStore(table));
-    const db = await settled(request);
-    return Object.fromEntries(TABLES.map((name) => [name, tableOf(db, name)]));
-  })();
+  opened ??= Promise.all(Object.entries(DATABASES).map(openTables)).then((tables) => Object.fromEntries(tables.flat()));
   return opened;
 }

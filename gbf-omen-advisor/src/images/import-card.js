@@ -8,7 +8,8 @@ import { CUSTOM } from '../core/practice/faces.js';
 import { card, foldable, h } from '../panel/dom.js';
 import { controls, copyButton, detail, facts, note, riskyButton } from '../panel/pages/parts.js';
 
-const LABELS = { ...IMAGE_LABELS, [CUSTOM]: '自己的图片' };
+const MOTION = 'motion';
+const LABELS = { ...IMAGE_LABELS, [CUSTOM]: '自己的图片', [MOTION]: '战斗动画' };
 
 /* ---------- 选中的文件 ---------- */
 
@@ -149,7 +150,7 @@ export function createImportCard(pictures, onChange) {
   }
 
   return () => {
-    const counts = Object.entries(pictures.index.counts()).filter(([, count]) => count > 0);
+    const counts = Object.entries({ ...pictures.index.counts(), [MOTION]: pictures.motions.names.size }).filter(([, count]) => count > 0);
     const total = counts.reduce((sum, [, count]) => sum + count, 0);
     const where = cacheFolderOf(navigator.userAgentData);
     const steps = renderSteps(where);
@@ -157,7 +158,7 @@ export function createImportCard(pictures, onChange) {
       '',
       h('h2', {}, '游戏的图片'),
       total > 0
-        ? detail(`已经导入了 ${total} 张。拿到了新角色，或者有的地方还是字，先在游戏里看一遍，再导入一次。`)
+        ? detail(`已经导入了 ${total} 个。拿到了新角色，或者有的地方还是字，先在游戏里看一遍，再导入一次。`)
         : detail('玩游戏的时候，浏览器已经把头像、图标存在你的电脑里了。从那里导入一次，侧边栏和练习场就能显示真的图；没导入也能用，只是用字代替。'),
       total > 0 ? foldable(sections, 'steps', '怎么导入', steps) : steps,
       zone,

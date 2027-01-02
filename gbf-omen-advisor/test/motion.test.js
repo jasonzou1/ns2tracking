@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { draw } from '../src/core/motion/draw.js';
 import { Ease } from '../src/core/motion/ease.js';
 import { readMotion } from '../src/core/motion/read-motion.js';
 import { Open, runScript, ScriptError } from '../src/core/motion/script.js';
@@ -17,7 +16,7 @@ const GOLDEN = JSON.parse(readFileSync(new URL('./motion-golden.json', import.me
 const picture = { width: 200, height: 200 };
 function drawnBy(motion) {
   const recorder = new Recorder();
-  draw(motion.root, /** @type {any} */ (recorder), () => picture);
+  motion.draw(/** @type {any} */ (recorder), () => picture);
   return recorder.drawn;
 }
 function nextFrame(motion) {
@@ -68,6 +67,21 @@ test('会做的动作和各有几格', () => {
   assert.equal(effect.length, 21);
 });
 
+test('用到哪些动作图', () => {
+  assert.deepEqual(readMotion(NPC, npcFile(NPC))().pictures.sort(), [`${NPC}_a`, `${NPC}_b`]);
+});
+
+test('同一个文件同时放两份，各报告各的', () => {
+  const create = readMotion(NSP, effectFile(NSP));
+  const cues = { first: [], second: [] };
+  const [first, second] = Object.values(cues).map((list) => create(({ name }) => list.push(name)));
+  first.start();
+  for (let i = 0; i < 8; i += 1) first.tick();
+  second.start();
+  for (let i = 0; i < 8; i += 1) [first, second].forEach((motion) => motion.tick());
+  assert.deepEqual(cues, { first: ['mChangeMotion', 'mDamage'], second: ['mChangeMotion'] });
+});
+
 test('做完动作停在最后一格，再做一次从头开始', () => {
   const motion = readMotion(NPC, npcFile(NPC))();
   motion.play('attack');
@@ -85,7 +99,7 @@ test('缺图片时那几块空着，别的照画', () => {
   motion.play('wait');
   motion.tick();
   const recorder = new Recorder();
-  draw(motion.root, /** @type {any} */ (recorder), () => null);
+  motion.draw(/** @type {any} */ (recorder), () => null);
   assert.deepEqual(
     recorder.drawn.map(([what]) => what),
     ['fill'],

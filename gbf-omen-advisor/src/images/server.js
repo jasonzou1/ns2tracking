@@ -26,6 +26,12 @@ export async function openServer(onChange) {
   // 断网的时候什么都要不到，连上以后重新试。
   addEventListener('online', () => missing.clear());
 
+  /** 开关关着、不是服务器上的图、要过没有的，都是 null。 @param {string} key */
+  const addressOf = (key) => {
+    const path = isOn && !missing.has(key) && pathOf(key);
+    return path ? `${ADDRESS}/${path}` : null;
+  };
+
   return {
     get isOn() {
       return isOn;
@@ -33,17 +39,18 @@ export async function openServer(onChange) {
     missing,
     /** @param {boolean} value */
     turn: (value) => chrome.storage.local.set({ pictures: { isOnDemand: value } }),
+    addressOf,
     /** 快要看到的时候才去要。开关关着时什么也不做。 @param {string} key @param {HTMLImageElement} image */
     show(key, image) {
-      const path = isOn && pathOf(key);
-      if (!path) return;
+      const address = addressOf(key);
+      if (!address) return;
       image.onerror = () => {
         missing.add(key);
         clearTimeout(timer);
         timer = setTimeout(onChange, SETTLE_MS);
       };
       image.loading = 'lazy';
-      image.src = `${ADDRESS}/${path}`;
+      image.src = address;
     },
   };
 }

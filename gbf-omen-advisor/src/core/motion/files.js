@@ -1,0 +1,95 @@
+/**
+ * 谁用哪个动画文件。
+ *
+ * 文件名是「种类_编号_其余」：`npc_3040036000_02` 是人物，编号后面是第几张立绘；`nsp_3040036000_02_s2`
+ * 是这个人的奥义，`_s2`、`_s3` 是盖满画面的，没写的只画在敌人身上。主角的人物动画按职业起名，
+ * 从立绘看不出来，要看实战数据里写着哪个；主角的奥义跟着主手武器走。
+ */
+const FILE = /^(ab_all|raid_appear|[a-z]+)_(\d{7,10})(?:_(\w+))?$/;
+/** 编号、第几张立绘；再后面的（例如皮肤、二选一的样子）动画文件里没有。 */
+const PICTURE = /^(\d{7,10})(?:_(\d\d?)(?!\d))?/;
+const LEADER_MOTION = /^[a-z]{3}_[a-z]{2}_([01])_/;
+
+/** 同一招有几个版本时先用哪个。 */
+const FULL_SCREEN = ['s2', 's3'];
+const CHARGES = [...FULL_SCREEN, ''];
+/** 连着打很多下时，每一下另有一个文件，平时不用。 */
+const SINGLE_HIT = /(?:^|_)hit\d+$/;
+
+/**
+ * @typedef {object} Clues 知道些什么
+ * @property {string[]} images 立绘的编号，最可能的在前面
+ * @property {string} [motion] 实战里人物用的文件
+ * @property {string} [hit]    实战里普攻特效用的文件
+ * @property {string} [weapon] 主角的主手武器
+ */
+
+const numbered = (number) => String(number + 1).padStart(2, '0');
+
+/** 盖满画面的，要从左上角开始画，不跟着谁走。 @param {string} name */
+export const isFullScreen = (name) => /^(?:ab_all|summon|raid_appear|burst)_/.test(name) || /^n?sp_\d+_\w+?_s[23](?:_|$)/.test(name);
+
+/** @param {Iterable<string>} names 本机有的动画 */
+export function createFiles(names) {
+  const all = new Set(names);
+  /** 「种类_编号」→ 编号后面的部分 @type {Map<string, string[]>} */
+  const book = new Map();
+  for (const name of all) {
+    const [, kind, id, rest = ''] = FILE.exec(name) ?? [];
+    if (!kind) continue;
+    const key = `${kind}_${id}`;
+    if (!book.has(key)) book.set(key, []);
+    book.get(key).push(rest);
+  }
+  const known = (...wanted) => wanted.filter((name) => all.has(name));
+  const unique = (list) => [...new Set(list)];
+
+  /**
+   * 这些编号的某一种文件。立绘一样的在前面，其次是版本，再其次是更新的立绘。
+   * @param {string} kind @param {string[]} images @param {string[]} [styles] 先用哪些版本
+   */
+  function find(kind, images, styles = ['']) {
+    return unique(
+      images.flatMap((image) => {
+        const [, id, art = ''] = PICTURE.exec(image) ?? [];
+        const rank = (rest) => {
+          const [own, ...style] = rest.split('_');
+          const at = styles.indexOf(style.join('_'));
+          return [Number(own !== art), at < 0 ? styles.length : at];
+        };
+        return [...(book.get(`${kind}_${id}`) ?? [])]
+          .map((rest) => ({ rest, order: rank(rest) }))
+          .sort((a, b) => a.order[0] - b.order[0] || a.order[1] - b.order[1] || (a.rest < b.rest ? 1 : -1))
+          .map(({ rest }) => [kind, id, rest].filter(Boolean).join('_'));
+      }),
+    );
+  }
+  /** 只要第几招的。 */
+  const findNumber = (kind, images, number) => find(kind, images).filter((name) => FILE.exec(name)[3]?.startsWith(numbered(number)) && !SINGLE_HIT.test(name));
+
+  return {
+    get isEmpty() {
+      return all.size === 0;
+    },
+    /** 下面每一种都可能有好几个，能用的第一个就是。 @param {Clues} clues */
+    character: ({ images, motion = '' }) => unique([...known(motion), ...find('npc', images)]),
+    /** @param {Clues} clues */
+    boss: ({ images }) => find('enemy', images),
+    /** 普攻打中时的特效。 @param {Clues} clues */
+    hit: ({ images, hit = '' }) => unique([...known(hit), ...find('phit', images), ...find('ehit', images)]),
+    /** 奥义。 @param {Clues} clues */
+    charge({ images, motion = '', weapon }) {
+      const gender = LEADER_MOTION.exec(motion)?.[1];
+      return gender ? (weapon ? find('sp', [`${weapon}_${gender}`], CHARGES) : []) : find('nsp', images, CHARGES);
+    },
+    /** 第几个技能的特效。 @param {Clues} clues @param {number} number 从 0 数 */
+    skill: ({ images }, number) => unique([...findNumber('ab_all', images, number), ...findNumber('ab', images, number)]),
+    /** 敌人的第几个特殊技。 @param {Clues} clues @param {number} number 从 0 数 */
+    special: ({ images }, number) => findNumber('esp', images, number),
+    /** 召唤先放 `_attack`，再放 `_damage`；以前的召唤石只有一个文件。 @param {Clues} clues @returns {string[][]} 每一组依次放 */
+    call: ({ images }) =>
+      find('summon', images, ['attack', ''])
+        .filter((name) => !name.endsWith('_damage'))
+        .map((name) => [name, ...known(name.replace(/_attack$/, '_damage')).filter((next) => next !== name)]),
+  };
+}

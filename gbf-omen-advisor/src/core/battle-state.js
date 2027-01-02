@@ -148,6 +148,9 @@ function readMember(raw, index) {
     pid: String(raw.pid ?? raw.cjs ?? index),
     /** 现在这身打扮的立绘编号，换了皮肤时和 pid 不一样。 */
     image: String(raw.pid_image ?? ''),
+    /** 人物的动画、普攻打中时的特效，是哪个文件。 */
+    motion: String(raw.cjs ?? ''),
+    hit: String(raw.effect ?? ''),
     // 主角的名字是玩家自己的昵称，不记。
     name: (flag(raw.leader) ? LEADER_NAME : localizedName(raw.name)) || `角色 ${index + 1}`,
     alive: flag(raw.alive ?? 1),

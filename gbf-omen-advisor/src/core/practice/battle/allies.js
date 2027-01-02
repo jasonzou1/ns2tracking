@@ -88,7 +88,7 @@ export function castSkill(fight, unit, index, { to, choice } = {}) {
   const who = ally(unit);
   if (!specOf(fight, who).skills[index]) return;
   const { name, effects } = contentOf(fight, unit, index, choice);
-  openFrame(fight, 'skill', name, who);
+  openFrame(fight, 'skill', name, who, index);
   runEffects(fight, who, effects, { to, source: 'skill', from: { kind: 'skill', name }, skill: index, cast: bodyOf(fight, who).used[index] });
   spendBoosts(fight);
 }
@@ -116,7 +116,7 @@ export function callSummon(fight, index, to) {
   Object.assign(fight.state.summons[index], { recast: call.recast ?? 0, isSpent: call.recast === null });
   fight.state.hasSummoned = true;
   const caller = ally(frontline(fight)[0]);
-  openFrame(fight, 'summon', call.name, caller);
+  openFrame(fight, 'summon', call.name, caller, index);
   runEffects(fight, caller, call.effects, { to, source: 'summon', from: { kind: 'summon', name: call.name } });
   creditAll(fight, { summon: 1 });
 }
@@ -181,7 +181,7 @@ export function attackRound(fight, unit) {
   /** 三连击的第三下，有的武器另外给追击。 */
   const thirdEcho = changeOf(fight, who, 'thirdEcho');
   const withEcho = (aim) => ({ ...aim, echoes: aim.echoes.map((echo, n) => (n === 0 ? echo + thirdEcho : echo)) });
-  openFrame(fight, 'attack', ['普攻', '二连击', '三连击'][swings - 1], who);
+  openFrame(fight, 'attack', ['普攻', '二连击', '三连击'][swings - 1], who, swings);
   for (let i = 0; i < swings; i += 1) {
     if (whiffs(fight, who)) pop(fight, foe(index), { kind: 'text', text: 'MISS' });
     else for (const aim of aims) landNormal(fight, i === 2 ? withEcho(aim) : aim, flurry ? strengthOf(flurry) : 1);

@@ -86,7 +86,7 @@ function normalAttack(fight, index) {
   }
   const { target, hits, da, ta } = normal;
   const swings = countSwings(fight.random(), comboOdds(Math.max(0, da + changeOf(fight, who, 'da')), Math.max(0, ta + changeOf(fight, who, 'ta'))));
-  openFrame(fight, 'foeAttack', ['普攻', '二连击', '三连击'][swings - 1], who);
+  openFrame(fight, 'foeAttack', ['普攻', '二连击', '三连击'][swings - 1], who, swings);
   for (let i = 0; i < swings; i += 1) {
     if (whiffs(fight, who)) {
       pop(fight, who, { kind: 'text', text: 'MISS' });
@@ -119,7 +119,7 @@ function special(fight, index) {
 
 /** 发动一个特殊技。开场就发动的那些也从这里走。 */
 export function strike(fight, index, move) {
-  openFrame(fight, 'special', move.name, foe(index));
+  openFrame(fight, 'special', move.name, foe(index), specOf(fight, foe(index)).moves.indexOf(move));
   const struck = strikeParty(fight, index, move.hurt, { ...move.strike, isSpecial: true });
   runEffects(fight, foe(index), move.effects, { struck });
   if (move.strike.alsoAttacks) normalAttack(fight, index);

@@ -30,6 +30,9 @@ const TYPICAL_LEADER = { attack: 9_000, hp: 2_200 };
  * @property {string} name     游戏里显示的名字
  * @property {string} element
  * @property {string[]} images 立绘可能用的编号
+ * @property {string} [motion] 战斗里的动画是哪个文件
+ * @property {string} [hit]    普攻打中时的特效是哪个文件
+ * @property {string} [weapon] 主角的主手武器，奥义的动画跟着它走
  * @property {string[]} icons  技能图标的编号，和技能一一对应
  * @property {boolean} isListed 用的是资料库
  * @property {number} at
@@ -39,6 +42,7 @@ const TYPICAL_LEADER = { attack: 9_000, hp: 2_200 };
  * @typedef {object} LeaderKit 主角每支队伍带的技能、主手武器都不一样，所以跟着编队存
  * @property {import('../party.js').Skill[]} skills
  * @property {{multiplier: number, cap: number}|null} ca 填过的或者反推的奥义倍率，不知道是 null
+ * @property {string} [weapon] 主手武器的编号
  */
 
 const typeOf = (iconType) => Object.keys(SKILL_TYPES).find((type) => SKILL_TYPES[type] === iconType) ?? 'buff';
@@ -112,6 +116,7 @@ export function belongingsOf({ roster, summons, library, source, matches = {}, k
       name: character.name,
       element: elementOf(character.element ?? ''),
       images: [character.image, character.pid, id].filter((image) => image && image !== LEADER),
+      ...(character.motion && { motion: character.motion, hit: character.hit }),
       icons: iconsOf(character.skills),
       isListed: Boolean(found?.id),
       hp: character.hp,
@@ -133,7 +138,7 @@ export function dressLeader(own, kit, known = () => null) {
   const swap = (items, dressed) => items.map((item) => (item.id === id ? dressed : item));
   return {
     ...own,
-    characters: swap(own.characters, { ...leader, icons: iconsOf(kit.skills) }),
+    characters: swap(own.characters, { ...leader, icons: iconsOf(kit.skills), weapon: kit.weapon }),
     pack: { ...own.pack, characters: swap(own.pack.characters, writeCharacter(LEADER, { ...leader, element: '', skills: kit.skills }, known, kit.ca)) },
   };
 }
@@ -161,7 +166,7 @@ export function teamFrom(party, now, own, base, leaderSeen) {
     ...base,
     members: slots(MEMBER_SLOTS, (i) => (i === 0 ? (leader?.id ?? base.members[0]) : people[i]?.id)),
     summons: slots(SUMMON_SLOTS, (i) => find(own.summons, [...party.gear.summons, party.support][i]?.id)?.id),
-    leader: leaderSeen ? { skills: leaderSkills(leaderSeen, party).skills, ca: caOf(now.members[0]) } : null,
+    leader: leaderSeen ? { skills: leaderSkills(leaderSeen, party).skills, ca: caOf(now.members[0]), weapon: party.gear.weapons[0]?.id ?? '' } : null,
     // 游戏里的武器在资料库里找不到对应的，以前排的又不是这支队伍的。
     weapons: slots(WEAPON_SLOTS, () => null),
     mainHand: [null],

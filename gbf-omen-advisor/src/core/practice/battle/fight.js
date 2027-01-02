@@ -95,6 +95,7 @@ export const isLucky = ({ random }, percent) => random() * 100 < percent;
  * @property {string} kind  skill / ca / attack / chain / summon / fatalChain / potion / passive / rule / omen / cancel / special / foeAttack / turnEnd / result
  * @property {string} title
  * @property {Who|null} by
+ * @property {number} number 第几个技能、召唤石、特殊技，从 0 数；普攻是打几下，没动手是 0
  * @property {object[]} pops {on: Who, kind: 'damage'|'heal'|'status'|'charge'|'level'|'text', …}
  * @property {{units: number[][], foes: number[][], front: (number|null)[]}} bars 这个画面结束时的 HP 和奥义槽
  */
@@ -111,10 +112,10 @@ export function sealFrame({ frames, state }) {
   if (last && !last.bars) last.bars = barsOf(state);
 }
 
-export function openFrame(fight, kind, title, by = null) {
+export function openFrame(fight, kind, title, by = null, number = 0) {
   if (!fight.frames) return;
   sealFrame(fight);
-  fight.frames.push({ kind, title, by, pops: [], bars: null });
+  fight.frames.push({ kind, title, by, number, pops: [], bars: null });
 }
 
 export function pop({ frames }, who, entry) {

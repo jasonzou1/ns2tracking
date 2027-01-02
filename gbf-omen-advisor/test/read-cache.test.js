@@ -5,10 +5,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { gunzipSync } from 'node:zlib';
+import { brotliCompressSync, gunzipSync, gzipSync } from 'node:zlib';
 import { cacheFolderOf, describeProgress, describeResult } from '../src/core/cache/guide.js';
-import { imageKeyOf, imageTypeOf } from '../src/core/cache/image-key.js';
-import { findImages } from '../src/core/cache/read-cache.js';
+import { imageKeyOf, imageTypeOf, pathOf, sheetKey } from '../src/core/cache/image-key.js';
+import { motionOf } from '../src/core/cache/motion-key.js';
+import { findGameFiles } from '../src/core/cache/read-cache.js';
 import { createRandom } from '../src/core/damage/simulate.js';
 
 const { expected, caches } = JSON.parse(gunzipSync(readFileSync(new URL('cache-samples.json.gz', import.meta.url))));
@@ -16,7 +17,7 @@ const toFiles = (cache) => Object.entries(cache).map(([path, content]) => ({ pat
 
 async function collect(files, onProgress) {
   const found = [];
-  for await (const { image, blob } of findImages(files, onProgress)) {
+  for await (const { image, blob } of findGameFiles(files, onProgress)) {
     found.push({ ...image, type: blob.type, content: Buffer.from(await blob.arrayBuffer()).toString('base64') });
   }
   return found.sort((a, b) => a.key.localeCompare(b.key) || b.quality - a.quality);
@@ -58,8 +59,18 @@ describe('认图片', () => {
     assert.equal(imageKeyOf('x://example.com/assets/npc/s/3040036000_01.jpg'), null);
     assert.equal(imageKeyOf('x://game.granbluefantasy.jp/assets/img/sp/banner/a.jpg'), null);
     assert.equal(imageKeyOf('x://game.granbluefantasy.jp/assets/js/npc/s/a.js'), null);
-    assert.equal(imageKeyOf('x://game.granbluefantasy.jp/assets/img/sp/cjs/npc_3040036000_01.png'), null, '我方的动作图太多，也用不上');
     assert.equal(imageKeyOf(''), null);
+  });
+
+  it('动作图靠名字认，不管是哪个网站的', () => {
+    const keyOf = (address) => imageKeyOf(address)?.key;
+    assert.equal(keyOf('x://game.granbluefantasy.jp/assets/img/sp/cjs/npc_3040036000_01_a.png'), 'atlas//npc_3040036000_01_a');
+    assert.equal(keyOf('x://files.example.com/gbf/a/ab/Npc_3040036000_01.png?2023'), 'atlas//npc_3040036000_01', '维基会把第一个字母变成大写');
+    assert.equal(keyOf('x://example.com/img/cjs/enemy_7300553_b.png'), 'sheet//7300553_b');
+    assert.equal(keyOf('nsp_3040036000_02_s2_a.png'), 'atlas//nsp_3040036000_02_s2_a', '单独存下来的');
+    assert.equal(keyOf('x://game.granbluefantasy.jp/assets/img/sp/cjs/1040016800_1.png'), 'atlas//1040016800_1', '主角手里的武器');
+    assert.equal(keyOf('x://example.com/thumb/300px-Npc_3040036000_01.png'), undefined, '缩小过的拼不起来');
+    for (const name of ['npc_3040036000_01_a', 'enemy_7300553', '1040016800_1']) assert.equal(pathOf(sheetKey(name)), `cjs/${name}.png`);
   });
 
   it('单独存下来的图靠编号认，Windows 的路径也行', () => {
@@ -75,6 +86,23 @@ describe('认图片', () => {
     assert.equal(imageTypeOf([0xff, 0xd8, 0xff, 0xe0]), 'image/jpeg');
     assert.equal(imageTypeOf([0x52, 0x49, 0x46, 0x46]), 'image/webp');
     assert.equal(imageTypeOf([0x3c, 0x68, 0x74, 0x6d]), null);
+  });
+});
+
+describe('认动画', () => {
+  const nameOf = (address) => motionOf(address)?.name;
+
+  it('从地址认出名字和版本', () => {
+    assert.deepEqual(motionOf('x://prd-game-a-granbluefantasy.akamaized.net/assets/1735545600/js/cjs/npc_3040036000_01.js'), { name: 'npc_3040036000_01', version: 1_735_545_600 });
+    assert.deepEqual(motionOf('x://example.com/js/cjs/Enemy_7300553.js?version=1735545600'), { name: 'enemy_7300553', version: 0 });
+    assert.equal(nameOf('cache\\gbf\\js\\cjs\\nsp_3040036000_02_s2.js'), 'nsp_3040036000_02_s2');
+  });
+
+  it('人物、奥义、敌人、命中、技能、召唤都认得，别的脚本不要', () => {
+    for (const name of ['npc_3040036000_01_f1', 'kks_sw_1_01', 'nsp_3040036000_02_s3_b', 'sp_1040016800_1_s2', 'enemy_9102383', 'esp_9102383_08_all', 'ehit_7300553', 'phit_3040036000_02', 'phit_sw_0001', 'ab_3040036000_02', 'ab_all_2040433000_01_hit11', 'ab_enemy_action', 'summon_2040417000_01_attack', 'raid_effect_buff', 'burst_001'])
+      assert.equal(nameOf(`x://a.b/js/cjs/${name}.js`), name);
+    for (const path of ['js/model/manifest/npc_3040036000_01.js', 'js/cjs/npc_3040036000_01.png', 'js/lib/raid/motion.js', 'js/jquery.js', 'js/cjs/', ''])
+      assert.equal(nameOf(`x://a.b/${path}`), undefined, path);
   });
 });
 
@@ -97,18 +125,21 @@ describe('告诉玩家去哪里找缓存', () => {
   });
 
   it('导入的结果：说清楚找到几张，不行时说可能的原因', () => {
-    const textOf = (progress) => describeResult({ seen: 0, found: 0, saved: 0, broken: 0, ...progress }).text;
-    assert.equal(describeProgress({ seen: 120, found: 8, saved: 5 }), '看过 120 项，找到 8 张用得到的图，新存了 5 张……');
-    assert.equal(textOf({ seen: 900, found: 60, saved: 50 }), '导入好了：找到 60 张，新存了 50 张。');
-    assert.match(textOf({ seen: 900, found: 60, saved: 50, broken: 2 }), /新存了 50 张，2 处读不出来/);
+    const textOf = (progress) => describeResult({ seen: 0, found: 0, motions: 0, saved: 0, savedMotions: 0, broken: 0, packed: [], ...progress }).text;
+    assert.equal(describeProgress({ seen: 120, found: 8, motions: 0 }), '看过 120 项，找到 8 张图……');
+    assert.equal(describeProgress({ seen: 120, found: 8, motions: 3 }), '看过 120 项，找到 8 张图、3 个动画……');
+    assert.equal(textOf({ seen: 900, found: 60, saved: 50 }), '导入好了：找到 60 张图，新存了 50 张图。');
+    assert.equal(textOf({ seen: 900, found: 60, motions: 9, savedMotions: 9 }), '导入好了：找到 60 张图、9 个动画，新存了 0 张图、9 个动画。');
+    assert.match(textOf({ seen: 900, found: 60, saved: 50, broken: 2 }), /新存了 50 张图，2 处读不出来/);
+    assert.match(textOf({ seen: 900, found: 60, saved: 50, packed: ['Brotli'] }), /有的动画用 Brotli 压缩，还解不开/);
     assert.match(textOf({ seen: 900, found: 60 }), /以前导入过/);
     assert.match(textOf({ seen: 900 }), /没有游戏的图/);
     assert.match(textOf({}), /没有浏览器的缓存/);
   });
 
   it('读不出来的比找到的还多，多半是文件被占用', () => {
-    const isLocked = (found, broken) => describeResult({ seen: 900, found, saved: found, broken }).isLocked;
-    assert.deepEqual([isLocked(0, 3), isLocked(60, 3), isLocked(0, 0)], [true, false, false]);
+    const isLocked = (found, broken, motions = 0) => describeResult({ seen: 900, found, motions, saved: found, savedMotions: motions, broken, packed: [] }).isLocked;
+    assert.deepEqual([isLocked(0, 3), isLocked(60, 3), isLocked(0, 0), isLocked(0, 3, 5)], [true, false, false, false]);
   });
 });
 
@@ -125,7 +156,7 @@ describe('读 Chrome 的缓存', () => {
       let progress;
       assert.deepEqual(await collect(toFiles(cache), (now) => (progress = now)), wanted);
       assert.equal(wanted.length, 5);
-      assert.deepEqual(progress, { seen: Object.keys(expected).length + 2, found: 5, broken: 0 }, '多看的两项是游戏页面和它的图标');
+      assert.deepEqual(progress, { seen: Object.keys(expected).length + 2, found: 5, motions: 0, broken: 0, packed: [] }, '多看的两项是游戏页面和它的图标');
     });
   }
 
@@ -135,6 +166,29 @@ describe('读 Chrome 的缓存', () => {
     const found = await collect([...toFiles(caches.simple), ...toFiles(caches.sql), ...other, loose]);
     assert.equal(found.length, 5 * 3 + 1);
     assert.ok(found.some(({ key }) => key === 'npc//3040999000_01'));
+  });
+
+  it('动画的脚本：压缩过的解开，没压缩的照读，不是动画的不要', async () => {
+    const script = '!function(a,b,c){}(lib=lib||{},images=images||{},createjs=createjs||{});var lib,images,createjs;';
+    const files = {
+      'cjs/npc_3040036000_01.js': script,
+      'cjs/npc_3040036000_02.js': gzipSync(script),
+      'cjs/npc_3040036000_03.js': '<!DOCTYPE html><title>404</title>',
+      'cjs/npc_3040036000_04.js': gzipSync(script).subarray(0, 30),
+      'cjs/npc_3040037000_01.js': brotliCompressSync(script),
+      'cjs/npc_3040037000_02.js': Buffer.from('28b52ffd0458', 'hex'),
+      'cjs/npc_3040037000_03.js': '',
+      'cjs/npc_3040036000_01.png': Buffer.from(wanted[0].content, 'base64'),
+    };
+    const found = [];
+    let progress;
+    for await (const { motion, source, image } of findGameFiles(
+      Object.entries(files).map(([path, content]) => ({ path, blob: new Blob([content]) })),
+      (now) => (progress = now),
+    ))
+      found.push(motion ? [motion.name, source === script] : image.key);
+    assert.deepEqual(found, [['npc_3040036000_01', true], ['npc_3040036000_02', true], 'atlas//npc_3040036000_01']);
+    assert.deepEqual(progress, { seen: 8, found: 1, motions: 2, broken: 1, packed: ['Brotli', 'Zstandard'] });
   });
 
   it('文件残缺时跳过读不了的部分，不会出错', async () => {

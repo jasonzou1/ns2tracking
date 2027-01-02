@@ -3,7 +3,7 @@
  * 做法和名字照 CreateJS 的，只留动画文件用得到的。这里只记住它们的样子，画出来在 draw.js。
  */
 import { Ease } from './ease.js';
-import { Names, Open } from './script.js';
+import { Open } from './script.js';
 import { Pen } from './shapes.js';
 import { FOREVER, Timeline, Tween } from './timeline.js';
 
@@ -243,6 +243,3 @@ export class Toolbox extends Open {
   Tween = new Tweens();
   Ease = new Ease();
 }
-
-/** 脚本里的 `images`：只要知道是哪张图。 */
-export const imageNames = new Names();
