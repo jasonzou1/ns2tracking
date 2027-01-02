@@ -58,6 +58,7 @@ const MAX_BATTLES = 20;
  * @property {boolean} isSolo
  * @property {'win'|'lose'|'over'|null} result over 是被别人打完或者时间到了
  * @property {number} honor      贡献
+ * @property {{place: number, of: number, share: number|null}} [standing] 多人战里排第几、排名里几个人、占百分之几（只报前几名的副本算不出来）
  * @property {number} turn
  * @property {Fighter[]} fighters
  * @property {import('./deeds.js').Deeds['shared']} shared 算不到个人头上的伤害
@@ -288,8 +289,15 @@ export function recordBattle(battles, event, change, choices, now) {
 /** 队友打完了。自己也看到了结局的，以自己看到的为准。 */
 export const closeRecord = (battles, raidId) => battles.map((record) => (record.raidId === raidId && !record.result ? { ...record, result: 'over' } : record));
 
-/** 排名里写的贡献比自己数的多（中途才装的插件），以排名为准。 */
-export const correctHonor = (battles, raidId, honor) => (battles.some((record) => record.raidId === raidId && record.honor < honor) ? battles.map((record) => (record.raidId === raidId ? { ...record, honor } : record)) : battles);
+/**
+ * 排名里自己的那一行。贡献比自己数的多时（中途才装的插件），以排名为准。
+ * @param {number} points
+ * @param {NonNullable<BattleRecord['standing']>} standing
+ */
+export function noteRanking(battles, raidId, points, standing) {
+  const isSame = ({ honor, standing: known }) => honor >= points && known?.place === standing.place && known.of === standing.of && known.share === standing.share;
+  return battles.some((record) => record.raidId === raidId && !isSame(record)) ? battles.map((record) => (record.raidId === raidId ? { ...record, honor: Math.max(record.honor, points), standing } : record)) : battles;
+}
 
 /* ---------- 算出来的数字 ---------- */
 

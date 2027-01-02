@@ -99,19 +99,29 @@ function dailyCard({ daily, quests }, ui) {
 
 /** 多人战列表里的敌人图是 `qm` 这种尺寸。 */
 const RAID_LIST = ['qm', ...WIDE];
+/** 这么久没更新的，写上是什么时候看到的。 */
+const STALE_MS = 90_000;
 
 function raidsCard({ raids }, { now }) {
   const view = viewRaids(raids, now);
   if (!view) return null;
-  const describe = ({ hpPercent, members, limit, endsAt }) =>
-    [hpPercent !== null && `HP ${hpPercent}%`, members !== null && `${members}${limit === null ? '' : `/${limit}`} 人`, endsAt !== null && `还剩 ${formatLeft(endsAt - now)}`].filter(Boolean).join(' · ');
+  const describe = ({ hpPercent, members, limit, endsAt, seenAt }) =>
+    [
+      hpPercent !== null && `HP ${hpPercent}%`,
+      members !== null && `${members}${limit === null ? '' : `/${limit}`} 人`,
+      endsAt !== null && `还剩 ${formatLeft(endsAt - now)}`,
+      now - seenAt > STALE_MS && `${formatAgo(seenAt, now)}看到的`,
+    ]
+      .filter(Boolean)
+      .join(' · ');
   const images = gameImages(view.raids, { className: 'art', sizes: RAID_LIST });
   return titled(
     '参加中的副本',
-    view.at,
+    null,
     now,
     view.raids.length > 0 ? h('ul', { className: 'rows' }, view.raids.map((raid, i) => h('li', {}, named(images[i], raid.name, h('small', {}, describe(raid)))))) : detail('现在没有。'),
     view.unclaimed > 0 && note(`还有 ${view.unclaimed} 场打完了没看结果。`),
+    view.raids.length > 0 && note('页面还开着的，HP 会一直更新；关掉了的停在最后看到的时候，打开游戏里的多人战列表会刷新。'),
   );
 }
 

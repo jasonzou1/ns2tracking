@@ -1,12 +1,22 @@
 /**
  * 同时开着的别的战斗：另一个窗口里的，或者出手之后放着的。每一场占一小块，点一下就换过来看。
  */
+import { formatAgo } from '../../core/clock.js';
 import { formatCount } from '../../core/labels.js';
 import { fightIn } from '../../core/live/fights.js';
 import { totalHp } from '../../core/live/live.js';
 import { standingsOf } from '../../core/live/standings.js';
 import { card, h } from '../dom.js';
 import { button, countdown } from './parts.js';
+
+/** 这么久没听到动静，多半是那个标签页去打别的、或者关掉了。 */
+const SILENT_MS = 90_000;
+
+/** HP 是什么时候的，还在更新时不写。 */
+function describeAge({ live, seat }, now) {
+  const seenAt = Math.max(live?.heardAt ?? 0, seat?.at ?? 0);
+  return now - seenAt > SILENT_MS && h('span', { title: '那个标签页去打别的、或者关掉了，听不到新的消息' }, `HP 是${formatAgo(seenAt, now)}的`);
+}
 
 /** 有没有要过去处理的。 */
 function describeNeed({ state, view }) {
@@ -28,6 +38,7 @@ function otherCard(data, raidId, own, ui) {
   const next = (view?.lines ?? []).find((line) => line < hp);
   const facts = [
     describeNeed(fight),
+    !state.ended && describeAge(fight, ui.now),
     room?.endsAt && !state.ended && h('span', {}, '还剩 ', countdown(room.endsAt)),
     describeMine(live),
     next !== undefined && !state.ended && `下一条线 ${next}%`,

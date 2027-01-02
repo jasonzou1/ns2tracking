@@ -30,11 +30,16 @@ function link(label, focusKey, fileName, read) {
 export const diagnosticsLink = () =>
   link('下载诊断文件', 'diagnostics', 'gbf-omen-advisor-log.json', async () => {
     const { log = [], view = null } = await chrome.storage.session.get(['log', 'view']);
-    const { [REPORTS_KEY]: reports, abilities } = await chrome.storage.local.get({ [REPORTS_KEY]: {}, abilities: pageAbilities.initial });
-    return { version, view, pages: describeReports(reports), abilities: describeAbilities(abilities), events: log.map((line) => JSON.parse(line)) };
+    const { [REPORTS_KEY]: reports, abilities, probe } = await chrome.storage.local.get({ [REPORTS_KEY]: {}, abilities: pageAbilities.initial, probe: null });
+    return { version, view, pages: describeReports(reports), abilities: describeAbilities(abilities), push: probe, events: log.map((line) => JSON.parse(line)) };
   });
 
-export const backupLink = () => link('备份全部资料', 'backup', 'gbf-omen-advisor-backup.json', async () => ({ format: BACKUP_FORMAT, version, data: await chrome.storage.local.get(null) }));
+export const backupLink = () =>
+  link('备份全部资料', 'backup', 'gbf-omen-advisor-backup.json', async () => {
+    // 推送的格式只有诊断时有用，换电脑不用带走。
+    const { probe, ...data } = await chrome.storage.local.get(null);
+    return { format: BACKUP_FORMAT, version, data };
+  });
 
 /** @param {(message: string) => void} report */
 export const restorePicker = (send, report) =>

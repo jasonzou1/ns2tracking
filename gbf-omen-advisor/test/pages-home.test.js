@@ -6,7 +6,7 @@ import { elixirsAsText, viewElixirs } from '../src/core/pages/elixirs.js';
 import { viewGoals } from '../src/core/pages/goals.js';
 import { editPages, emptyPages } from '../src/core/pages/index.js';
 import { viewPoints } from '../src/core/pages/points.js';
-import { viewRaids, viewSkips } from '../src/core/pages/raids.js';
+import { followRaid, viewRaids, viewSkips } from '../src/core/pages/raids.js';
 import { viewWallet } from '../src/core/pages/wallet.js';
 import { browse, contentPage, DAY, gachaList, missingIn, mypage, NOON, POINT_BOXES, pointsPage, raidResult, raidStart } from './page-fixtures.js';
 
@@ -155,6 +155,25 @@ describe('副本', () => {
     assert.deepEqual(raids.map(({ picture }) => picture), [{ kind: 'summon', names: ['2040003000'] }, null], '列表里的敌人用的是召唤石那样的图');
     assert.deepEqual(viewRaids(data.raids, NOON + 1_200_000).raids.map(({ id }) => id), ['1']);
     assert.equal(viewRaids(emptyPages().raids, NOON), null);
+  });
+
+  it('自己进去过的不用看列表也有；没写时限的过一天就不列了；一个人打的不算', () => {
+    const fight = (extra = {}, state = {}) => ({ state: { raidId: '9', questId: '305191', ended: false, bosses: [{ hp: 300, hpMax: 1000 }], ...state }, room: { name: '試練の竜', count: 5, limit: 30, endsAt: null, ...extra } });
+    const known = followRaid(emptyPages().raids, fight(), NOON);
+    const [raidShown] = viewRaids(known, NOON).raids;
+    assert.deepEqual([raidShown.hpPercent, raidShown.members, raidShown.limit, raidShown.picture], [30, 5, 30, { kind: 'quest', names: ['305191'] }]);
+    assert.equal(viewRaids(known, NOON + 2 * DAY), null);
+    assert.equal(followRaid(known, fight(), NOON + 1000), known);
+    assert.equal(followRaid(known, fight(), NOON + 61_000).list[0].seenAt, NOON + 61_000);
+    assert.deepEqual(followRaid(known, fight({}, { ended: true }), NOON).list, []);
+    assert.deepEqual(followRaid(emptyPages().raids, fight({ limit: 1 }), NOON).list, []);
+  });
+
+  it('看过列表之后进去打，列表里的图和时限还在', () => {
+    const data = browse([{ endpoint: 'joinedRaids', response: { assist_raids_data: [raid(1, '01:00:00', { boss_image: '2040003000' })] } }]);
+    const fight = { state: { raidId: '1', questId: '305191', ended: false, bosses: [{ hp: 200, hpMax: 1000 }] }, room: { name: '', count: 13, limit: 18, endsAt: null } };
+    const [shown] = viewRaids(followRaid(data.raids, fight, NOON + 1000), NOON + 1000).raids;
+    assert.deepEqual([shown.name, shown.hpPercent, shown.endsAt, shown.picture], ['試練の竜', 20, NOON + 3_600_000, { kind: 'summon', names: ['2040003000'] }]);
   });
 
   it('打完的去掉；另一种地址的格式也认得', () => {

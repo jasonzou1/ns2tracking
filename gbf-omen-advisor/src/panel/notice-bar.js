@@ -9,16 +9,28 @@ import { button } from './pages/parts.js';
 
 const MAX_SHOWN = 3;
 const CHECK_MS = 10_000;
+/** 两个窗口都开着面板时只响一声：谁先拿到这把锁谁响。 */
+const RINGING = 'gbf-chime';
+const RINGING_MS = 1000;
 
 let audio = null;
+const rest = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** 「叮咚」两声，现场合成，不用声音文件。 */
 export async function chime(volume) {
   if (volume <= 0) return;
   audio ??= new AudioContext();
   // 浏览器不让出声时会一直等下去，那就算了，免得过很久才突然响。
-  await Promise.race([audio.resume(), new Promise((resolve) => setTimeout(resolve, 500))]);
+  await Promise.race([audio.resume(), rest(500)]);
   if (audio.state !== 'running') return;
+  await navigator.locks.request(RINGING, { ifAvailable: true }, async (lock) => {
+    if (!lock) return;
+    ring(volume);
+    await rest(RINGING_MS);
+  });
+}
+
+/** 「叮咚」两声，现场合成，不用声音文件。 */
+function ring(volume) {
   for (const [i, frequency] of [880, 1320].entries()) {
     const start = audio.currentTime + i * 0.16;
     const [tone, gain] = [audio.createOscillator(), audio.createGain()];

@@ -21,6 +21,7 @@ const factsOf = (record, { damage, elapsed, speed }) =>
     ['打出伤害', damage > 0 ? formatDamage(damage) : '0'],
     speed && ['每分钟', formatDamage(speed)],
     record.honor > 0 && ['贡献', formatLarge(record.honor)],
+    record.standing && ['名次', `${record.standing.place} / ${record.standing.of}`],
     ['回合', String(record.turn)],
   ].filter(Boolean);
 

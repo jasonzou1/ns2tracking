@@ -10,13 +10,15 @@ import { createLearned, learn } from '../core/learner.js';
 import { bringUp, emptyFights, follow, frontOf, hearIn, isFrontResult, putAway, raidFor, raidHeardBy, raidIn } from '../core/live/fights.js';
 import { emptyProbe, noteError, noteLink, noteMessage, noteStranger } from '../core/live/probe.js';
 import { readPush } from '../core/live/push.js';
+import { standingsOf } from '../core/live/standings.js';
 import { recordOmens } from '../core/omen-book.js';
 import { listParties } from '../core/pages/current.js';
 import { completePages, editPages, emptyPages, readPage } from '../core/pages/index.js';
 import { addNotices, findNotices, findTeamNotices } from '../core/pages/notices.js';
 import { raidIdIn } from '../core/pages/quests.js';
+import { followRaid } from '../core/pages/raids.js';
 import { charactersIn, findParty, rememberCharacters } from '../core/party.js';
-import { closeRecord, correctHonor, recordBattle } from '../core/record/battles.js';
+import { closeRecord, noteRanking, recordBattle } from '../core/record/battles.js';
 import { rememberStatusNames } from '../core/status-names.js';
 import { upgradeKnowledge } from '../core/upgrade.js';
 import { appendLog, isLogged } from './event-log.js';
@@ -154,10 +156,25 @@ export function createBrain(stored, session) {
     const raidId = data.state?.raidId;
     const honor = data.battles.find((battle) => battle.raidId === raidId)?.honor ?? 0;
     const live = follow(data.live, event, { before, after: data.state, honor }, data.statusNames, now);
-    if (live === data.live) return;
-    put({ live });
-    const battles = correctHonor(data.battles, raidId, live.members.find(({ id }) => id === live.me)?.points ?? 0);
+    if (live !== data.live) {
+      put({ live });
+      recordPlace(raidId, live);
+    }
+    if (data.state) listRaid(data, now);
+  }
+
+  /** 自己排第几，写进战斗记录。 */
+  function recordPlace(raidId, live) {
+    const { mine } = standingsOf(live);
+    if (!mine || live.listed === 0) return;
+    const battles = noteRanking(data.battles, raidId, mine.points, { place: mine.place, of: live.listed, share: live.isTopOnly ? null : mine.share });
     if (battles !== data.battles) put({ battles });
+  }
+
+  /** 主页「参加中的副本」里的那一行也跟着变。 @param {import('../core/live/fights.js').Fight} fight */
+  function listRaid(fight, now) {
+    const raids = followRaid(data.raids, fight, now);
+    if (raids !== data.raids) put({ raids });
   }
 
   /* ---------- 服务器推来的 ---------- */
@@ -186,9 +203,11 @@ export function createBrain(stored, session) {
     if (isFront) put(Object.fromEntries(Object.entries(after).filter(([key, value]) => value !== before[key])));
     else put({ parked: { ...data.parked, [raidId]: after } });
     if (after.state !== before.state) touch(raidId);
+    listRaid(after, at);
 
     const { battles } = data;
     if (after.state.ended && !before.state.ended) put({ battles: closeRecord(battles, raidId) });
+    if (after.state.ended) recordPlace(raidId, after.live);
     notify([...findNotices({ endpoint: 'push' }, { ...data, battles }, data), ...findTeamNotices(before, after, { settings: data.notices, isFront })], at);
   }
 

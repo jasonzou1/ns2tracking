@@ -55,7 +55,7 @@ describe('队友打了之后', () => {
     const { session, local } = desk.push(FIRST, 5, { ...bossNews(percent(71)), ...mvp({ 甲: 900 }) });
     assert.deepEqual([desk.data.state.bosses[0].hp, hpOf(desk.data), pointsIn(desk.data.live, '甲')], [percent(71), 71, 900]);
     assert.deepEqual(Object.keys(session).sort(), ['ear', 'live', 'state', 'view']);
-    assert.deepEqual(Object.keys(local), ['probe'], '房间、战斗记录没变就不重新存');
+    assert.deepEqual(Object.keys(local), ['probe', 'raids'], '房间、战斗记录没变就不重新存');
   });
 
   it('只是排名变了，不用重新算建议', () => {
@@ -73,12 +73,36 @@ describe('队友打了之后', () => {
     assert.deepEqual([desk.data.room.count, desk.data.room.gauge.value, desk.data.live.members.length], [4, 40, 4]);
   });
 
-  it('排名里写的贡献比自己数的多，战斗记录也改过来', () => {
+  it('排名里写的贡献比自己数的多，战斗记录也改过来；第几名也记下', () => {
     const desk = createDesk();
     desk.enter(A, FIRST, 0, { turn: 7 });
-    desk.push(FIRST, 1, mvp({ 我: 50_000 }));
+    desk.push(FIRST, 1, mvp({ 甲: 150_000, 我: 50_000 }));
     desk.hit(A, FIRST, 10, { hp: 79, points: 100 });
-    assert.equal(desk.data.battles[0].honor, 50_000);
+    assert.deepEqual([desk.data.battles[0].honor, desk.data.battles[0].standing], [50_000, { place: 2, of: 2, share: 25 }]);
+  });
+
+  it('打完之后才来的排名，才是最后的名次；看不到排名的不写名次', () => {
+    const desk = createDesk();
+    desk.enter(A, FIRST, 0, { hp: 2 });
+    desk.hit(A, FIRST, 5, { hp: 1, points: 100 });
+    assert.equal(desk.data.battles[0].standing, undefined);
+    desk.push(FIRST, 6, mvp({ 甲: 900, 我: 100 }));
+    desk.push(FIRST, 7, { battleFinish: { user_id: IDS.甲 } }, mvp({ 甲: 950, 乙: 300, 我: 250 }));
+    const { standing, honor } = desk.data.battles[0];
+    assert.deepEqual([standing.place, standing.of, honor], [3, 3, 250]);
+  });
+
+  it('主页「参加中的副本」跟着变：HP 掉了一格、来了人才重新存，打完了就拿掉', () => {
+    const desk = createDesk();
+    desk.enter(A, FIRST, 0);
+    const shown = () => desk.data.raids.list.map(({ id, hpPercent, members }) => [id, hpPercent, members]);
+    assert.deepEqual(shown(), [[A, 80, 3]]);
+    assert.ok('raids' in desk.push(FIRST, 5, bossNews(percent(71))).local);
+    assert.ok(!('raids' in desk.push(FIRST, 6, bossNews(percent(70.9))).local));
+    desk.push(FIRST, 7, { memberJoin: { member: person('丙'), mvpList: [] } });
+    assert.deepEqual(shown(), [[A, 71, 4]]);
+    desk.push(FIRST, 8, { battleFinish: { user_id: IDS.甲 } });
+    assert.deepEqual(shown(), []);
   });
 
   it('队友打完了：停下来，战斗记录写上结局', () => {

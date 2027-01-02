@@ -46,10 +46,13 @@ export function describeTurn({ turn, hpPercent, isCaLocked, guards, omens }, fig
   };
 }
 
+/** 「第 3 名（共 12 人，占 14%）」，没有排名时是空的。 @param {import('./battles.js').BattleRecord} record */
+const describePlace = ({ standing }) => standing && `第 ${standing.place} 名（共 ${standing.of} 人${standing.share === null ? '' : `，占 ${Math.round(standing.share)}%`}）`;
+
 /** 整场战斗写成文字，方便贴到别处。 @param {import('./battles.js').BattleRecord} record */
 export function battleAsText(record) {
   const { damage, elapsed, speed, fighters, shared } = summarizeBattle(record);
-  const head = [record.name, formatDuration(elapsed), `伤害 ${formatDamage(damage || 0)}`, speed && `每分钟 ${formatDamage(speed)}`, record.honor > 0 && `贡献 ${formatCount(record.honor)}`, record.isSolo && '单人'];
+  const head = [record.name, formatDuration(elapsed), `伤害 ${formatDamage(damage || 0)}`, speed && `每分钟 ${formatDamage(speed)}`, record.honor > 0 && `贡献 ${formatCount(record.honor)}`, describePlace(record), record.isSolo && '单人'];
   const people = [...fighters.filter(({ isFront, totalDealt }) => isFront || totalDealt > 0).map(({ name, totalDealt }) => [name, totalDealt]), ...shared.map(({ label, value }) => [label, value])];
   const turns = record.turns.flatMap((turn) => {
     const { title, states, omens } = describeTurn(turn, record.fighters);

@@ -59,7 +59,7 @@ function dataCard({ now, send, set, local }) {
     now,
     detail('所有数据只存在这台电脑上，不会上传。'),
     controls(diagnosticsLink(), riskyButton('清空学习记录', 'forget', () => send({ type: 'forgetLearned' }))),
-    note('条件认错、建议明显不对时，可以把诊断文件发给开发者核对。里面是最近的战斗和编队数据，已去掉账号、昵称和其他玩家的信息。'),
+    note('条件认错、建议明显不对时，可以把诊断文件发给开发者核对。里面是最近的战斗和编队数据，还有队友的实时数据长什么样（只有字段名和编号），已去掉账号、昵称、聊天和其他玩家的信息。'),
     controls(backupLink(), restorePicker(send, (message) => set({ message }))),
     note('备份文件里是这个插件存下来的全部资料，换电脑时可以恢复。里面有你的游戏资料，不要发给别人。'),
     local.message && h('p', { className: 'note', role: 'status' }, local.message),
